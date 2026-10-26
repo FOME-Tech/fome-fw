@@ -30,6 +30,9 @@ or
 
 ## Unreleased
 
+### Breaking Changes
+ - Improved filtering of vehicle speed, aux speed and turbo speed sensors: smoother readings that respond equally fast at any speed, and a stopped sensor reads 0 instead of an error. The old filter settings are replaced by an averaging window in milliseconds, so check them if you had changed them from the defaults.
+
 ### Added
  - Knock spectrogram: a new "Knock Spectrogram" tab in the FOME console shows the frequency content of the knock sensor signal after each spark. Capture a run with knock and one without, and it shows which knock filter frequency tells them apart best. STM32F7 and H7 ECUs only, with software knock enabled.
 
