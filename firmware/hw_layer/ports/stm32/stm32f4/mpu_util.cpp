@@ -6,6 +6,8 @@
  */
 #include "pch.h"
 #include "flash_int.h"
+#include "stm32f4xx_hal_flash.h"
+#include "option_byte_repair.h"
 
 bool allowFlashWhileRunning() {
 	// Never allow flash while running on F4, dual bank not implemented.
@@ -49,6 +51,43 @@ FlashConfigRegion getFlashConfigRegion() {
 	}
 	// The last two 128K sectors, both copies
 	return {0x080C0000, 256 * 1024};
+}
+
+void repairFlashOptionBytes() {
+#ifdef FLASH_OPTCR_DB1M
+	static_assert(option_byte_repair::Db1m == FLASH_OPTCR_DB1M);
+	static_assert(option_byte_repair::Bfb2 == FLASH_OPTCR_BFB2);
+
+	uint16_t flashSizeKb = TM_ID_GetFlashSize();
+
+	// Only a power-up (or brown-out) clears SFTRSTF, and nothing else in FOME clears the reset flags.
+	// So a repair attempt is followed by at most one more: the next power-up.
+	bool softResetSincePowerUp = (RCC->CSR & RCC_CSR_SFTRSTF) != 0;
+
+	auto action = option_byte_repair::decide(FLASH->OPTCR, flashSizeKb, softResetSincePowerUp);
+	if (action != option_byte_repair::Action::Repair) {
+		return;
+	}
+
+	uint32_t bad = option_byte_repair::badBits(flashSizeKb);
+
+	HAL_FLASH_OB_Unlock();
+
+	while (FLASH->SR & FLASH_SR_BSY) {}
+
+	// Only these bits change. RDP, BOR and write protection are written back exactly as they are.
+	FLASH->OPTCR &= ~bad;
+	HAL_StatusTypeDef status = HAL_FLASH_OB_Launch();
+	HAL_FLASH_OB_Lock();
+
+	if (status != HAL_OK) {
+		// Carry on booting with the layout we have
+		return;
+	}
+
+	// The new layout only takes effect after a reset. This boot then sees SFTRSTF and doesn't try again.
+	NVIC_SystemReset();
+#endif // FLASH_OPTCR_DB1M
 }
 /*
 STOP mode for F7 is needed for wakeup from multiple EXTI pins. For example PD0, which is CAN rx.
