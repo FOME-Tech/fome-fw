@@ -114,6 +114,7 @@ or
  - Multispark now fires all of its extra sparks, each with the configured multispark dwell. Previously the first extra spark was held back until it had charged for most of the main spark's dwell, and the rest were dropped, so at most one extra spark fired.
  - "Minimum oil pressure after start" no longer cuts fuel 5 seconds after every start when the oil pressure sensor has failed (for example a broken wire). It now only cuts when a working sensor shows no oil pressure. The failed sensor is still reported by its own fault code.
  - A jammed electronic throttle now stays visible until the ECU restarts
+ - F4 ECUs updated with the console no longer rewrite their option bytes on every power-up, which could lock the ECU into read protection
 
 ## May 2026 Release
 
