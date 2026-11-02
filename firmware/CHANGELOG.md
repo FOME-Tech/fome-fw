@@ -115,6 +115,7 @@ or
  - "Minimum oil pressure after start" no longer cuts fuel 5 seconds after every start when the oil pressure sensor has failed (for example a broken wire). It now only cuts when a working sensor shows no oil pressure. The failed sensor is still reported by its own fault code.
  - A jammed electronic throttle now stays visible until the ECU restarts
  - F4 ECUs updated with the console no longer rewrite their option bytes on every power-up, which could lock the ECU into read protection
+ - F4 ECUs whose option bytes were corrupted into dual-bank mode can save their tune and take console updates again, after one firmware update over DFU
 
 ## May 2026 Release
 

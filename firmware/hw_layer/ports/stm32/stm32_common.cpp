@@ -477,6 +477,11 @@ void baseMCUInit() {
 	// looks like this holds a random value on start? Let's set a nice clean zero
 	DWT->CYCCNT = 0;
 
+#ifdef STM32F4XX
+	// Undo option byte corruption (dual-bank mode, boot from DFU) before anything relies on the flash layout
+	repairFlashOptionBytes();
+#endif
+
 #if EFI_INTERNAL_FLASH
 	// Keep the core out of flash it never runs from: the M7 reads Normal memory speculatively, at
 	// whatever address a register holds on a mispredicted path (a timestamp, for instance)
