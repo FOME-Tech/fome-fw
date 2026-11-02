@@ -488,7 +488,15 @@ void baseMCUInit() {
 	intFlashInitMpu();
 #endif
 
-	BOR_Set(BOR_Level_3); // Previously level 1, lets try level 3 and chceck if it helps with random flash corruptionq
+#if defined(STM32F4XX) && !defined(EFI_BOOTLOADER)
+	// Changing BOR rewrites the whole option byte block, and an interrupted rewrite can corrupt it.
+	// The F4 bootloader isn't updated with the firmware, and older ones set level 1 on every boot.
+	// Leave any level that's already set alone, so the two don't rewrite the option bytes every boot.
+	if (BOR_Get() == BOR_Level_None)
+#endif
+	{
+		BOR_Set(BOR_Level_3);
+	}
 }
 
 extern uint32_t __main_stack_base__;
