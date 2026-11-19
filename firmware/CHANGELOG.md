@@ -78,6 +78,7 @@ or
  - "MAF maximum load" curve: the most cylinder filling the MAF is allowed to read, against RPM, as % of an ideal cylinder at baro pressure and IAT. MAF/RPM can read far more air than the engine can hold on a sharp tip-in or when a start dies, which over-fuels or floods it. The default never limits. The "Air: MAF airmass limited" datalog channel shows when it's active.
  - New "Ign: Overdwell sparks" datalog channel, counting sparks fired by the overdwell backup instead of at their timing angle (when timing advances by more than the dwell angle in one step, or a trigger tooth comes late)
  - "Ramp on return to idle" (previously "Ramp target on return to idle") now also ramps out the extra idle air commanded just before idling - dashpot air or the coasting table - instead of the idle position stepping down the moment the engine starts idling. Its length is adjustable with "Return to idle duration" (previously fixed at 3 seconds).
+ - New log channels counting injections that started late or were skipped, and how often the engine phase was corrected (for example when the cam first syncs), to help diagnose fuelling problems
 
 ### Changed
  - Cylinder count is now derived automatically from the firing order instead of being a separate setting, so the two can no longer disagree.
@@ -124,6 +125,9 @@ or
  - Multispark now fires all of its extra sparks, each with the configured multispark dwell. Previously the first extra spark was held back until it had charged for most of the main spark's dwell, and the rest were dropped, so at most one extra spark fired.
  - "Minimum oil pressure after start" no longer cuts fuel 5 seconds after every start when the oil pressure sensor has failed (for example a broken wire). It now only cuts when a working sensor shows no oil pressure. The failed sensor is still reported by its own fault code.
  - A jammed electronic throttle now stays visible until the ECU restarts
+ - Injections are no longer skipped or doubled when the fuel amount or the injection timing table changes quickly. Previously a large step (for example a hard tip-in at high injector duty, especially on trigger wheels with few teeth) could leave one cylinder without fuel for a cycle, or give it two pulses in one cycle. An injection that can no longer start on time now starts late instead of being skipped.
+ - Injection timing now follows the injection phase table at all injector duty cycles. Previously it was frozen above 90% duty.
+ - When the engine first syncs while cranking, an injection whose start has only just gone by is now delivered straight away instead of waiting for the next cycle. This adds some fuel on the first engine revolution, on top of the priming pulse, so cranking fuel tuned against the old behaviour may need a small trim.
 
 ## May 2026 Release
 
