@@ -1,5 +1,6 @@
 package com.rusefi;
 
+import com.rusefi.atlas.CanLoopTest;
 import com.rusefi.atlas.OnboardSensorsTest;
 import com.rusefi.common.ConfigFieldsTest;
 import com.rusefi.common.MiscTest;
@@ -14,6 +15,7 @@ public class HwCiAtlas {
                 RigPresetTest.class,
                 FlexLoopTest.class,
                 OnboardSensorsTest.class,
+                CanLoopTest.class,
         });
     }
 }
