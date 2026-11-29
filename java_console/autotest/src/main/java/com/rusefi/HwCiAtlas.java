@@ -9,7 +9,9 @@ import com.rusefi.common.MiscTest;
 import com.rusefi.proteus.EcuTemperatureTest;
 import com.rusefi.proteus.FlexLoopTest;
 import com.rusefi.proteus.HardwareTriggerTest;
+import com.rusefi.proteus.HighRevTest;
 import com.rusefi.proteus.RigPresetTest;
+import com.rusefi.proteus.VssLoopTest;
 
 public class HwCiAtlas {
     public static void main(String[] args) {
@@ -20,6 +22,8 @@ public class HwCiAtlas {
                 EcuTemperatureTest.class,
                 FlexLoopTest.class,
                 HardwareTriggerTest.class,
+                VssLoopTest.class,
+                HighRevTest.class,
                 OnboardSensorsTest.class,
                 CanLoopTest.class,
                 CanVssTest.class,

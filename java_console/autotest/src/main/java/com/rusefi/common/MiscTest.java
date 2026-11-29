@@ -1,12 +1,14 @@
 package com.rusefi.common;
 
 import com.rusefi.RusefiTestBase;
+import com.rusefi.autotest.ControllerConnectorState;
 import com.rusefi.config.Field;
 import com.rusefi.config.generated.Fields;
 import org.junit.Test;
 
 import static com.rusefi.IoUtil.sleepSeconds;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -62,6 +64,17 @@ public class MiscTest extends RusefiTestBase {
             return;
         }
         fail("Expected the ECU to reject [" + command + "]");
+    }
+
+    /**
+     * The ECU reports its version as text, some time after connecting
+     */
+    @Test
+    public void testFirmwareVersionArrived() {
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (ControllerConnectorState.firmwareVersion == null && System.currentTimeMillis() < deadline)
+            sleepSeconds(1);
+        assertNotNull("firmware version from the ECU", ControllerConnectorState.firmwareVersion);
     }
 
     @Test
