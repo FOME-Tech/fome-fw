@@ -4,6 +4,7 @@ import com.rusefi.common.ConfigFieldsTest;
 import com.rusefi.common.MiscTest;
 import com.rusefi.proteus.EcuTemperatureTest;
 import com.rusefi.proteus.FlexLoopTest;
+import com.rusefi.proteus.HardwareTriggerTest;
 import com.rusefi.proteus.ProteusAnalogTest;
 import com.rusefi.proteus.RigPresetTest;
 
@@ -15,6 +16,7 @@ public class HwCiF4Proteus {
                 RigPresetTest.class,
                 EcuTemperatureTest.class,
                 FlexLoopTest.class,
+                HardwareTriggerTest.class,
                 ProteusAnalogTest.class,
         });
     }

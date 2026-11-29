@@ -8,6 +8,7 @@ import com.rusefi.common.ConfigFieldsTest;
 import com.rusefi.common.MiscTest;
 import com.rusefi.proteus.EcuTemperatureTest;
 import com.rusefi.proteus.FlexLoopTest;
+import com.rusefi.proteus.HardwareTriggerTest;
 import com.rusefi.proteus.RigPresetTest;
 
 public class HwCiAtlas {
@@ -18,6 +19,7 @@ public class HwCiAtlas {
                 RigPresetTest.class,
                 EcuTemperatureTest.class,
                 FlexLoopTest.class,
+                HardwareTriggerTest.class,
                 OnboardSensorsTest.class,
                 CanLoopTest.class,
                 CanVssTest.class,
