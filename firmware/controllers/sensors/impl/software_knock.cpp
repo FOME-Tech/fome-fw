@@ -38,8 +38,10 @@ void onStartKnockSampling(uint8_t cylinderNumber, float samplingSeconds, uint8_t
 		return;
 	}
 
-	// Cancel if ADC isn't ready
-	if (!((KNOCK_ADC.state == ADC_READY) || (KNOCK_ADC.state == ADC_COMPLETE) || (KNOCK_ADC.state == ADC_ERROR))) {
+	// Cancel if ADC isn't ready: the states adcStartConversionI() accepts. Not ADC_COMPLETE: that only lasts while
+	// the driver runs the end callback, and the scheduling timer that fires sparks (and calls this) can preempt the
+	// ADC's DMA interrupt right there. Starting then fails a ChibiOS assertion, which halts the ECU.
+	if (!((KNOCK_ADC.state == ADC_READY) || (KNOCK_ADC.state == ADC_ERROR))) {
 		return;
 	}
 
