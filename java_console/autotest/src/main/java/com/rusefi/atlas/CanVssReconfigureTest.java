@@ -14,8 +14,7 @@ import org.junit.Test;
 import static com.rusefi.functional_tests.EcuTestHelper.assertSensorSettles;
 
 /**
- * CAN VSS switched by burn, with can_vss.lua sending all along (see CanVssTest for the decoding): it starts without a
- * reboot, stops, and hands vehicle speed to and from the wired VSS on frequency loop A in one burn while running.
+ * CAN VSS switched by burn, with can_vss.lua sending all along (see CanVssTest for the decoding): it starts, stops, and hands vehicle speed to and from the wired VSS on frequency loop A in one burn while running.
  */
 public class CanVssReconfigureTest extends RusefiTestBase {
     // As sent by can_vss.lua
@@ -42,7 +41,7 @@ public class CanVssReconfigureTest extends RusefiTestBase {
         ecu.readConfigurationFromEcu();
 
         ecu.writeConfiguration(image -> {
-            // Off at boot: everything below has to start by burn
+            // Off to start with: everything below has to start by burn
             Fields.ENABLECANVSS.setValue(image, 0);
             Fields.CANVSSNBCTYPE.setValue(image, Fields.CANVSSNBCTYPE.enumIndex("BMW E8x/E9x MK60e5"));
             Fields.WSSTOVSSMODE.setValue(image, Fields.WSSTOVSSMODE.enumIndex("Disable"));
@@ -58,7 +57,7 @@ public class CanVssReconfigureTest extends RusefiTestBase {
         run = LuaScriptRun.start(ecu, "can_vss.lua");
 
         // Frames are arriving, but nothing listens for them
-        assertSpeed("CAN VSS off at boot", 0);
+        assertSpeed("CAN VSS off", 0);
     }
 
     @After

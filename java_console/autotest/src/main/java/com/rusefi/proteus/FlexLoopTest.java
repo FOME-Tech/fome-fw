@@ -42,11 +42,8 @@ public class FlexLoopTest extends RusefiTestBase {
         });
         ecu.burn();
 
-        // GPPWM outputs start at boot, so start from a clean boot with everything in place
-        ecu.reboot();
-
-        assertFlex("after boot", LOOP_A_HZ);
-        assertSensorSettles("Fuel temperature after boot", Sensor.fuelTemp, LOOP_A_FUEL_TEMP, TEMP_TOLERANCE);
+        assertFlex("after setting up", LOOP_A_HZ);
+        assertSensorSettles("Fuel temperature after setting up", Sensor.fuelTemp, LOOP_A_FUEL_TEMP, TEMP_TOLERANCE);
     }
 
     @After

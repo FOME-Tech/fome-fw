@@ -7,9 +7,7 @@ import com.rusefi.config.generated.Fields;
 
 /**
  * Signal sources for the rig's two frequency loops: GPPWM 1 on loop A (Ign 9 -> Digital 3) and GPPWM 2 on loop B
- * (Ign 8 -> Digital 4), at different frequencies so a test can tell which loop an input is on.
- *
- * GPPWM pins and frequencies are only read at boot on master, so burn and reboot after writing these.
+ * (Ign 8 -> Digital 4), at different frequencies so a test can tell which loop an input is on. They start on the burn.
  */
 public class FrequencyLoops {
     public static final int LOOP_A_HZ = 100;

@@ -47,11 +47,8 @@ public class FrequencyLoopTest extends RusefiTestBase {
         });
         ecu.burn();
 
-        // GPPWM outputs start at boot, so start from a clean boot with everything in place
-        ecu.reboot();
-
-        assertVss("after boot", LOOP_A_HZ);
-        assertAuxSpeed("after boot", LOOP_B_HZ);
+        assertVss("after setting up", LOOP_A_HZ);
+        assertAuxSpeed("after setting up", LOOP_B_HZ);
     }
 
     @After

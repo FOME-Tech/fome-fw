@@ -13,7 +13,7 @@ import static org.junit.Assert.assertEquals;
 
 /**
  * CAN VSS over the rig's CAN loop: Lua fakes a BMW E9x ABS module on CAN2 (can_vss.lua), the ECU decodes it on CAN1.
- * Master only sets CAN VSS up at boot, so the configuration goes in before the script's reboot.
+ * CAN VSS starts on the burn before the script does.
  */
 public class CanVssTest extends RusefiTestBase {
     // As sent by can_vss.lua

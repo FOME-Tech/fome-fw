@@ -14,7 +14,7 @@ import java.util.List;
 /**
  * Runs a Lua script from this package's resources on the ECU, and collects what it prints.
  * <p>
- * FOME's Lua has no base library (no pairs/ipairs/tostring), and a script that fails to load says so once, at boot.
+ * FOME's Lua has no base library (no pairs/ipairs/tostring), and a script that fails to load says so once, as it loads.
  * A script that tests something itself prints "NAME PASS ..." or "NAME FAIL ..." for {@link #awaitVerdict}.
  */
 public class LuaScriptRun implements AutoCloseable {
@@ -32,15 +32,15 @@ public class LuaScriptRun implements AutoCloseable {
     };
 
     /**
-     * Write the script, burn, and reboot so that it (and CAN, which master only starts at boot) starts with it.
-     * Listens from before the reboot, so a load error isn't missed.
+     * Write the script, burn, and restart Lua to load it: a burn alone doesn't restart it. Listens from before the
+     * restart, so a load error, printed once as the script loads, isn't missed.
      */
     public static LuaScriptRun start(EcuTestHelper ecu, String resource) {
         LuaScriptRun run = new LuaScriptRun(ecu);
         writeScript(ecu, load(resource));
         ecu.burn();
         MessagesCentral.getInstance().addListener(run.listener);
-        ecu.reboot();
+        ecu.sendCommand("luareset");
         return run;
     }
 
