@@ -79,6 +79,11 @@ public:
 		m_timeoutPeriod = MS2NT(timeoutMs);
 	}
 
+protected:
+	efidur_t getTimeoutPeriod() const {
+		return m_timeoutPeriod;
+	}
+
 private:
 	SensorResult m_result;
 

@@ -71,9 +71,25 @@ void FrequencySensor::deInit(brain_pin_e keepPin) {
 
 void FrequencySensor::onEdge(efitick_t nowNt) {
 	eventCounter++;
-	float frequency = 1 / m_edgeTimer.getElapsedSecondsAndReset(nowNt);
+	float period = m_edgeTimer.getElapsedSecondsAndReset(nowNt);
+
+	// The first edge after a gap longer than the timeout (the sensor already reads invalid by then) has no previous
+	// edge to measure from: the signal has just started, or the CPU stalled (an F4 does while it writes flash). Its
+	// "period" is the gap, which would drag the filter down. Measure from this edge instead.
+	efidur_t timeout = getTimeoutPeriod();
+	if (timeout.count() != 0 && period > NT2USF(timeout.count()) * 1e-6f) {
+		m_restartFilter = true;
+		return;
+	}
+
+	float frequency = 1 / period;
 
 	if (useBiQuad) {
+		if (m_restartFilter) {
+			m_filter.cookSteadyState(frequency);
+			m_restartFilter = false;
+		}
+
 		frequency = m_filter.filter(frequency);
 	}
 

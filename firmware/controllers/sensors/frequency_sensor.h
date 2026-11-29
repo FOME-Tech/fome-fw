@@ -30,4 +30,6 @@ private:
 
 	Biquad m_filter;
 	float m_filterParameter = 0;
+	// Start the filter at the next period measured, instead of ramping it up from wherever it was
+	bool m_restartFilter = true;
 };
