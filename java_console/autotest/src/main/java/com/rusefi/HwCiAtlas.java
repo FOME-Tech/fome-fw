@@ -2,6 +2,7 @@ package com.rusefi;
 
 import com.rusefi.atlas.BootloaderUpdateTest;
 import com.rusefi.atlas.CanLoopTest;
+import com.rusefi.atlas.CanVssReconfigureTest;
 import com.rusefi.atlas.CanVssTest;
 import com.rusefi.atlas.Obd2Test;
 import com.rusefi.atlas.OnboardSensorsTest;
@@ -32,6 +33,7 @@ public class HwCiAtlas {
                 OnboardSensorsTest.class,
                 CanLoopTest.class,
                 CanVssTest.class,
+                CanVssReconfigureTest.class,
                 Obd2Test.class,
         });
     }

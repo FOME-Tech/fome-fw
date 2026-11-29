@@ -7,6 +7,9 @@ import com.rusefi.enums.engine_type_e;
 import org.junit.Before;
 import org.junit.Test;
 
+import com.rusefi.functional_tests.TestHelper;
+import org.junit.After;
+
 import static com.rusefi.functional_tests.EcuTestHelper.assertSensorSettles;
 import static org.junit.Assert.assertEquals;
 
@@ -25,6 +28,17 @@ public class OnboardSensorsTest extends RusefiTestBase {
     private static final double SENSOR_SUPPLY_VOLTS = 5;
     private static final double SENSOR_SUPPLY_TOLERANCE_VOLTS = 0.2;
 
+    /**
+     * The analog baro's calibration is flat at this, so it reads the same whatever the unwired input floats at, and
+     * well away from anything the LPS25 reads
+     */
+    private static final double ANALOG_BARO_KPA = 150;
+    private static final double ANALOG_BARO_TOLERANCE_KPA = 1;
+    // Nothing on the rig is wired to it
+    private static final String ANALOG_BARO_INPUT = "Analog Volt 11";
+
+    private static final int RUNNING_RPM = 1000;
+
     private static final double VBOOST_VOLTS = 8;
     private static final double VBOOST_TOLERANCE_VOLTS = 0.5;
 
@@ -37,6 +51,12 @@ public class OnboardSensorsTest extends RusefiTestBase {
         assertEquals("analog baro channel", 0, (int) ecu.getField(Fields.BAROSENSOR_HWCHANNEL));
     }
 
+    @After
+    public void stopEngineAfter() {
+        if (ecu != null)
+            ecu.stopEngine();
+    }
+
     @Test
     public void testOnboardSensors() {
         assertOnboardSensors("");
@@ -46,6 +66,42 @@ public class OnboardSensorsTest extends RusefiTestBase {
     public void testOnboardSensorsSurviveStoppedBurn() {
         ecu.burnUnrelatedChange();
         assertOnboardSensors(" after a stopped burn");
+    }
+
+    /**
+     * An analog baro takes over from the LPS25 by burn, and the LPS25 comes back when it's unassigned. Assigning one
+     * while the LPS25 is registered used to be a duplicate registration fatal; unassigning it left no baro at all.
+     */
+    @Test
+    public void testAnalogBaroHandover() {
+        assertBaroHandover("stopped");
+    }
+
+    @Test
+    public void testAnalogBaroHandoverWhileRunning() {
+        ecu.startEngine(RUNNING_RPM);
+        assertBaroHandover("running");
+    }
+
+    private void assertBaroHandover(String when) {
+        for (int i = 1; i <= 2; i++) {
+            String pass = " (" + when + ", pass " + i + ")";
+
+            ecu.writeConfiguration(image -> {
+                Fields.BAROSENSOR_TYPE.setValue(image, Fields.BAROSENSOR_TYPE.enumIndex("Custom"));
+                Fields.BAROSENSOR_LOWVALUE.setValue(image, ANALOG_BARO_KPA);
+                Fields.BAROSENSOR_HIGHVALUE.setValue(image, ANALOG_BARO_KPA);
+                Fields.BAROSENSOR_HWCHANNEL.setValue(image, Fields.BAROSENSOR_HWCHANNEL.enumIndex(ANALOG_BARO_INPUT));
+            });
+            ecu.burn();
+            assertSensorSettles("Analog baro" + pass, Sensor.BARO, ANALOG_BARO_KPA, ANALOG_BARO_TOLERANCE_KPA);
+            TestHelper.INSTANCE.assertNotFatal();
+
+            ecu.setField(Fields.BAROSENSOR_HWCHANNEL, 0);
+            ecu.burn();
+            assertSensorSettles("Onboard baro back" + pass, Sensor.BARO, BARO_KPA, BARO_TOLERANCE_KPA);
+            TestHelper.INSTANCE.assertNotFatal();
+        }
     }
 
     private static void assertOnboardSensors(String when) {
