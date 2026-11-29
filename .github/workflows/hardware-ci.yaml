@@ -68,3 +68,17 @@ jobs:
     - name: Run Hardware CI
       run: .github/workflows/hw-ci/run_hw_ci.sh ${{matrix.ecu-serial}} ${{matrix.test-suite}}
 
+    # A hung or faulted ECU goes silent on USB: halt it where it is and print why
+    - name: ECU core state after a failure
+      if: failure()
+      working-directory: ./firmware
+      run: ../.github/workflows/hw-ci/dump_core_state.sh "${{matrix.openocd-script}}"
+
+    - name: Upload the core dump
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: core-dump-${{matrix.build-target}}
+        path: firmware/core_dump/
+        if-no-files-found: ignore
+
