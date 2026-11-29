@@ -22,15 +22,25 @@ ELF=${2:-build/fome.elf}
 # Never fail the job any further: this only adds information
 set -u
 
-# RAM regions, as "address size"
+# RAM regions, as "address size", and the clocks to turn on first so they read back (after a reset the H7 has
+# SRAM1-3 and backup SRAM clocked off, and reads them as zero; the backup SRAM holds the firmware's fault record)
 case "$OPENOCD_CFG" in
 *atlas*)
 	# H7: DTCM, AXI SRAM, SRAM1-3, SRAM4, backup SRAM
 	REGIONS="0x20000000 0x20000 0x24000000 0x80000 0x30000000 0x48000 0x38000000 0x10000 0x38800000 0x1000"
+	# RCC_AHB2ENR SRAM1-3EN, RCC_AHB4ENR BKPRAMEN
+	CLOCKS=(-c "mmw 0x580244DC 0xE0000000 0" -c "mmw 0x580244E0 0x10000000 0")
+	BKPSRAM=0x38800000
+	# Where it boots from: FLASH_BOOT_CURR's low half is BOOT_ADD0 >> 16 (0x0800 for the bootloader)
+	EXTRA=(-c "echo {FLASH_BOOT_CURR:}" -c "mdw 0x52002040")
 	;;
 *)
 	# F42x: SRAM1-3, CCM, backup SRAM
 	REGIONS="0x20000000 0x30000 0x10000000 0x10000 0x40024000 0x1000"
+	# RCC_AHB1ENR BKPSRAMEN
+	CLOCKS=(-c "mmw 0x40023830 0x00040000 0")
+	BKPSRAM=0x40024000
+	EXTRA=()
 	;;
 esac
 
@@ -51,8 +61,11 @@ openocd -f "$OPENOCD_CFG" -c "gdb_port disabled" -c "tcl_port disabled" -c "teln
 	-c "echo {CFSR HFSR DFSR MMFAR BFAR:}" -c "mdw 0xE000ED28 5" \
 	-c "echo {ICSR (VECTACTIVE is the low 9 bits):}" -c "mdw 0xE000ED04" \
 	-c "echo {DHCSR:}" -c "mdw 0xE000EDF0" \
-	-c "echo {Stack at MSP:}" -c "catch {mdw [lindex [reg msp] 2] 8}" \
-	-c "echo {Stack at PSP:}" -c "catch {mdw [lindex [reg psp] 2] 8}" \
+	-c "echo {Stack at MSP:}" -c 'catch {mdw [lindex [reg msp] 2] 16} out; echo $out' \
+	-c "echo {Stack at PSP:}" -c 'catch {mdw [lindex [reg psp] 2] 16} out; echo $out' \
+	"${CLOCKS[@]}" \
+	"${EXTRA[@]}" \
+	-c "echo {Backup SRAM, the firmware's fault record:}" -c "catch {mdw $BKPSRAM 64} out; echo \$out" \
 	"${DUMPS[@]}" \
 	-c "resume" \
 	-c "shutdown" 2>&1 | tee core_state.txt
