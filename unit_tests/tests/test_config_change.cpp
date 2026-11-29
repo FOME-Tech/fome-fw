@@ -155,6 +155,24 @@ TEST(ConfigChange, GppwmPinAssigned) {
 	EXPECT_TRUE(pin.getLogicValue());
 }
 
+// Startup sets GPPWM up from scratch: a channel an earlier start attached (on the ECU there is none, but in unit
+// tests these statics outlive each test's config) is forgotten, not updated from a config that's gone
+TEST(ConfigChange, GppwmStartupForgetsEarlierChannels) {
+	{
+		// On the heap, so that a channel still using its config afterwards is a use-after-free that ASan always catches
+		auto earlier = std::make_unique<EngineTestHelper>(engine_type_e::TEST_ENGINE);
+		setUpGppwmChannel(engineConfiguration->gppwm[0], Gpio::G1, 0);
+		incrementGlobalConfigurationVersion();
+		updateGppwm();
+		ASSERT_EQ(100, engine->outputChannels.gppwmOutput[0]);
+	}
+
+	// No GPPWM pins here: nothing to update
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	updateGppwm();
+	EXPECT_EQ(0, engine->outputChannels.gppwmOutput[0]);
+}
+
 // ...and removing it again releases the pin and stops updating the channel
 TEST(ConfigChange, GppwmPinRemoved) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);

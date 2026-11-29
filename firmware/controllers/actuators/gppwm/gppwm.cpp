@@ -56,15 +56,18 @@ void stopGpPwm(const engine_configuration_s* /*prev*/) {
 
 void startGpPwm(const engine_configuration_s* prev) {
 	for (size_t i = 0; i < efi::size(channels); i++) {
-		if (!isChannelWanted(i)) {
-			continue;
-		}
-
 		auto& cfg = engineConfiguration->gppwm[i];
 		auto& pin = enginePins.gppwmPins[i];
 		float frequency = cfg.pwmFrequency;
 
+		// Every channel, wanted or not: from boot (prev == nullptr) this forgets whatever an earlier start left
 		pwms[i].startIfWanted(prev, isPwmWanted(i), channelNames[i], &pin, frequency, 0);
+
+		if (!isChannelWanted(i)) {
+			// Likewise a channel attached by an earlier start, which a burn's stopGpPwm() would have detached
+			channels[i].detach();
+			continue;
+		}
 
 		if (pwms[i].isRunning()) {
 			// Already running: follow a frequency change
