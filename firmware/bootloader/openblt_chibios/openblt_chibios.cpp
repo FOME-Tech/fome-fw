@@ -97,6 +97,11 @@ void CpuStartUserProgram() {
 		// session (enumerated, IRQ enabled, D+ pulled up), which on H7 left it unable to
 		// enumerate. After the reset, the backdoor flag is already clear, so the bootloader jumps
 		// straight to the firmware before starting anything.
+#ifdef STM32H7XX
+		// As in the firmware's reset_and_jump(): H7 USB doesn't come back after a reset taken with
+		// the OTG clocks still enabled
+		RCC->AHB1ENR &= ~(RCC_AHB1ENR_USB1OTGHSEN | RCC_AHB1ENR_USB2OTGFSEN);
+#endif
 		NVIC_SystemReset();
 	}
 
