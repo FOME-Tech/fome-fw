@@ -1,5 +1,6 @@
 package com.rusefi.io.serial;
 
+import com.devexperts.logging.Logging;
 import com.rusefi.Callable;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.io.ConnectionStateListener;
@@ -12,6 +13,8 @@ import org.jetbrains.annotations.Nullable;
 import javax.swing.*;
 import java.awt.*;
 
+import static com.devexperts.logging.Logging.getLogging;
+
 /**
  * This class holds the reference to the actual Serial port object
  * <p/>
@@ -19,6 +22,8 @@ import java.awt.*;
  * Andrey Belomutskiy, (c) 2013-2020
  */
 public class PortHolder {
+    private static final Logging log = getLogging(PortHolder.class);
+
     private final DataListener dataListener;
     private final Callable<IoStream> ioStreamFactory;
     private final LinkManager linkManager;
@@ -82,6 +87,12 @@ public class PortHolder {
      */
     public void packAndSend(final String command, boolean fireEvent) throws InterruptedException {
         if (bp == null) {
+            if (GraphicsEnvironment.isHeadless()) {
+                // No one to show a dialog to (autotest, CI): drop the command, and the caller's wait for its
+                // confirmation fails the test
+                log.error("No connectivity, not sending [" + command + "]");
+                return;
+            }
             SwingUtilities.invokeLater(() -> {
                 Window[] windows = JDialog.getWindows();
                 Window window = windows.length == 0 ? null : windows[0];

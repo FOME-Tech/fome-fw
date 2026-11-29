@@ -1,5 +1,6 @@
 package com.rusefi.autotest;
 
+import com.devexperts.logging.Logging;
 import com.rusefi.FileLog;
 import com.rusefi.TestingUtils;
 import com.rusefi.Timeouts;
@@ -16,12 +17,15 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static com.devexperts.logging.Logging.getLogging;
 import static com.rusefi.IoUtil.sleepSeconds;
 
 /**
  * this class helps us to connect to real ECU once per JVM invocation
  */
 public class ControllerConnectorState {
+    private static final Logging log = getLogging(ControllerConnectorState.class);
+
     public volatile static String firmwareVersion;
     private static LinkManager linkManager;
     private static String port;
@@ -86,17 +90,24 @@ public class ControllerConnectorState {
 
         linkManager.close();
 
-        if (isDevicePath(port)) {
-            // Seeing the port go proves the reboot happened, rather than reconnecting to an ECU that ignored it
-            waitForPort(false, REBOOT_DELAY_MS + 10 * Timeouts.SECOND);
-            waitForPort(true, PORT_RETURN_TIMEOUT_MS);
-        } else {
-            sleepSeconds(REBOOT_DELAY_MS / Timeouts.SECOND + 5);
-        }
-        // let the USB device settle before opening it
-        sleepSeconds(1);
+        try {
+            if (isDevicePath(port)) {
+                // Seeing the port go proves the reboot happened, rather than reconnecting to an ECU that ignored it
+                waitForPort(false, REBOOT_DELAY_MS + 10 * Timeouts.SECOND);
+                waitForPort(true, PORT_RETURN_TIMEOUT_MS);
+            } else {
+                sleepSeconds(REBOOT_DELAY_MS / Timeouts.SECOND + 5);
+            }
+            // let the USB device settle before opening it
+            sleepSeconds(1);
 
-        connect(linkManager, port);
+            connect(linkManager, port);
+        } catch (RuntimeException e) {
+            // Log it now: with no connection, the next command the test sends (e.g. an @After) ends the JVM before
+            // JUnit reports this
+            log.error("Reconnect after reboot failed", e);
+            throw e;
+        }
     }
 
     private static void connect(LinkManager linkManager, String port) {
