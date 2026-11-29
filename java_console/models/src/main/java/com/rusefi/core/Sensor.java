@@ -16,6 +16,10 @@ public enum Sensor {
     // RPM, vss
     RPMValue(GAUGE_NAME_RPM, FieldType.UINT16, TsOutputs.RPMVALUE, 1, "RPM"),
     vehicleSpeedKph("Vehicle Speed", FieldType.UINT8, TsOutputs.VEHICLESPEEDKPH, 1, "kph"),
+    wheelSpeedLf("Wheel Speed LF", FieldType.UINT8, TsOutputs.WHEELSPEEDLF, 1, "kph"),
+    wheelSpeedRf("Wheel Speed RF", FieldType.UINT8, TsOutputs.WHEELSPEEDRF, 1, "kph"),
+    wheelSpeedLr("Wheel Speed LR", FieldType.UINT8, TsOutputs.WHEELSPEEDLR, 1, "kph"),
+    wheelSpeedRr("Wheel Speed RR", FieldType.UINT8, TsOutputs.WHEELSPEEDRR, 1, "kph"),
     // Frequency, Hz
     auxSpeed1("Aux Speed 1", FieldType.UINT16, TsOutputs.AUXSPEED1, 1, "Hz"),
     auxSpeed2("Aux Speed 2", FieldType.UINT16, TsOutputs.AUXSPEED2, 1, "Hz"),

@@ -191,6 +191,13 @@ void runRusEfi() {
 
 	engine->engineModules.apply_all([](auto& m) { m.initNoConfiguration(); });
 
+#if EFI_USE_OPENBLT
+	// Before USB starts: on H7, rewriting the bootloader erases a sector in the bank we run from,
+	// which stalls every instruction fetch (USB IRQ included) for the length of the erase. Done
+	// with USB already up, the ECU never enumerated until the next reset.
+	updateBootloader();
+#endif
+
 #if EFI_USB_SERIAL
 	startUsbConsole();
 #endif
@@ -221,10 +228,6 @@ void runRusEfi() {
 
 	// periodic events need to be initialized after fuel&spark pins to avoid a warning
 	initMainLoop();
-
-#if EFI_USE_OPENBLT
-	updateBootloader();
-#endif
 
 	runMainLoop();
 }
