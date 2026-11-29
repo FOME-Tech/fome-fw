@@ -36,8 +36,6 @@ public class CanVssReconfigureTest extends RusefiTestBase {
     @Before
     public void setUpCanVssOff() {
         ecu.setEngineType(engine_type_e.HW_CI_RIG);
-        // setEngineType leaves the stimulator running
-        ecu.stopEngine();
         ecu.readConfigurationFromEcu();
 
         ecu.writeConfiguration(image -> {
