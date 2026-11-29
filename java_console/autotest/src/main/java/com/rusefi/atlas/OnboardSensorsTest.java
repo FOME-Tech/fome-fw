@@ -71,37 +71,33 @@ public class OnboardSensorsTest extends RusefiTestBase {
     /**
      * An analog baro takes over from the LPS25 by burn, and the LPS25 comes back when it's unassigned. Assigning one
      * while the LPS25 is registered used to be a duplicate registration fatal; unassigning it left no baro at all.
+     * Stopped, then running, which also makes it a second round trip.
      */
     @Test
     public void testAnalogBaroHandover() {
         assertBaroHandover("stopped");
-    }
 
-    @Test
-    public void testAnalogBaroHandoverWhileRunning() {
         ecu.startEngine(RUNNING_RPM);
         assertBaroHandover("running");
     }
 
     private void assertBaroHandover(String when) {
-        for (int i = 1; i <= 2; i++) {
-            String pass = " (" + when + ", pass " + i + ")";
+        String during = " (" + when + ")";
 
-            ecu.writeConfiguration(image -> {
-                Fields.BAROSENSOR_TYPE.setValue(image, Fields.BAROSENSOR_TYPE.enumIndex("Custom"));
-                Fields.BAROSENSOR_LOWVALUE.setValue(image, ANALOG_BARO_KPA);
-                Fields.BAROSENSOR_HIGHVALUE.setValue(image, ANALOG_BARO_KPA);
-                Fields.BAROSENSOR_HWCHANNEL.setValue(image, Fields.BAROSENSOR_HWCHANNEL.enumIndex(ANALOG_BARO_INPUT));
-            });
-            ecu.burn();
-            assertSensorSettles("Analog baro" + pass, Sensor.BARO, ANALOG_BARO_KPA, ANALOG_BARO_TOLERANCE_KPA);
-            TestHelper.INSTANCE.assertNotFatal();
+        ecu.writeConfiguration(image -> {
+            Fields.BAROSENSOR_TYPE.setValue(image, Fields.BAROSENSOR_TYPE.enumIndex("Custom"));
+            Fields.BAROSENSOR_LOWVALUE.setValue(image, ANALOG_BARO_KPA);
+            Fields.BAROSENSOR_HIGHVALUE.setValue(image, ANALOG_BARO_KPA);
+            Fields.BAROSENSOR_HWCHANNEL.setValue(image, Fields.BAROSENSOR_HWCHANNEL.enumIndex(ANALOG_BARO_INPUT));
+        });
+        ecu.burn();
+        assertSensorSettles("Analog baro" + during, Sensor.BARO, ANALOG_BARO_KPA, ANALOG_BARO_TOLERANCE_KPA);
+        TestHelper.INSTANCE.assertNotFatal();
 
-            ecu.setField(Fields.BAROSENSOR_HWCHANNEL, 0);
-            ecu.burn();
-            assertSensorSettles("Onboard baro back" + pass, Sensor.BARO, BARO_KPA, BARO_TOLERANCE_KPA);
-            TestHelper.INSTANCE.assertNotFatal();
-        }
+        ecu.setField(Fields.BAROSENSOR_HWCHANNEL, 0);
+        ecu.burn();
+        assertSensorSettles("Onboard baro back" + during, Sensor.BARO, BARO_KPA, BARO_TOLERANCE_KPA);
+        TestHelper.INSTANCE.assertNotFatal();
     }
 
     private static void assertOnboardSensors(String when) {

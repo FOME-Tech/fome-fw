@@ -85,11 +85,11 @@ public class LuaScriptRun implements AutoCloseable {
     }
 
     /**
-     * Empty the script, burn, and restart Lua: a burn alone doesn't restart it, so the old script would keep running
+     * Empty the script and restart Lua, which runs the script in RAM: no burn needed. The next test's engine type reset
+     * rewrites the tune anyway.
      */
     public static void clear(EcuTestHelper ecu) {
         writeScript(ecu, "");
-        ecu.burn();
         ecu.sendCommand("luareset");
     }
 

@@ -56,46 +56,34 @@ public class FrequencyLoopTest extends RusefiTestBase {
     }
 
     /**
-     * Audit 1.1, 2.5: a burn with the engine stopped must not lose frequency inputs
+     * Audit 1.1, 2.5: a burn must not lose frequency inputs, with the engine stopped or running
      */
     @Test
-    public void testInputsSurviveStoppedBurn() {
+    public void testInputsSurviveBurns() {
         ecu.burnUnrelatedChange();
-
         assertVss("after a stopped burn", LOOP_A_HZ);
         assertAuxSpeed("after a stopped burn", LOOP_B_HZ);
-    }
 
-    @Test
-    public void testInputsSurviveRunningBurn() {
         startEngine();
         ecu.burnUnrelatedChange();
-
         assertVss("after a running burn", LOOP_A_HZ);
         assertAuxSpeed("after a running burn", LOOP_B_HZ);
     }
 
     /**
-     * Swap the two inputs' pins in one burn: each has to let go of its pin before the other claims it
+     * Swap the two inputs' pins in one burn: each has to let go of its pin before the other claims it. Stopped, then
+     * back again while running (audit 2.4: sensor changes apply on a running burn too).
      */
     @Test
-    public void testSwapPinsStopped() {
-        swapPins();
-
+    public void testSwapPins() {
+        setPins(Rig.FREQUENCY_B_IN, Rig.FREQUENCY_A_IN);
         assertVss("after swapping pins, stopped", LOOP_B_HZ);
         assertAuxSpeed("after swapping pins, stopped", LOOP_A_HZ);
-    }
 
-    /**
-     * Audit 2.4: sensor changes apply on a running burn too
-     */
-    @Test
-    public void testSwapPinsRunning() {
-        startEngine();
-        swapPins();
-
-        assertVss("after swapping pins, running", LOOP_B_HZ);
-        assertAuxSpeed("after swapping pins, running", LOOP_A_HZ);
+        ecu.startEngine(RUNNING_RPM);
+        setPins(Rig.FREQUENCY_A_IN, Rig.FREQUENCY_B_IN);
+        assertVss("after swapping pins back, running", LOOP_A_HZ);
+        assertAuxSpeed("after swapping pins back, running", LOOP_B_HZ);
     }
 
     /**
@@ -116,10 +104,10 @@ public class FrequencyLoopTest extends RusefiTestBase {
         assertAuxSpeed("with the engine running", LOOP_B_HZ);
     }
 
-    private void swapPins() {
+    private void setPins(String vssPin, String auxSpeedPin) {
         ecu.writeConfiguration(image -> {
-            Fields.VEHICLESPEEDSENSORINPUTPIN.setValue(image, Fields.VEHICLESPEEDSENSORINPUTPIN.enumIndex(Rig.FREQUENCY_B_IN));
-            Fields.AUXSPEEDSENSORINPUTPIN1.setValue(image, Fields.AUXSPEEDSENSORINPUTPIN1.enumIndex(Rig.FREQUENCY_A_IN));
+            Fields.VEHICLESPEEDSENSORINPUTPIN.setValue(image, Fields.VEHICLESPEEDSENSORINPUTPIN.enumIndex(vssPin));
+            Fields.AUXSPEEDSENSORINPUTPIN1.setValue(image, Fields.AUXSPEEDSENSORINPUTPIN1.enumIndex(auxSpeedPin));
         });
         ecu.burn();
     }

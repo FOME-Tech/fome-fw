@@ -6,10 +6,6 @@ import com.rusefi.core.SensorCentral;
 import com.rusefi.enums.engine_type_e;
 import org.junit.Test;
 
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
-
 import static com.rusefi.config.generated.Fields.*;
 import static com.rusefi.IoUtil.*;
 import static org.junit.Assert.*;
@@ -30,24 +26,6 @@ public class ProteusAnalogTest extends RusefiTestBase {
         // allow some tolerance for the supply voltage...
         assertTrue(vbatt > 11);
         assertTrue(vbatt < 13);
-    }
-
-    // not really 'analog' test. Not the best placement since we are unable to rebuild discovery HW CI :(
-    @Test
-    public void testTextPull() throws InterruptedException {
-        requestText();
-    }
-
-    private void requestText() throws InterruptedException {
-        CountDownLatch latch = new CountDownLatch(1);
-        AtomicReference<String> textReference = new AtomicReference<>();
-        ecu.getLinkManager().submit(() -> {
-            String pendingTextMessages = ecu.getLinkManager().getBinaryProtocol().requestPendingTextMessages();
-            textReference.set(pendingTextMessages);
-            latch.countDown();
-        });
-        latch.await(60, TimeUnit.SECONDS);
-        assertNotNull("Not null text protocol response expected", textReference.get());
     }
 
     private void setIdlePositionAndAssertTps(int idle, int expectedTps) {

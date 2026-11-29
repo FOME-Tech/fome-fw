@@ -8,7 +8,7 @@ import org.junit.runner.Result;
  * Run chosen HW CI test classes or single test methods, for iterating on a local rig:
  *
  *   java -cp autotest-all.jar com.rusefi.HwCiRun com.rusefi.common.MiscTest
- *   java -cp autotest-all.jar com.rusefi.HwCiRun com.rusefi.common.MiscTest#testSetDate
+ *   java -cp autotest-all.jar com.rusefi.HwCiRun com.rusefi.common.MiscTest#testRejectedCommandsFail
  *
  * A bare class name without a package is looked up in the usual test packages.
  */
