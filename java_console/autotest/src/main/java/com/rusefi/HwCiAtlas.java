@@ -1,5 +1,6 @@
 package com.rusefi;
 
+import com.rusefi.atlas.BootloaderUpdateTest;
 import com.rusefi.atlas.CanLoopTest;
 import com.rusefi.atlas.CanVssTest;
 import com.rusefi.atlas.Obd2Test;
@@ -16,6 +17,8 @@ import com.rusefi.proteus.VssLoopTest;
 public class HwCiAtlas {
     public static void main(String[] args) {
         CmdJUnitRunner.runHardwareTestAndExit(new Class[] {
+                // First: checks what the first boot after the OpenBLT update did, which a reboot forgets
+                BootloaderUpdateTest.class,
                 MiscTest.class,
                 ConfigFieldsTest.class,
                 RigPresetTest.class,
