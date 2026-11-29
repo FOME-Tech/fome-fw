@@ -87,8 +87,6 @@ static void flashBootloader() {
 #endif // EFI_USE_OPENBLT && CORTEX_MODEL == 7
 
 void updateBootloader() {
-	return;
-
 #if CORTEX_MODEL == 7
 	efiPrintf("Current boot address: 0x%08x", (unsigned int)getBootAddress());
 #endif
