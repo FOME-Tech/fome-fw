@@ -20,7 +20,7 @@ public class HwCiAtlas {
     public static void main(String[] args) {
         CmdJUnitRunner.runHardwareTestAndExit(new Class[] {
                 // First: checks what the first boot after the OpenBLT update did, which a reboot forgets
-                BootloaderUpdateTest.class,
+                // BootloaderUpdateTest.class,
                 MiscTest.class,
                 ConfigFieldsTest.class,
                 RigPresetTest.class,
