@@ -243,7 +243,7 @@ void commonInitEngineController() {
 #endif
 
 	/**
-	 * The configuration sequence: cylinder layout, configured sensors, tachometer, ... (config_steps.cpp).
+	 * The configuration sequence: configured sensors, tachometer, ... (config_steps.cpp).
 	 * A burn restarts these the same way. The output pins they drive start before them, in the
 	 * hardware phase.
 	 */

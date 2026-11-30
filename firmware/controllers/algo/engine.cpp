@@ -64,9 +64,7 @@ void Engine::updateTriggerWaveform() {
 
 	engine->triggerCentral.updateWaveform();
 
-	if (!engine->triggerCentral.triggerShape.shapeDefinitionError) {
-		prepareOutputSignals();
-	}
+	prepareOutputSignals();
 #endif /* EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT */
 }
 

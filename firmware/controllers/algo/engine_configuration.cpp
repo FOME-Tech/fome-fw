@@ -137,14 +137,8 @@ void incrementGlobalConfigurationVersion() {
 		return;
 	}
 
-	// The configuration sequence (config_steps.cpp) stops what's changing before anything below runs,
-	// and starts again after it
+	// The configuration sequence (config_steps.cpp): stop what's changing, then start everything again
 	configStepsBeginChange(&activeConfiguration);
-
-#if EFI_SHAFT_POSITION_INPUT
-	onConfigurationChangeTriggerCallback();
-#endif /* EFI_SHAFT_POSITION_INPUT */
-
 	configStepsFinishChange(&activeConfiguration);
 
 	rememberCurrentConfiguration();
@@ -812,7 +806,6 @@ void resetConfigurationExt(configuration_callback_t boardCallback, engine_type_e
 		default:
 			firmwareError(ObdCode::CUSTOM_UNEXPECTED_ENGINE_TYPE, "Unexpected engine type: %d", (int)engineType);
 	}
-	applyNonPersistentConfiguration();
 }
 
 void emptyCallbackWithConfiguration(engine_configuration_s*) {}
@@ -840,16 +833,6 @@ void validateConfiguration() {
 	if (engineConfiguration->benchTestCount < 1) {
 		engineConfiguration->benchTestCount = 3;
 	}
-}
-
-void applyNonPersistentConfiguration() {
-#if EFI_PROD_CODE
-	efiPrintf("applyNonPersistentConfiguration()");
-#endif
-
-#if EFI_ENGINE_CONTROL
-	engine->updateTriggerWaveform();
-#endif // EFI_ENGINE_CONTROL
 }
 
 void setCamOperationMode() {

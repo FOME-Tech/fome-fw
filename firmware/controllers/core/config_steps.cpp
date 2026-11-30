@@ -4,9 +4,8 @@
  * The configuration sequence: what's set up from the configuration, in dependency order. Startup and
  * burn both run through this list, see config_sequence.h.
  *
- * Subsystems not listed here yet are still started by their init functions in initHardware() and
- * commonInitEngineController(), and reconfigured (or not) by the callbacks in
- * incrementGlobalConfigurationVersion() and the modules' onConfigurationChange hooks.
+ * Everything a burn reconfigures is listed here, the modules' onConfigurationChange hooks included (the
+ * "modules" step).
  */
 
 #include "pch.h"
@@ -66,6 +65,16 @@ static constexpr ConfigStep configSteps[] = {
 		{"pedal switches", BootPhase::Hardware, ApplyWhen::Immediately, stopPedalPins, startPedalPins, nullptr},
 		{"clutch switches", BootPhase::Hardware, ApplyWhen::Immediately, stopClutchPins, startClutchPins, nullptr},
 
+#if EFI_ENGINE_CONTROL
+		// Before the trigger inputs, so the decoder has its shape before the first tooth
+		{"trigger shape and cylinder layout",
+		 BootPhase::Hardware,
+		 ApplyWhen::Immediately,
+		 nullptr,
+		 startEngineLayout,
+		 nullptr},
+#endif // EFI_ENGINE_CONTROL
+
 #if EFI_SHAFT_POSITION_INPUT
 		{"trigger inputs", BootPhase::Hardware, ApplyWhen::Immediately, stopTriggerInputs, startTriggerInputs, nullptr},
 #endif // EFI_SHAFT_POSITION_INPUT
@@ -82,11 +91,7 @@ static constexpr ConfigStep configSteps[] = {
 		{"CAN IMU", BootPhase::Hardware, ApplyWhen::Immediately, stopCanImu, startCanImu, nullptr},
 #endif // EFI_CAN_SUPPORT
 
-// Controller phase: commonInitEngineController()
-#if EFI_ENGINE_CONTROL
-		{"cylinder layout", BootPhase::Controller, ApplyWhen::Immediately, nullptr, startCylinderLayout, nullptr},
-#endif // EFI_ENGINE_CONTROL
-
+		// Controller phase: commonInitEngineController()
 		{"sensors",
 		 BootPhase::Controller,
 		 ApplyWhen::Immediately,

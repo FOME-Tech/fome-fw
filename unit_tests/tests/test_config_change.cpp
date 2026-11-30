@@ -458,3 +458,59 @@ TEST(ConfigChange, ModuleHooksRunAtStartup) {
 	EXPECT_EQ(1u, gears.determineGearFromRatio(3));
 	EXPECT_EQ(2u, gears.determineGearFromRatio(2));
 }
+
+// A burn that changes the trigger rebuilds its shape and flags the schedules for a rebuild; one that doesn't
+// change it leaves both alone
+TEST(ConfigChange, TriggerShapeFollowsBurn) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& tc = engine->triggerCentral;
+
+	EXPECT_FALSE(tc.isTriggerConfigChanged());
+	int version = tc.triggerShape.version;
+
+	engineConfiguration->trigger.type = trigger_type_e::TT_TOOTHED_WHEEL_60_2;
+	setCrankOperationMode();
+	incrementGlobalConfigurationVersion();
+
+	EXPECT_GT(tc.triggerShape.version, version);
+	EXPECT_EQ(trigger_type_e::TT_TOOTHED_WHEEL_60_2, tc.primaryTriggerConfiguration.TriggerType.type);
+	EXPECT_TRUE(tc.isTriggerConfigChanged());
+
+	// What the engine does on its next cycle
+	tc.checkIfTriggerConfigChanged();
+	version = tc.triggerShape.version;
+
+	engineConfiguration->cranking.rpm = 400;
+	incrementGlobalConfigurationVersion();
+
+	EXPECT_EQ(version, tc.triggerShape.version);
+	EXPECT_FALSE(tc.isTriggerConfigChanged());
+}
+
+// The number of overridden trigger gaps is part of the shape too
+TEST(ConfigChange, TriggerGapOverrideCountRebuildsShape) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	// 36-1: the missing tooth, then the normal tooth before it. Only the first used
+	engineConfiguration->trigger.type = trigger_type_e::TT_TOOTHED_WHEEL_36_1;
+	setCrankOperationMode();
+	engineConfiguration->overrideTriggerGaps = true;
+	engineConfiguration->gapTrackingLengthOverride = 1;
+	engineConfiguration->triggerGapOverrideFrom[0] = 1.5;
+	engineConfiguration->triggerGapOverrideTo[0] = 3;
+	engineConfiguration->triggerGapOverrideFrom[1] = 0.6;
+	engineConfiguration->triggerGapOverrideTo[1] = 1.4;
+	incrementGlobalConfigurationVersion();
+
+	auto& shape = engine->triggerCentral.triggerShape;
+
+	ASSERT_FALSE(shape.shapeDefinitionError);
+	EXPECT_TRUE(std::isnan(shape.syncronizationRatioFrom[1]));
+
+	engineConfiguration->gapTrackingLengthOverride = 2;
+	incrementGlobalConfigurationVersion();
+
+	EXPECT_FALSE(shape.shapeDefinitionError);
+	EXPECT_NEAR(0.6, shape.syncronizationRatioFrom[1], 1e-3);
+	EXPECT_NEAR(1.4, shape.syncronizationRatioTo[1], 1e-3);
+}
