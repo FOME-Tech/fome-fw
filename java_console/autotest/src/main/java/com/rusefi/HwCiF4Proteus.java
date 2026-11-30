@@ -2,6 +2,7 @@ package com.rusefi;
 
 import com.rusefi.common.ConfigFieldsTest;
 import com.rusefi.common.MiscTest;
+import com.rusefi.proteus.ButtonInputTest;
 import com.rusefi.proteus.EcuTemperatureTest;
 import com.rusefi.proteus.FlexLoopTest;
 import com.rusefi.proteus.FrequencyLoopTest;
@@ -21,6 +22,7 @@ public class HwCiF4Proteus {
                 FlexLoopTest.class,
                 FrequencyLoopTest.class,
                 OutputFrequencyTest.class,
+                ButtonInputTest.class,
                 HardwareTriggerTest.class,
                 HighRevTest.class,
                 ProteusAnalogTest.class,

@@ -7,6 +7,7 @@ import com.rusefi.atlas.Obd2Test;
 import com.rusefi.atlas.OnboardSensorsTest;
 import com.rusefi.common.ConfigFieldsTest;
 import com.rusefi.common.MiscTest;
+import com.rusefi.proteus.ButtonInputTest;
 import com.rusefi.proteus.EcuTemperatureTest;
 import com.rusefi.proteus.FlexLoopTest;
 import com.rusefi.proteus.FrequencyLoopTest;
@@ -27,6 +28,7 @@ public class HwCiAtlas {
                 FlexLoopTest.class,
                 FrequencyLoopTest.class,
                 OutputFrequencyTest.class,
+                ButtonInputTest.class,
                 HardwareTriggerTest.class,
                 HighRevTest.class,
                 OnboardSensorsTest.class,
