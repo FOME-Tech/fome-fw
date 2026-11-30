@@ -4,4 +4,7 @@
 void stopSpeedometer();
 void startSpeedometer(bool isStartup);
 
-void speedoUpdate();
+class SpeedometerModule : public EngineModule {
+public:
+	void onFastCallback() override;
+};

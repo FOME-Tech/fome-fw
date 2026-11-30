@@ -42,7 +42,6 @@
 #include "boost_control.h"
 #include "fan_control.h"
 #include "launch_control.h"
-#include "speedometer.h"
 #include "gppwm.h"
 #include "date_stamp.h"
 #include "start_stop.h"

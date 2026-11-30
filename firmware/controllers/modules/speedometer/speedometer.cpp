@@ -6,7 +6,7 @@ static SimplePwm speedoPwm("speedo");
 
 static ConfiguredPwm speedoOutput(speedoPwm);
 
-void speedoUpdate() {
+void SpeedometerModule::onFastCallback() {
 	if (!speedoOutput.isRunning()) {
 		return;
 	}
@@ -27,7 +27,7 @@ void stopSpeedometer() {
 }
 
 void startSpeedometer(bool isStartup) {
-	// Frequency is set by speedoUpdate
+	// Frequency is set by onFastCallback
 	speedoOutput.startIfWanted(
 			isStartup,
 			isBrainPinValid(engineConfiguration->speedometerOutputPin),
