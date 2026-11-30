@@ -432,6 +432,44 @@ TEST(SensorInit, Map) {
 	EXPECT_FLOAT_EQ(75, Sensor::getOrZero(SensorType::Map));
 }
 
+// Removing the MAP input by burn leaves the same sensors as starting without it, for MAP2 as well
+TEST(SensorInit, MapRemoved) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->map.sensor.hwChannel = EFI_ADC_4;
+	engineConfiguration->map2HwChannel = EFI_ADC_5;
+	initMap();
+	ASSERT_NE(nullptr, Sensor::getSensorOfType(SensorType::Map));
+	ASSERT_NE(nullptr, Sensor::getSensorOfType(SensorType::Map2));
+
+	// Unchanged: nothing goes
+	deinitMap();
+	EXPECT_NE(nullptr, Sensor::getSensorOfType(SensorType::Map));
+	EXPECT_NE(nullptr, Sensor::getSensorOfType(SensorType::Map2));
+	initMap();
+
+	// MAP1 removed takes MAP2 with it, even though its input is still set
+	engineConfiguration->map.sensor.hwChannel = EFI_ADC_NONE;
+	deinitMap();
+	initMap();
+
+	for (auto type :
+		 {SensorType::Map,
+		  SensorType::MapSlow,
+		  SensorType::MapFast,
+		  SensorType::Map2,
+		  SensorType::MapSlow2,
+		  SensorType::MapFast2}) {
+		EXPECT_EQ(nullptr, Sensor::getSensorOfType(type)) << Sensor::getSensorName(type);
+	}
+
+	// And back
+	engineConfiguration->map.sensor.hwChannel = EFI_ADC_4;
+	deinitMap();
+	initMap();
+	EXPECT_NE(nullptr, Sensor::getSensorOfType(SensorType::Map));
+	EXPECT_NE(nullptr, Sensor::getSensorOfType(SensorType::Map2));
+}
+
 TEST(SensorInit, CustomBaroUsesBaroCalibration) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 

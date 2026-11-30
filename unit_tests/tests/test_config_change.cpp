@@ -91,8 +91,11 @@ TEST(ConfigChange, ConfiguredPwmFollowsWanted) {
 	dut.startIfWanted(&prev, true, "test", &pin, 100, 0);
 	EXPECT_TRUE(dut.isRunning());
 
+	// Stopped with the output active: it doesn't stay there
+	pin.setValue(1);
 	dut.stopIfUnwanted(false);
 	EXPECT_FALSE(dut.isRunning());
+	EXPECT_FALSE(pin.getLogicValue());
 }
 
 TEST(ConfigChange, ConfiguredPwmRefusedFrequencyIsNotRunning) {
