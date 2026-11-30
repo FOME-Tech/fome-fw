@@ -278,6 +278,4 @@ void initMapAveraging() {
 	for (size_t i = 0; i < efi::size(samplers); i++) {
 		samplers[i].cylinderNumber = i;
 	}
-
-	applyMapMinBufferLength();
 }

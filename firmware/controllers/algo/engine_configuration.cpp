@@ -154,7 +154,6 @@ void incrementGlobalConfigurationVersion() {
 
 	configStepsFinishChange(&activeConfiguration);
 
-	engine->engineModules.apply_all([](auto& m) { m.onConfigurationChange(&activeConfiguration); });
 	rememberCurrentConfiguration();
 }
 

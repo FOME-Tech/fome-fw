@@ -195,6 +195,4 @@ void TpsAccelEnrichment::onConfigurationChange(engine_configuration_s const* /*p
 
 void initAccelEnrichment() {
 	tpsTpsMap.init(config->tpsTpsAccelTable, config->tpsTpsAccelFromRpmBins, config->tpsTpsAccelToRpmBins);
-
-	engine->module<TpsAccelEnrichment>()->onConfigurationChange(nullptr);
 }

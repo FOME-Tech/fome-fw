@@ -304,6 +304,9 @@ void commonInitEngineController() {
 #endif
 
 	engine->rpmCalculator.Register();
+
+	// Module configuration hooks and the like, now that the controllers are set up (config_steps.cpp)
+	configStepsBoot(BootPhase::Late);
 }
 
 // Returns false if there's an obvious problem with the loaded configuration

@@ -35,6 +35,8 @@ enum class BootPhase : uint8_t {
 	Hardware,
 	// commonInitEngineController()
 	Controller,
+	// The end of commonInitEngineController(), once the controllers have set themselves up
+	Late,
 };
 
 struct ConfigStep {

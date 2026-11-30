@@ -37,6 +37,10 @@ static void startBoard(const engine_configuration_s* /*prev*/) {
 	boardOnConfigurationChange();
 }
 
+static void startModules(const engine_configuration_s* prev) {
+	engine->engineModules.apply_all([prev](auto& m) { m.onConfigurationChange(prev); });
+}
+
 static constexpr ConfigStep configSteps[] = {
 		// Hardware phase: initHardware()
 
@@ -124,6 +128,11 @@ static constexpr ConfigStep configSteps[] = {
 		// The buttons are set up by their own init() at startup (the start/stop button above, initSensors()); a burn
 		// moves them to their new pins
 		{"button inputs", BootPhase::Controller, ApplyWhen::Immediately, stopButtonInputs, startButtonInputs, nullptr},
+
+		// Late phase: the end of commonInitEngineController()
+
+		// The modules' onConfigurationChange hooks: last, so they see everything else set up for the new configuration
+		{"modules", BootPhase::Late, ApplyWhen::Immediately, nullptr, startModules, nullptr},
 };
 
 static ConfigSequence sequence(configSteps);
@@ -157,6 +166,9 @@ void configStepsBoot(BootPhase phase) {
 }
 
 void configStepsStartupFinished() {
+	// The configuration everything started with: the next burn compares with it
+	rememberCurrentConfiguration();
+
 	startupFinished = true;
 }
 

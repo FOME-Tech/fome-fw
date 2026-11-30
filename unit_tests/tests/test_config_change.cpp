@@ -443,3 +443,18 @@ TEST(ConfigChange, TriggerInputsFollowPins) {
 	EXPECT_EQ(Gpio::Unassigned, getTriggerInputPin(0, false));
 	EXPECT_EQ(Gpio::E11, getTriggerInputPin(0, true));
 }
+
+// The modules' configuration hooks run at startup too, not only on a burn: gear thresholds are there without one
+TEST(ConfigChange, ModuleHooksRunAtStartup) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
+		cfg->totalGearsCount = 2;
+		cfg->gearRatio[0] = 3;
+		cfg->gearRatio[1] = 2;
+	});
+
+	EXPECT_TRUE(Sensor::hasSensor(SensorType::DetectedGear));
+
+	auto& gears = engine->module<GearDetector>().unmock();
+	EXPECT_EQ(1u, gears.determineGearFromRatio(3));
+	EXPECT_EQ(2u, gears.determineGearFromRatio(2));
+}

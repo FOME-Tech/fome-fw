@@ -107,12 +107,14 @@ EngineTestHelper::EngineTestHelper(
 	resetConfigurationExt(configurationCallback, engineType);
 	engineConfiguration->isMapAveragingEnabled = false;
 
-	validateConfig();
-
 	memset(mockPinStates, 0, sizeof(mockPinStates));
 
-	// Like the firmware: hardware (output pins, ...) first, then engine control
+	// Like the firmware: hardware (output pins, ...) first, then engine control, unless the configuration is
+	// obviously broken, in which case startup stops short
 	initHardware();
+	if (!validateConfig()) {
+		return;
+	}
 	commonInitEngineController();
 
 	// this is needed to have valid CLT and IAT.
@@ -129,8 +131,6 @@ EngineTestHelper::EngineTestHelper(
 
 		EXPECT_CALL(*mockAirmass, getAirmass(::testing::_, ::testing::_)).WillRepeatedly(Return(AirmassResult{}));
 	}
-
-	rememberCurrentConfiguration();
 
 	configStepsStartupFinished();
 }
