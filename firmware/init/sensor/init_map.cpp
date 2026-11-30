@@ -130,9 +130,17 @@ void initMap() {
 		}
 	}
 
-	AdcSubscription::SubscribeSensor(throttleInletPress, engineConfiguration->throttleInletPressureChannel, 100);
-	AdcSubscription::SubscribeSensor(
-			compressorDischargePress, engineConfiguration->compressorDischargePressureChannel, 100);
+	auto tipChannel = engineConfiguration->throttleInletPressureChannel;
+	if (isAdcChannelValid(tipChannel)) {
+		throttleInletPress.Register();
+		AdcSubscription::SubscribeSensor(throttleInletPress, tipChannel, 100);
+	}
+
+	auto cdpChannel = engineConfiguration->compressorDischargePressureChannel;
+	if (isAdcChannelValid(cdpChannel)) {
+		compressorDischargePress.Register();
+		AdcSubscription::SubscribeSensor(compressorDischargePress, cdpChannel, 100);
+	}
 
 	auto baroChannel = engineConfiguration->baroSensor.hwChannel;
 	if (isAdcChannelValid(baroChannel)) {

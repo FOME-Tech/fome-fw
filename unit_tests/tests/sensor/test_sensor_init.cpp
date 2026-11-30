@@ -503,3 +503,28 @@ TEST(SensorInit, CustomBaroUsesBaroCalibration) {
 	EXPECT_POINT_VALID(sensor, 2.5f, 100.0f);
 	EXPECT_POINT_VALID(sensor, 4.5f, 120.0f);
 }
+
+// Throttle inlet and compressor discharge pressure register with their inputs, and go without them
+TEST(SensorInit, BoostPressuresRegistered) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	EXPECT_FALSE(Sensor::hasSensor(SensorType::ThrottleInletPressure));
+	EXPECT_FALSE(Sensor::hasSensor(SensorType::CompressorDischargePressure));
+
+	engineConfiguration->throttleInletPressureChannel = EFI_ADC_6;
+	engineConfiguration->compressorDischargePressureChannel = EFI_ADC_7;
+	incrementGlobalConfigurationVersion();
+	EXPECT_TRUE(Sensor::hasSensor(SensorType::ThrottleInletPressure));
+	EXPECT_TRUE(Sensor::hasSensor(SensorType::CompressorDischargePressure));
+
+	// Unrelated burn: still there, no duplicate registration
+	engineConfiguration->tachPulsePerRev = 3;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(hasFirmwareError());
+	EXPECT_TRUE(Sensor::hasSensor(SensorType::ThrottleInletPressure));
+
+	engineConfiguration->throttleInletPressureChannel = EFI_ADC_NONE;
+	engineConfiguration->compressorDischargePressureChannel = EFI_ADC_NONE;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(Sensor::hasSensor(SensorType::ThrottleInletPressure));
+	EXPECT_FALSE(Sensor::hasSensor(SensorType::CompressorDischargePressure));
+}
