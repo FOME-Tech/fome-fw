@@ -22,9 +22,7 @@
 // A sector erase takes ~900ms, so it's polled at a leisurely pace
 static constexpr sysinterval_t eraseFirstWait = TIME_MS2I(1000);
 static constexpr sysinterval_t erasePollInterval = TIME_MS2I(1);
-// Programming one 32 byte flash word is much quicker. A tune is over a thousand of them, so a 1ms wait per word made
-// writing one take over a second.
-static constexpr sysinterval_t writePollInterval = TIME_US2I(100);
+static constexpr sysinterval_t writePollInterval = TIME_US2I(200);
 
 // QW bit supercedes the older BSY bit. Sleeps rather than spins, so lower priority threads still run.
 void intFlashWait(uint8_t ctlr, sysinterval_t waitFirst, sysinterval_t pollInterval) {
