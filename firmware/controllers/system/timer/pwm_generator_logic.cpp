@@ -402,6 +402,10 @@ void ConfiguredPwm::startIfWanted(
 		m_running = false;
 	}
 
+	startIfWanted(wanted, msg, output, frequency, dutyCycle);
+}
+
+void ConfiguredPwm::startIfWanted(bool wanted, const char* msg, OutputPin* output, float frequency, float dutyCycle) {
 	if (m_running || !wanted) {
 		return;
 	}

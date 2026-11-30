@@ -1,10 +1,14 @@
 #pragma once
 
-// Configuration sequence step, see config_steps.cpp
-void stopSpeedometer();
-void startSpeedometer(bool isStartup);
+#include "pwm_generator_logic.h"
 
 class SpeedometerModule : public EngineModule {
 public:
+	void onConfigurationStop() override;
+	void onConfigurationChange() override;
 	void onFastCallback() override;
+
+private:
+	SimplePwm m_pwm{"speedo"};
+	ConfiguredPwm m_output{m_pwm};
 };

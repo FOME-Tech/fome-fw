@@ -4,7 +4,7 @@
  * The configuration sequence: what's set up from the configuration, in dependency order. Startup and
  * burn both run through this list, see config_sequence.h.
  *
- * Everything a burn reconfigures is listed here, the modules' onConfigurationChange hooks included (the
+ * Everything a burn reconfigures is listed here, the engine modules' configuration hooks included (the
  * "modules" step).
  */
 
@@ -17,8 +17,6 @@
 #include "can_vss.h"
 #include "can_imu.h"
 #include "software_knock.h"
-#include "tachometer.h"
-#include "speedometer.h"
 #include "alternator_controller.h"
 #include "fan_control.h"
 #include "start_stop.h"
@@ -38,6 +36,10 @@ __attribute__((weak)) void boardOnConfigurationChange() {}
 
 static void startBoard(bool /*isStartup*/) {
 	boardOnConfigurationChange();
+}
+
+static void stopModules() {
+	engine->engineModules.apply_all([](auto& m) { m.onConfigurationStop(); });
 }
 
 static void startModules(bool /*isStartup*/) {
@@ -102,8 +104,6 @@ static constexpr ConfigStep configSteps[] = {
 		{"fast ADC channels", BootPhase::Controller, ApplyWhen::Immediately, nullptr, startFastAdcChannels, nullptr},
 
 		{"GPPWM", BootPhase::Controller, ApplyWhen::Immediately, stopGpPwm, startGpPwm, nullptr},
-		{"tachometer", BootPhase::Controller, ApplyWhen::Immediately, stopTachometer, startTachometer, nullptr},
-		{"speedometer", BootPhase::Controller, ApplyWhen::Immediately, stopSpeedometer, startSpeedometer, nullptr},
 
 #if EFI_ALTERNATOR_CONTROL
 		{"alternator output",
@@ -145,8 +145,9 @@ static constexpr ConfigStep configSteps[] = {
 		{"electronic throttle", BootPhase::Late, ApplyWhen::Immediately, nullptr, startElectronicThrottle, nullptr},
 #endif // EFI_ELECTRONIC_THROTTLE_BODY
 
-		// The modules' onConfigurationChange hooks: last, so they see everything else set up for the new configuration
-		{"modules", BootPhase::Late, ApplyWhen::Immediately, nullptr, startModules, nullptr},
+		// The engine modules' configuration hooks (engine_module.h). Last, so they see everything else set up for
+		// the new configuration, and their stops run first.
+		{"modules", BootPhase::Late, ApplyWhen::Immediately, stopModules, startModules, nullptr},
 };
 
 static ConfigSequence sequence(configSteps);

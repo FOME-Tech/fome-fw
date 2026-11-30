@@ -10,7 +10,6 @@
 
 #include "pch.h"
 
-static SimplePwm tachControl("tach");
 static float tachFreq;
 static float duty;
 
@@ -24,11 +23,9 @@ float getTachDuty() {
 }
 #endif
 
-static ConfiguredPwm tachOutput(tachControl);
-
 void TachometerModule::onFastCallback() {
 	// Only do anything if tach enabled
-	if (!tachOutput.isRunning()) {
+	if (!m_output.isRunning()) {
 		return;
 	}
 
@@ -58,8 +55,8 @@ void TachometerModule::onFastCallback() {
 		tachFreq = NAN;
 	}
 
-	tachControl.setSimplePwmDutyCycle(duty);
-	tachControl.setFrequency(tachFreq);
+	m_pwm.setSimplePwmDutyCycle(duty);
+	m_pwm.setFrequency(tachFreq);
 }
 
 float TachometerModule::getRpm() {
@@ -93,17 +90,12 @@ void TachometerModule::onIgnitionStateChanged(bool ignitionOn) {
 	}
 }
 
-void stopTachometer() {
-	tachOutput.stopIfUnwanted(isBrainPinValid(engineConfiguration->tachOutputPin));
+void TachometerModule::onConfigurationStop() {
+	m_output.stopIfUnwanted(isBrainPinValid(engineConfiguration->tachOutputPin));
 }
 
-void startTachometer(bool isStartup) {
+void TachometerModule::onConfigurationChange() {
 	// Frequency and duty are set by onFastCallback
-	tachOutput.startIfWanted(
-			isStartup,
-			isBrainPinValid(engineConfiguration->tachOutputPin),
-			"Tachometer",
-			&enginePins.tachOut,
-			NAN,
-			0.1f);
+	m_output.startIfWanted(
+			isBrainPinValid(engineConfiguration->tachOutputPin), "Tachometer", &enginePins.tachOut, NAN, 0.1f);
 }

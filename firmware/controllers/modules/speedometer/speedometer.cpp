@@ -2,12 +2,8 @@
 
 #include "speedometer.h"
 
-static SimplePwm speedoPwm("speedo");
-
-static ConfiguredPwm speedoOutput(speedoPwm);
-
 void SpeedometerModule::onFastCallback() {
-	if (!speedoOutput.isRunning()) {
+	if (!m_output.isRunning()) {
 		return;
 	}
 
@@ -19,17 +15,16 @@ void SpeedometerModule::onFastCallback() {
 		freq = NAN;
 	}
 
-	speedoPwm.setFrequency(freq);
+	m_pwm.setFrequency(freq);
 }
 
-void stopSpeedometer() {
-	speedoOutput.stopIfUnwanted(isBrainPinValid(engineConfiguration->speedometerOutputPin));
+void SpeedometerModule::onConfigurationStop() {
+	m_output.stopIfUnwanted(isBrainPinValid(engineConfiguration->speedometerOutputPin));
 }
 
-void startSpeedometer(bool isStartup) {
+void SpeedometerModule::onConfigurationChange() {
 	// Frequency is set by onFastCallback
-	speedoOutput.startIfWanted(
-			isStartup,
+	m_output.startIfWanted(
 			isBrainPinValid(engineConfiguration->speedometerOutputPin),
 			"Speedometer",
 			&enginePins.speedoOut,

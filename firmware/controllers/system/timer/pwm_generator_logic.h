@@ -140,9 +140,10 @@ void startSimplePwmHard(
 void copyPwmParameters(PwmConfig* state, MultiChannelStateSequence const* seq);
 
 /**
- * A SimplePwm that a configuration step (config_steps.cpp) starts and stops as the configuration wants
- * it. Its output pin is re-initialized by every burn on its own, so the PWM only has to start the first
- * time it's wanted and stop when it isn't any more. Frequency and duty can be changed while it runs.
+ * A SimplePwm that a configuration step (config_steps.cpp) or an engine module starts and stops as the
+ * configuration wants it. Its output pin is re-initialized by every burn on its own, so the PWM only has to
+ * start the first time it's wanted and stop when it isn't any more. Frequency and duty can be changed
+ * while it runs.
  */
 class ConfiguredPwm {
 public:
@@ -153,8 +154,11 @@ public:
 	// (as startup leaves a pin nothing drives). The output pin stays claimed while its pin setting does.
 	void stopIfUnwanted(bool wanted);
 
-	// For a step's start: start the PWM if it's wanted and not running. At startup it starts from
-	// scratch, forgetting whether a previous start left it running.
+	// For a step's start: start the PWM if it's wanted and not running
+	void startIfWanted(bool wanted, const char* msg, OutputPin* output, float frequency, float dutyCycle);
+
+	// The same, for a ConfiguredPwm that outlives a startup (a static, which unit tests start again): at
+	// startup it starts from scratch, forgetting whether a previous start left it running
 	void
 	startIfWanted(bool isStartup, bool wanted, const char* msg, OutputPin* output, float frequency, float dutyCycle);
 
