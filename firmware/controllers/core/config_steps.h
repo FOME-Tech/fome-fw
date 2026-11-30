@@ -29,8 +29,6 @@ void configStepsReset();
 void configStepsBeginChange(const engine_configuration_s* prev);
 void configStepsFinishChange(const engine_configuration_s* prev);
 
-bool isConfigRebootRequired();
-
 // Held while the configuration is written or applied: by startup (from before the consoles start until
 // startup has finished), a burn and a TunerStudio write. Burns can come from TunerStudio, the console and
 // Lua, each on its own thread. Not recursive.

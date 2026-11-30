@@ -150,7 +150,3 @@ void configStepsFinishChange(const engine_configuration_s* prev) {
 
 	publishStatus();
 }
-
-bool isConfigRebootRequired() {
-	return sequence.isRebootRequired();
-}
