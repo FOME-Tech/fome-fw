@@ -34,6 +34,9 @@
 #include "trigger_input.h"
 #include "electronic_throttle.h"
 
+// Weak link a stub so that every board doesn't have to implement this function
+__attribute__((weak)) void boardOnConfigurationChange() {}
+
 static void startBoard(const engine_configuration_s* /*prev*/) {
 	boardOnConfigurationChange();
 }
