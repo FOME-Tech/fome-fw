@@ -872,10 +872,13 @@ static void calculateTriggerSynchPoint(
 
 	shape.initializeSyncPoint(initState, primaryTriggerConfiguration);
 
-	if (shape.getSize() >= PWM_PHASE_MAX_COUNT) {
-		// todo: by the time we are here we had already modified a lot of RAM out of bounds!
+	// TriggerWaveform::addEvent has already checked the shape fits its capacity for one revolution, but
+	// the per-cycle arrays are indexed across the whole engine cycle
+	if (shape.getLength() > TRIGGER_CYCLE_MAX_EVENTS) {
 		firmwareError(
-				ObdCode::CUSTOM_ERR_TRIGGER_WAVEFORM_TOO_LONG, "Trigger length above maximum: %d", shape.getSize());
+				ObdCode::CUSTOM_ERR_TRIGGER_WAVEFORM_TOO_LONG,
+				"Trigger cycle length above maximum: %d",
+				shape.getLength());
 		shape.setShapeDefinitionError(true);
 		return;
 	}

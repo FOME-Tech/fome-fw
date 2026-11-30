@@ -1,0 +1,445 @@
+/**
+ * Settings changed by a burn (incrementGlobalConfigurationVersion) must take effect the same way they
+ * would after a reboot with those settings.
+ */
+
+#include "pch.h"
+
+// Changing only the firing order must rebuild the cylinder layout: count, and each cylinder's angle
+TEST(ConfigChange, FiringOrderRebuildsCylinders) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	ASSERT_EQ(FO_1_3_4_2, engineConfiguration->firingOrder);
+	ASSERT_EQ(4u, engine->engineState.cylinderCount);
+
+	// Pretend an ignition schedule was built for the old layout
+	engine->ignitionEvents.isReady = true;
+
+	engineConfiguration->firingOrder = FO_1_5_3_6_2_4;
+	incrementGlobalConfigurationVersion();
+
+	EXPECT_EQ(6u, engine->engineState.cylinderCount);
+
+	// The old schedule only has 4 cylinders set up, it has to be rebuilt
+	EXPECT_FALSE(engine->ignitionEvents.isReady);
+
+	// Each cylinder fires 120 degrees after the previous one in the firing order
+	for (size_t i = 0; i < 6; i++) {
+		size_t cylinder = getCylinderNumberAtIndex(i);
+		EXPECT_NEAR(120.0f * i, engine->cylinders[cylinder].getAngleOffset(), 1e-3) << "index " << i;
+	}
+}
+
+extern float getTachFreq();
+
+// A tach pin assigned by a burn, rather than present at startup, drives the tach
+TEST(ConfigChange, TachometerPinAssigned) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	ASSERT_FALSE(isBrainPinValid(engineConfiguration->tachOutputPin));
+
+	engineConfiguration->tachPulsePerRev = 2;
+	Sensor::setMockValue(SensorType::Rpm, 1500);
+
+	engineConfiguration->tachOutputPin = Gpio::A8;
+	incrementGlobalConfigurationVersion();
+
+	engine->periodicFastCallback();
+
+	// 1500 rpm, 2 pulses per rev
+	EXPECT_NEAR(50, getTachFreq(), 1e-3);
+}
+
+// ...and removing it again stops it
+TEST(ConfigChange, TachometerPinRemoved) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	engineConfiguration->tachPulsePerRev = 2;
+	engineConfiguration->tachOutputPin = Gpio::A8;
+	incrementGlobalConfigurationVersion();
+
+	Sensor::setMockValue(SensorType::Rpm, 1500);
+	engine->periodicFastCallback();
+	ASSERT_NEAR(50, getTachFreq(), 1e-3);
+
+	engineConfiguration->tachOutputPin = Gpio::Unassigned;
+	incrementGlobalConfigurationVersion();
+
+	// No longer updated
+	Sensor::setMockValue(SensorType::Rpm, 3000);
+	engine->periodicFastCallback();
+	EXPECT_NEAR(50, getTachFreq(), 1e-3);
+}
+
+TEST(ConfigChange, ConfiguredPwmFollowsWanted) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	static SimplePwm pwm("test");
+	static OutputPin pin;
+	ConfiguredPwm dut(pwm);
+
+	engine_configuration_s prev{};
+
+	// Not wanted: nothing starts
+	dut.startIfWanted(nullptr, false, "test", &pin, 100, 0);
+	EXPECT_FALSE(dut.isRunning());
+
+	dut.startIfWanted(&prev, true, "test", &pin, 100, 0);
+	EXPECT_TRUE(dut.isRunning());
+
+	// Still wanted: stays running
+	dut.stopIfUnwanted(true);
+	dut.startIfWanted(&prev, true, "test", &pin, 100, 0);
+	EXPECT_TRUE(dut.isRunning());
+
+	// Stopped with the output active: it doesn't stay there
+	pin.setValue(1);
+	dut.stopIfUnwanted(false);
+	EXPECT_FALSE(dut.isRunning());
+	EXPECT_FALSE(pin.getLogicValue());
+}
+
+TEST(ConfigChange, ConfiguredPwmRefusedFrequencyIsNotRunning) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	static SimplePwm pwm("test");
+	static OutputPin pin;
+	ConfiguredPwm dut(pwm);
+
+	// startSimplePwm refuses this, so it must not count as running
+	dut.startIfWanted(nullptr, true, "test", &pin, 0, 0);
+	EXPECT_FALSE(dut.isRunning());
+
+	// NAN starts paused, waiting for a frequency
+	dut.startIfWanted(nullptr, true, "test", &pin, NAN, 0);
+	EXPECT_TRUE(dut.isRunning());
+}
+
+// A per-cylinder timing offset changes the odd-fire decision, which is cached
+TEST(ConfigChange, CylinderTimingOffsetUpdatesOddFire) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	ASSERT_FALSE(engine->engineState.useOddFireWastedSpark);
+
+	engineConfiguration->timing_offset_cylinder[1] = 10;
+	incrementGlobalConfigurationVersion();
+
+	EXPECT_TRUE(engine->engineState.useOddFireWastedSpark);
+}
+
+#include "gppwm.h"
+#include "trigger_emulator_algo.h"
+#include "trigger_input.h"
+
+// An on-off GPPWM channel whose table always asks for 100%
+static void setUpGppwmChannel(gppwm_channel& cfg, brain_pin_e pin, uint16_t frequency) {
+	cfg.pin = pin;
+	cfg.pwmFrequency = frequency;
+	cfg.dutyIfError = 100;
+	cfg.onAboveDuty = 50;
+	cfg.offBelowDuty = 40;
+
+	for (auto& row : cfg.table) {
+		for (auto& cell : row) {
+			cell = 100;
+		}
+	}
+}
+
+// A GPPWM pin assigned by a burn, rather than present at startup, is driven
+TEST(ConfigChange, GppwmPinAssigned) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& pin = enginePins.gppwmPins[0];
+	ASSERT_FALSE(pin.isInitialized());
+
+	setUpGppwmChannel(engineConfiguration->gppwm[0], Gpio::G1, 0);
+	incrementGlobalConfigurationVersion();
+	updateGppwm();
+
+	EXPECT_TRUE(pin.isInitialized());
+	EXPECT_EQ(100, engine->outputChannels.gppwmOutput[0]);
+	EXPECT_TRUE(pin.getLogicValue());
+}
+
+// Startup sets GPPWM up from scratch: a channel an earlier start attached (on the ECU there is none, but in unit
+// tests these statics outlive each test's config) is forgotten, not updated from a config that's gone
+TEST(ConfigChange, GppwmStartupForgetsEarlierChannels) {
+	{
+		// On the heap, so that a channel still using its config afterwards is a use-after-free that ASan always catches
+		auto earlier = std::make_unique<EngineTestHelper>(engine_type_e::TEST_ENGINE);
+		setUpGppwmChannel(engineConfiguration->gppwm[0], Gpio::G1, 0);
+		incrementGlobalConfigurationVersion();
+		updateGppwm();
+		ASSERT_EQ(100, engine->outputChannels.gppwmOutput[0]);
+	}
+
+	// No GPPWM pins here: nothing to update
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	updateGppwm();
+	EXPECT_EQ(0, engine->outputChannels.gppwmOutput[0]);
+}
+
+// ...and removing it again releases the pin and stops updating the channel
+TEST(ConfigChange, GppwmPinRemoved) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& pin = enginePins.gppwmPins[0];
+
+	setUpGppwmChannel(engineConfiguration->gppwm[0], Gpio::G1, 0);
+	incrementGlobalConfigurationVersion();
+	updateGppwm();
+	ASSERT_EQ(100, engine->outputChannels.gppwmOutput[0]);
+
+	engineConfiguration->gppwm[0].pin = Gpio::Unassigned;
+	incrementGlobalConfigurationVersion();
+	updateGppwm();
+
+	EXPECT_FALSE(pin.isInitialized());
+	EXPECT_EQ(0, engine->outputChannels.gppwmOutput[0]);
+}
+
+// Switching a channel from PWM to on-off (frequency 0) drives the pin directly
+TEST(ConfigChange, GppwmPwmToOnOff) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& pin = enginePins.gppwmPins[0];
+
+	setUpGppwmChannel(engineConfiguration->gppwm[0], Gpio::G1, 100);
+	incrementGlobalConfigurationVersion();
+	updateGppwm();
+
+	// Whatever the PWM left it at: from here only the on-off logic drives it (time doesn't move)
+	pin.setValue(false);
+
+	engineConfiguration->gppwm[0].pwmFrequency = 0;
+	incrementGlobalConfigurationVersion();
+	updateGppwm();
+
+	EXPECT_TRUE(pin.getLogicValue());
+}
+
+// Boost control enabled at boot without a pin did nothing: assigning the pin by burn must start it
+TEST(ConfigChange, BoostPinAssigned) {
+	EngineTestHelper eth(
+			engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->isBoostControlEnabled = true; });
+	auto& controller = engine->module<BoostController>().unmock();
+	ASSERT_FALSE(controller.hasInit());
+
+	engineConfiguration->boostControlPin = Gpio::G2;
+	incrementGlobalConfigurationVersion();
+
+	EXPECT_TRUE(controller.hasInit());
+	EXPECT_TRUE(enginePins.boostPin.isInitialized());
+}
+
+// Enabling boost control by burn starts it too
+TEST(ConfigChange, BoostEnabled) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
+		cfg->isBoostControlEnabled = false;
+		cfg->boostControlPin = Gpio::G2;
+	});
+	auto& controller = engine->module<BoostController>().unmock();
+	ASSERT_FALSE(controller.hasInit());
+
+	engineConfiguration->isBoostControlEnabled = true;
+	incrementGlobalConfigurationVersion();
+
+	EXPECT_TRUE(controller.hasInit());
+}
+
+TEST(ConfigChange, VvtPinAssignedMovedRemoved) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& pin = enginePins.vvtPins[0];
+	ASSERT_FALSE(pin.isInitialized());
+
+	engineConfiguration->vvtPins[0] = Gpio::G3;
+	incrementGlobalConfigurationVersion();
+	EXPECT_TRUE(pin.isInitialized());
+
+	// Moved: the old pin is free for something else
+	engineConfiguration->vvtPins[0] = Gpio::G4;
+	engineConfiguration->gppwm[0].pin = Gpio::G3;
+	incrementGlobalConfigurationVersion();
+	EXPECT_TRUE(pin.isInitialized());
+	EXPECT_TRUE(enginePins.gppwmPins[0].isInitialized());
+
+	engineConfiguration->vvtPins[0] = Gpio::Unassigned;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(pin.isInitialized());
+}
+
+// A burn that doesn't change an output's pin leaves the output alone: still held, still at its level
+TEST(ConfigChange, OutputPinUnchangedKeepsState) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->fuelPumpPin = Gpio::G5; });
+	auto& pin = enginePins.fuelPumpRelay;
+	ASSERT_TRUE(pin.isInitialized());
+
+	pin.setValue(1);
+	ASSERT_TRUE(efiReadPin(Gpio::G5));
+
+	engineConfiguration->tachPulsePerRev = 3;
+	incrementGlobalConfigurationVersion();
+
+	EXPECT_TRUE(pin.isInitialized());
+	EXPECT_TRUE(pin.getLogicValue());
+	EXPECT_TRUE(efiReadPin(Gpio::G5));
+}
+
+// Moving an output drives the new pin, and no longer the old one
+TEST(ConfigChange, OutputPinMoved) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->fuelPumpPin = Gpio::G5; });
+	auto& pin = enginePins.fuelPumpRelay;
+
+	engineConfiguration->fuelPumpPin = Gpio::G6;
+	incrementGlobalConfigurationVersion();
+	ASSERT_TRUE(pin.isInitialized());
+
+	pin.setValue(1);
+	EXPECT_TRUE(efiReadPin(Gpio::G6));
+	EXPECT_FALSE(efiReadPin(Gpio::G5));
+
+	engineConfiguration->fuelPumpPin = Gpio::Unassigned;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(pin.isInitialized());
+}
+
+// Changing only an output's mode sets it up again in the new mode
+TEST(ConfigChange, OutputPinModeChanged) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->fuelPumpPin = Gpio::G5; });
+	auto& pin = enginePins.fuelPumpRelay;
+	ASSERT_FALSE(efiReadPin(Gpio::G5));
+
+	engineConfiguration->fuelPumpPinMode = OM_INVERTED;
+	incrementGlobalConfigurationVersion();
+
+	// Off, which an inverted output drives high
+	EXPECT_TRUE(pin.isInitialized());
+	EXPECT_FALSE(pin.getLogicValue());
+	EXPECT_TRUE(efiReadPin(Gpio::G5));
+}
+
+// Turning boost control off by burn leaves its output held and low, not wherever the last PWM edge left it
+TEST(ConfigChange, BoostDisabledLeavesOutputLow) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
+		cfg->isBoostControlEnabled = true;
+		cfg->boostControlPin = Gpio::G2;
+	});
+	auto& pin = enginePins.boostPin;
+	ASSERT_TRUE(pin.isInitialized());
+
+	// The PWM left it high
+	pin.setValue(1);
+
+	engineConfiguration->isBoostControlEnabled = false;
+	incrementGlobalConfigurationVersion();
+
+	EXPECT_TRUE(pin.isInitialized());
+	EXPECT_FALSE(pin.getLogicValue());
+	EXPECT_FALSE(efiReadPin(Gpio::G2));
+}
+
+static const char* pinOwner(brain_pin_e pin) {
+	return getBrainUsedPin(brainPin_to_index(pin));
+}
+
+// Switch inputs only change hands when their pin or mode changes. A burn that left them alone used to release and
+// re-claim brake and launch every time; the antilag button was never released at all.
+TEST(ConfigChange, SwitchInputsFollowPins) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
+		cfg->brakePedalPin = Gpio::G7;
+		cfg->ALSActivatePin = Gpio::G8;
+		cfg->clutchUpPin = Gpio::G9;
+	});
+	EXPECT_STREQ("brake pedal switch", pinOwner(Gpio::G7));
+	EXPECT_STREQ("Antilag Button", pinOwner(Gpio::G8));
+	EXPECT_STREQ("clutch up switch", pinOwner(Gpio::G9));
+
+	// Unrelated burn: still held, and no "pin already used" from claiming it again
+	engineConfiguration->tachPulsePerRev = 3;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(hasFirmwareError());
+	EXPECT_STREQ("brake pedal switch", pinOwner(Gpio::G7));
+
+	// Moved: the old pins are free for something else
+	engineConfiguration->brakePedalPin = Gpio::G10;
+	engineConfiguration->ALSActivatePin = Gpio::G11;
+	engineConfiguration->clutchUpPin = Gpio::G12;
+	incrementGlobalConfigurationVersion();
+	EXPECT_EQ(nullptr, pinOwner(Gpio::G7));
+	EXPECT_EQ(nullptr, pinOwner(Gpio::G8));
+	EXPECT_EQ(nullptr, pinOwner(Gpio::G9));
+	EXPECT_STREQ("brake pedal switch", pinOwner(Gpio::G10));
+	EXPECT_STREQ("Antilag Button", pinOwner(Gpio::G11));
+	EXPECT_STREQ("clutch up switch", pinOwner(Gpio::G12));
+
+	// Mode only: set up again on the same pin
+	engineConfiguration->brakePedalPinMode = PI_PULLUP;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(hasFirmwareError());
+	EXPECT_STREQ("brake pedal switch", pinOwner(Gpio::G10));
+
+	// One pin handed from one switch to another in a single burn
+	engineConfiguration->brakePedalPin = Gpio::Unassigned;
+	engineConfiguration->clutchDownPin = Gpio::G10;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(hasFirmwareError());
+	EXPECT_STREQ("clutch down switch", pinOwner(Gpio::G10));
+
+	engineConfiguration->clutchDownPin = Gpio::Unassigned;
+	engineConfiguration->ALSActivatePin = Gpio::Unassigned;
+	engineConfiguration->clutchUpPin = Gpio::Unassigned;
+	incrementGlobalConfigurationVersion();
+	EXPECT_EQ(nullptr, pinOwner(Gpio::G10));
+	EXPECT_EQ(nullptr, pinOwner(Gpio::G11));
+	EXPECT_EQ(nullptr, pinOwner(Gpio::G12));
+}
+
+TEST(ConfigChange, TriggerEmulatorPinsFollowPins) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
+		cfg->triggerSimulatorPins[0] = Gpio::G2;
+		cfg->triggerSimulatorPins[1] = Gpio::Unassigned;
+	});
+	auto& crank = getTriggerEmulatorOutput(0);
+	auto& cam = getTriggerEmulatorOutput(1);
+	EXPECT_TRUE(crank.isConfiguredAs(Gpio::G2, OM_DEFAULT));
+	EXPECT_FALSE(cam.isInitialized());
+
+	engineConfiguration->triggerSimulatorPins[0] = Gpio::G3;
+	engineConfiguration->triggerSimulatorPins[1] = Gpio::G2;
+	incrementGlobalConfigurationVersion();
+	EXPECT_TRUE(crank.isConfiguredAs(Gpio::G3, OM_DEFAULT));
+	EXPECT_TRUE(cam.isConfiguredAs(Gpio::G2, OM_DEFAULT));
+
+	engineConfiguration->triggerSimulatorPins[0] = Gpio::Unassigned;
+	engineConfiguration->triggerSimulatorPins[1] = Gpio::Unassigned;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(crank.isInitialized());
+	EXPECT_FALSE(cam.isInitialized());
+}
+
+// A trigger input is only turned off and on again when its pin changes: an unrelated burn leaves the crank input
+// listening
+TEST(ConfigChange, TriggerInputsFollowPins) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
+		cfg->triggerInputPins[0] = Gpio::C6;
+		cfg->triggerInputPins[1] = Gpio::Unassigned;
+		cfg->camInputs[0] = Gpio::E11;
+	});
+	EXPECT_EQ(Gpio::C6, getTriggerInputPin(0, true));
+	EXPECT_EQ(Gpio::Unassigned, getTriggerInputPin(1, true));
+	EXPECT_EQ(Gpio::E11, getTriggerInputPin(0, false));
+
+	engineConfiguration->tachPulsePerRev = 3;
+	incrementGlobalConfigurationVersion();
+	EXPECT_EQ(Gpio::C6, getTriggerInputPin(0, true));
+
+	// Crank moves onto the cam's old pin, and the cam moves on, in one burn
+	engineConfiguration->triggerInputPins[0] = Gpio::E11;
+	engineConfiguration->camInputs[0] = Gpio::E12;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(hasFirmwareError());
+	EXPECT_EQ(Gpio::E11, getTriggerInputPin(0, true));
+	EXPECT_EQ(Gpio::E12, getTriggerInputPin(0, false));
+
+	engineConfiguration->camInputs[0] = Gpio::Unassigned;
+	incrementGlobalConfigurationVersion();
+	EXPECT_EQ(Gpio::Unassigned, getTriggerInputPin(0, false));
+	EXPECT_EQ(Gpio::E11, getTriggerInputPin(0, true));
+}

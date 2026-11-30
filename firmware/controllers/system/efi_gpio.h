@@ -15,7 +15,6 @@
 #include "injection_gpio.h"
 
 void initPrimaryPins();
-void initOutputPins();
 void turnAllPinsOff();
 
 #ifdef __cplusplus
@@ -25,31 +24,39 @@ class IgnitionOutputPin : public NamedOutputPin {};
 /**
  * OutputPin with semi-automated init/deinit on configuration change
  */
-class RegisteredOutputPin : public virtual OutputPin {
+class RegisteredOutputPin : public OutputPin {
 public:
 	RegisteredOutputPin(const char* registrationName, size_t pinOffset, size_t pinModeOffset);
 	RegisteredOutputPin(const char* registrationName, size_t pinOffset);
 	void init();
 	void unregister();
-	RegisteredOutputPin* const next;
 	const char* getRegistrationName() const {
 		return m_registrationName;
 	}
 
 private:
-	const char* const m_registrationName;
+	// Small fields first so they pack into OutputPin's tail padding
 	const uint16_t m_pinOffset;
-	const bool m_hasPinMode;
 	const uint16_t m_pinModeOffset;
-	bool isPinConfigurationChanged();
+	const bool m_hasPinMode;
+
+public:
+	RegisteredOutputPin* const next;
+
+private:
+	const char* const m_registrationName;
+	brain_pin_e configuredPin() const;
+	pin_output_mode_e configuredMode() const;
 };
 class EnginePins {
 public:
 	EnginePins();
+	// Claim and set up each output as the configuration wants it, if it isn't already
 	void startPins();
 	void reset();
 	static void debug();
 	bool stopPins();
+	// Release each output the configuration no longer wants exactly as it is
 	void unregisterPins();
 	RegisteredOutputPin mainRelay;
 	/**
@@ -69,7 +76,7 @@ public:
 	RegisteredOutputPin fuelPumpRelay;
 	RegisteredOutputPin harleyAcr;
 	RegisteredOutputPin harleyAcr2;
-	OutputPin o2heater;
+	RegisteredOutputPin o2heater;
 	OutputPin luaOutputPins[LUA_PWM_COUNT];
 
 	/**
@@ -80,7 +87,7 @@ public:
 	OutputPin warningLedPin;	   // orange LED on brain board by default
 	OutputPin runningLedPin;	   // green LED on brain board by default
 
-	OutputPin debugTriggerSync;
+	RegisteredOutputPin debugTriggerSync;
 	RegisteredOutputPin boostPin;
 	RegisteredOutputPin idleSolenoidPin;
 	RegisteredOutputPin secondIdleSolenoidPin;
@@ -92,6 +99,9 @@ public:
 
 	RegisteredOutputPin tachOut;
 	RegisteredOutputPin speedoOut;
+
+	RegisteredOutputPin gppwmPins[GPPWM_CHANNELS];
+	RegisteredOutputPin vvtPins[CAM_INPUTS_COUNT];
 
 	OutputPin sdCsPin;
 	OutputPin accelerometerCs;
@@ -108,6 +118,10 @@ private:
 	void stopInjectionPins();
 	void stopIgnitionPins();
 };
+
+// The "output pins" configuration step (config_steps.cpp): everything in EnginePins that follows the configuration
+void stopOutputPins(const engine_configuration_s* prev);
+void startOutputPins(const engine_configuration_s* prev);
 
 #endif /* __cplusplus */
 

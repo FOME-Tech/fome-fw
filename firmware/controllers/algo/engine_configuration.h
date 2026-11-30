@@ -57,7 +57,7 @@ void setBoardConfigOverrides();
 // Init any sensors built in to the board that don't need config
 void initBoardSensors();
 void checkBoardPowerSupply();
-void boardOnConfigurationChange(engine_configuration_s* previousConfiguration);
+void boardOnConfigurationChange();
 Gpio getCommsLedPin();
 Gpio getWarningLedPin();
 Gpio getRunningLedPin();
@@ -75,8 +75,6 @@ extern engine_configuration_s activeConfiguration;
 
 // We store a special changeable copy of configuration is RAM, so we can just compare them
 #define isConfigurationChanged(x) (engineConfiguration->x != activeConfiguration.x)
-
-#define isPinOrModeChanged(pin, mode) (isConfigurationChanged(pin) || isConfigurationChanged(mode))
 
 int getBoardMetaOutputsCount();
 Gpio* getBoardMetaOutputs();

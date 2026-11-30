@@ -32,18 +32,23 @@ public:
 	SensorResult get() const final override {
 		auto result = m_result;
 
-		// Timeouts are disabled, return last value
-		if (Sensor::s_inhibitSensorTimeouts) {
-			return result;
-		}
-
 		// Result is already failed, return that so that we get the real error code instead of a timeout
 		if (!result) {
 			return result;
 		}
 
 		if (m_timeoutPeriod.count() != 0) { // zero m_timeoutPeriod means value lasts forever
-			if (getTimeNowNt() - m_timeoutPeriod > m_lastUpdate) {
+			efitick_t now = getTimeNowNt();
+
+			// Nothing could update during the latest stall (a flash write stalls the CPU), so for a value from
+			// before it, the stall doesn't count towards its age (while it's still going, up to its start). A value
+			// that was fresh then stays valid across it, but one that had already timed out stays timed out.
+			if (m_lastUpdate < Sensor::s_stallStartNt) {
+				int64_t stallEnd = std::min<int64_t>(Sensor::s_stallEndNt, now);
+				now = now - (stallEnd - Sensor::s_stallStartNt);
+			}
+
+			if (now - m_timeoutPeriod > m_lastUpdate) {
 				return UnexpectedCode::Timeout;
 			}
 		}
@@ -77,6 +82,11 @@ public:
 
 	virtual void setTimeout(int timeoutMs) {
 		m_timeoutPeriod = MS2NT(timeoutMs);
+	}
+
+protected:
+	efidur_t getTimeoutPeriod() const {
+		return m_timeoutPeriod;
 	}
 
 private:

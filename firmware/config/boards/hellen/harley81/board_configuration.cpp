@@ -94,11 +94,9 @@ static void setupDefaultSensorInputs() {
 void boardInitHardware() {
 	alphaEn.initPin("a-EN", H144_OUT_IO3);
 	alphaEn.setValue(1);
-
-	boardOnConfigurationChange(nullptr);
 }
 
-void boardOnConfigurationChange(engine_configuration_s* /*previousConfiguration*/) {}
+void boardOnConfigurationChange() {}
 
 #include "hellen_leds_144.cpp"
 

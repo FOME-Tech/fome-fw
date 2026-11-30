@@ -57,6 +57,7 @@ public:
 
 	void checkJam(percent_t setpoint, percent_t observation);
 	void resetJamTimer();
+	void onJamDetected();
 
 	void setOutput(expected<percent_t> outputValue) override;
 
@@ -88,6 +89,8 @@ protected:
 	}
 
 private:
+	void releaseMotor();
+
 	dc_function_e m_function = DC_None;
 	SensorType m_positionSensor = SensorType::Invalid;
 	DcMotor* m_motor = nullptr;

@@ -260,6 +260,7 @@ static void timerCallback(PwmConfig* state) {
 	efitick_t switchTimeNt = state->togglePwmState();
 	if (switchTimeNt == 0) {
 		// we are here when PWM gets stopped
+		state->dbgNestingLevel--;
 		return;
 	}
 
@@ -382,4 +383,37 @@ void applyPinState(int stateIndex, PwmConfig* state) /* pwm_gen_callback */ {
 		bool value = state->multiChannelStateSequence->getChannelState(channelIndex, stateIndex);
 		output->setValue(value);
 	}
+}
+
+void ConfiguredPwm::stopIfUnwanted(bool wanted) {
+	if (m_running && !wanted) {
+		m_pwm.stop();
+		m_running = false;
+
+		// A stopped PWM leaves its output wherever the last edge put it, and ignores duty changes: a solenoid
+		// could stay energized. Safe from here: the PWM's timer callback writes nothing once stop is requested.
+		m_output->setValue(0);
+	}
+}
+
+void ConfiguredPwm::startIfWanted(
+		const engine_configuration_s* prev,
+		bool wanted,
+		const char* msg,
+		OutputPin* output,
+		float frequency,
+		float dutyCycle) {
+	if (!prev) {
+		m_running = false;
+	}
+
+	if (m_running || !wanted) {
+		return;
+	}
+
+	startSimplePwm(&m_pwm, msg, output, frequency, dutyCycle);
+
+	// startSimplePwm refuses a frequency below 1 Hz (with a warning). NAN is fine: it starts paused.
+	m_running = !(frequency < 1);
+	m_output = output;
 }

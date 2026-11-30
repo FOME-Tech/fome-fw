@@ -16,6 +16,10 @@ class ButtonDebounce {
 public:
 	explicit ButtonDebounce(const char* name);
 	void init(efidur_t threshold, brain_pin_e& pin, pin_input_mode_e& mode);
+	// Change the debounce time of an initialized instance
+	void setThreshold(efidur_t threshold) {
+		m_threshold = threshold;
+	}
 	void stopConfiguration();
 	void startConfiguration();
 	bool readPinEvent();
@@ -40,3 +44,9 @@ private:
 };
 
 void initButtonDebounce();
+
+struct engine_configuration_s;
+
+// The "button inputs" configuration step (config_steps.cpp): every initialized ButtonDebounce follows its pin
+void stopButtonInputs(const engine_configuration_s* prev);
+void startButtonInputs(const engine_configuration_s* prev);

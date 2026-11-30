@@ -44,6 +44,14 @@ void CpuMemCopy(blt_addr dest, blt_addr src, blt_int16u len) {
 /** \brief Pointer to the user program's vector table. */
 #define CPU_USER_PROGRAM_VECTABLE_OFFSET ((blt_int32u)NvmGetUserProgBaseAddress())
 
+// Set once BootInit() returns. Before that, the only caller is the backdoor check at boot, which
+// runs before any peripheral (USB, WiFi, SD) has been started.
+static bool s_bootInitDone = false;
+
+void markBootInitDone() {
+	s_bootInitDone = true;
+}
+
 void CpuStartUserProgram() {
 	void (*pProgResetHandler)(void);
 
@@ -82,6 +90,21 @@ void CpuStartUserProgram() {
 #if EFI_WIFI
 	DoWifiDisconnect();
 #endif
+
+	if (s_bootInitDone) {
+		// After a firmware update (or anything else that ran with peripherals active), start the
+		// firmware with a real reset rather than a jump. A jump hands the firmware a live USB
+		// session (enumerated, IRQ enabled, D+ pulled up), which on H7 left it unable to
+		// enumerate. After the reset, the backdoor flag is already clear, so the bootloader jumps
+		// straight to the firmware before starting anything.
+#ifdef STM32H7XX
+		// As in the firmware's reset_and_jump(): H7 USB doesn't come back after a reset taken with
+		// the OTG clocks still enabled
+		RCC->AHB1ENR &= ~(RCC_AHB1ENR_USB1OTGHSEN | RCC_AHB1ENR_USB2OTGFSEN);
+#endif
+		NVIC_SystemReset();
+	}
+
 	/* reset the HAL */
 	chSysDisable();
 

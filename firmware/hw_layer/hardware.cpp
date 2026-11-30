@@ -18,18 +18,14 @@
 #include "smart_gpio.h"
 #include "eficonsole.h"
 #include "console_io.h"
-#include "idle_thread.h"
+#include "config_steps.h"
 
 #if EFI_PROD_CODE
 #include "mpu_util.h"
 #endif /* EFI_PROD_CODE */
 
-#include "idle_hardware.h"
 #include "trigger_central.h"
 #include "gitversion.h"
-#include "vvt.h"
-#include "trigger_emulator_algo.h"
-#include "boost_control.h"
 #include "software_knock.h"
 #include "trigger_scope.h"
 #include "init.h"
@@ -45,11 +41,6 @@
 #if HAL_USE_PAL && EFI_PROD_CODE
 #include "digital_input_exti.h"
 #endif // HAL_USE_PAL
-
-#if EFI_CAN_SUPPORT
-#include "can_vss.h"
-#include "can_imu.h"
-#endif
 
 #if HAL_USE_SPI
 static void initSpiModules() {
@@ -78,8 +69,13 @@ static void initSpiModules() {
 #if HAL_USE_ADC
 
 #ifdef MODULE_MAP_AVERAGING
-static FastAdcToken fastMapSampleIndex;
-static FastAdcToken fastMapSampleIndex2;
+// What the fast ADC samples for MAP averaging, and where to find it. The fast ADC callback reads these, so
+// they're only changed with the system locked, see setFastMapChannels().
+static adc_channel_e fastMapChannel = EFI_ADC_NONE;
+static adc_channel_e fastMapChannel2 = EFI_ADC_NONE;
+// Until the configuration sequence sets them: the fast ADC callback runs from early in startup on some chips
+static FastAdcToken fastMapSampleIndex = InvalidFastAdcToken;
+static FastAdcToken fastMapSampleIndex2 = InvalidFastAdcToken;
 #endif
 
 /**
@@ -90,134 +86,41 @@ void onFastAdcComplete(adcsample_t*) {
 	ScopePerf perf(PE::AdcCallbackFast);
 
 #ifdef MODULE_MAP_AVERAGING
+	// The channels actually sampled, not the configured ones: TunerStudio writes a new MAP input before
+	// the burn that moves sampling to it
 	engine->module<MapAveragingModule>()->submitSample(
-			getFastAdc(fastMapSampleIndex) *
-					getAnalogInputDividerCoefficient(engineConfiguration->map.sensor.hwChannel),
-			getFastAdc(fastMapSampleIndex2) * getAnalogInputDividerCoefficient(engineConfiguration->map2HwChannel));
+			getFastAdc(fastMapSampleIndex) * getAnalogInputDividerCoefficient(fastMapChannel),
+			getFastAdc(fastMapSampleIndex2) * getAnalogInputDividerCoefficient(fastMapChannel2));
 #endif // MODULE_MAP_AVERAGING
 }
 #endif /* HAL_USE_ADC */
 
-static void calcFastAdcIndexes() {
 #ifdef MODULE_MAP_AVERAGING
-	fastMapSampleIndex = enableFastAdcChannel("Fast MAP 1", engineConfiguration->map.sensor.hwChannel);
-	fastMapSampleIndex2 = enableFastAdcChannel("Fast MAP 2", engineConfiguration->map2HwChannel);
+// Rebuild the fast ADC list from scratch: enableFastAdcChannel() only ever adds a channel
+static void setFastMapChannels(adc_channel_e channel, adc_channel_e channel2) {
+	chibios_rt::CriticalSectionLocker csl;
+
+	resetFastAdcChannels();
+
+	fastMapSampleIndex = enableFastAdcChannel("Fast MAP 1", channel);
+	fastMapSampleIndex2 = enableFastAdcChannel("Fast MAP 2", channel2);
+	fastMapChannel = channel;
+	fastMapChannel2 = channel2;
+}
 #endif /* MODULE_MAP_AVERAGING */
-}
 
-extern bool isSpiInitialized[6];
+void startFastAdcChannels(const engine_configuration_s* prev) {
+#ifdef MODULE_MAP_AVERAGING
+	auto channel = engineConfiguration->map.sensor.hwChannel;
+	auto channel2 = engineConfiguration->map2HwChannel;
 
-void stopSpi(spi_device_e device) {
-#if HAL_USE_SPI
-	if (!isSpiInitialized[device]) {
-		return; // not turned on
+	// Leave the fast ADC alone unless a MAP input moved
+	if (!prev || channel != fastMapChannel || channel2 != fastMapChannel2) {
+		setFastMapChannels(channel, channel2);
 	}
-	isSpiInitialized[device] = false;
-	efiSetPadUnused(getSckPin(device));
-	efiSetPadUnused(getMisoPin(device));
-	efiSetPadUnused(getMosiPin(device));
-#endif /* HAL_USE_SPI */
-}
-
-/**
- * this method is NOT currently invoked on ECU start
- * todo: maybe start invoking this method on ECU start so that peripheral start-up initialization and restart are
- * unified?
- */
-
-void applyNewHardwareSettings() {
-#if EFI_PROD_CODE
-#if EFI_SHAFT_POSITION_INPUT
-	bool allowDangerousHardwareUpdates = !engine->rpmCalculator.isRunning();
-#else  // not EFI_SHAFT_POSITION_INPUT
-	bool allowDangerousHardwareUpdates = true;
-#endif // EFI_SHAFT_POSITION_INPUT
-#endif
-
-	/**
-	 * All 'stop' methods need to go before we begin starting pins.
-	 *
-	 * We take settings from 'activeConfiguration' not 'engineConfiguration' while stopping hardware.
-	 * Some hardware is restart unconditionally on change of parameters while for some systems we make extra effort and
-	 * restart only relevant settings were changes.
-	 *
-	 */
-	ButtonDebounce::stopConfigurationList();
-
-#if EFI_PROD_CODE
-	if (allowDangerousHardwareUpdates) {
-		stopSensors();
-	}
-#endif // EFI_PROD_CODE
-
-	stopHardware();
-
-	if (isConfigurationChanged(is_enabled_spi_1)) {
-		stopSpi(SPI_DEVICE_1);
-	}
-
-	if (isConfigurationChanged(is_enabled_spi_2)) {
-		stopSpi(SPI_DEVICE_2);
-	}
-
-	if (isConfigurationChanged(is_enabled_spi_3)) {
-		stopSpi(SPI_DEVICE_3);
-	}
-
-	if (isConfigurationChanged(is_enabled_spi_4)) {
-		stopSpi(SPI_DEVICE_4);
-	}
-
-	if (isConfigurationChanged(is_enabled_spi_5)) {
-		stopSpi(SPI_DEVICE_5);
-	}
-
-	if (isConfigurationChanged(is_enabled_spi_6)) {
-		stopSpi(SPI_DEVICE_6);
-	}
-
-	if (isPinOrModeChanged(clutchUpPin, clutchUpPinMode)) {
-		// bug? duplication with stopPedalPins?
-		efiSetPadUnused(activeConfiguration.clutchUpPin);
-	}
-
-	enginePins.unregisterPins();
-
-#if EFI_PROD_CODE
-	if (allowDangerousHardwareUpdates) {
-		reconfigureSensors();
-	}
-#endif /* EFI_PROD_CODE */
-
-	ButtonDebounce::startConfigurationList();
-
-	/*******************************************
-	 * Start everything back with new settings *
-	 ******************************************/
-
-#if EFI_SHAFT_POSITION_INPUT
-	updateTriggerInputPins();
-#endif /* EFI_SHAFT_POSITION_INPUT */
-
-	startHardware();
-
-	enginePins.startPins();
-
-#if EFI_PROD_CODE && EFI_IDLE_CONTROL
-	if (isIdleHardwareRestartNeeded()) {
-		initIdleHardware();
-	}
-#endif
-
-#if EFI_ENGINE_CONTROL
-	startBoostPin();
-#endif // EFI_ENGINE_CONTROL
-#if EFI_EMULATE_POSITION_SENSORS
-	startTriggerEmulatorPins();
-#endif /* EFI_EMULATE_POSITION_SENSORS */
-#if EFI_VVT_PID
-	startVvtControlPins();
-#endif /* EFI_VVT_PID */
+#else
+	(void)prev;
+#endif /* MODULE_MAP_AVERAGING */
 }
 
 // Weak link a stub so that every board doesn't have to implement this function
@@ -266,37 +169,10 @@ void initHardwareNoConfig() {
 #endif
 }
 
-void stopHardware() {
-	stopPedalPins();
-
-#if EFI_EMULATE_POSITION_SENSORS
-	stopTriggerEmulatorPins();
-#endif /* EFI_EMULATE_POSITION_SENSORS */
-
-#if EFI_VVT_PID
-	stopVvtControlPins();
-#endif /* EFI_VVT_PID */
-}
-
-/**
- * This method is invoked both on ECU start and configuration change
- */
-void startHardware() {
-#if EFI_SHAFT_POSITION_INPUT
-	validateTriggerInputs();
-#endif // EFI_SHAFT_POSITION_INPUT
-
-	startPedalPins();
-}
-
 void initHardware() {
 	if (hasFirmwareError()) {
 		return;
 	}
-
-#if EFI_SOFTWARE_KNOCK
-	initSoftwareKnock();
-#endif /* EFI_SOFTWARE_KNOCK */
 
 #ifdef TRIGGER_SCOPE
 	initTriggerScope();
@@ -311,12 +187,12 @@ void initHardware() {
 	initSmartGpio();
 #endif
 
-	// output pins potentially depend on 'initSmartGpio'
-	initOutputPins();
+#if HAL_USE_SPI
+	enginePins.sdCsPin.initPin("SD CS", engineConfiguration->sdCardCsPin);
+#endif /* HAL_USE_SPI */
 
-#if EFI_ENGINE_CONTROL
-	enginePins.startPins();
-#endif /* EFI_ENGINE_CONTROL */
+	// Output pins, trigger inputs, CAN, ...: see config_steps.cpp. The output pins depend on smart GPIO.
+	configStepsBoot(BootPhase::Hardware);
 
 #if EFI_MC33816
 	initMc33816();
@@ -325,23 +201,6 @@ void initHardware() {
 #if EFI_MAX_31855
 	initMax31855();
 #endif /* EFI_MAX_31855 */
-
-#if EFI_CAN_SUPPORT
-	initCan();
-	initCanImu();
-#endif /* EFI_CAN_SUPPORT */
-
-#if EFI_SHAFT_POSITION_INPUT
-	updateTriggerInputPins();
-#endif /* EFI_SHAFT_POSITION_INPUT */
-
-#if EFI_CAN_SUPPORT
-	initCanVssSupport();
-#endif // EFI_CAN_SUPPORT
-
-	calcFastAdcIndexes();
-
-	startHardware();
 
 	efiPrintf("initHardware() OK!");
 }

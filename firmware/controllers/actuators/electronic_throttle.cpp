@@ -60,6 +60,7 @@
 #include "dc_motor.h"
 #include "dc_motors.h"
 #include "defaults.h"
+#include "malfunction_central.h"
 
 #if HW_PROTEUS
 #include "proteus_meta.h"
@@ -72,8 +73,6 @@
 static pedal2tps_t pedal2tpsMap;
 
 constexpr float etbPeriodSeconds = 1.0f / ETB_LOOP_FREQUENCY;
-
-static bool startupPositionError = false;
 
 #define STARTUP_NEUTRAL_POSITION_ERROR_THRESHOLD 5
 
@@ -158,8 +157,12 @@ static TsCalMode functionToCalModeSecMax(dc_function_e func) {
 
 bool EtbController::init(
 		dc_function_e function, DcMotor* motor, pid_s* pidParameters, const ValueProvider3D* pedalMap, bool hasPedal) {
+	// Every path that doesn't initialize goes through releaseMotor(), so nothing keeps driving a motor
+	// from a previous configuration
 	if (function == DC_None) {
-		// if not configured, don't init.
+		// if not configured, don't init. If a burn just unassigned it, stop what it was doing.
+		releaseMotor();
+		m_function = DC_None;
 		etbErrorCode = (int8_t)TpsState::None;
 		return false;
 	}
@@ -167,16 +170,22 @@ bool EtbController::init(
 	m_function = function;
 	m_positionSensor = functionToPositionSensor(function);
 
+	// A new timer reads as reset long ago, which would trip a jam on the first loop
+	// with a large error (e.g. pedal held down at key-on).
+	m_jamDetectTimer.reset();
+
 	// If we are a throttle, require redundant TPS sensor
 	if (isEtbMode()) {
 		// We don't need to init throttles, so nothing to do here.
 		if (!hasPedal) {
+			releaseMotor();
 			etbErrorCode = (int8_t)TpsState::None;
 			return false;
 		}
 
 		// If no sensor is configured for this throttle, skip initialization.
 		if (!Sensor::hasSensor(functionToTpsSensorPrimary(function))) {
+			releaseMotor();
 			etbErrorCode = (int8_t)TpsState::TpsError;
 			return false;
 		}
@@ -187,6 +196,7 @@ bool EtbController::init(
 					"Use of electronic throttle requires %s to be redundant.",
 					Sensor::getSensorName(m_positionSensor));
 
+			releaseMotor();
 			etbErrorCode = (int8_t)TpsState::Redundancy;
 			return false;
 		}
@@ -195,6 +205,7 @@ bool EtbController::init(
 			firmwareError(
 					ObdCode::OBD_TPS_Configuration,
 					"Use of electronic throttle requires accelerator pedal to be redundant.");
+			releaseMotor();
 			etbErrorCode = (int8_t)TpsState::Redundancy;
 			return false;
 		}
@@ -205,6 +216,16 @@ bool EtbController::init(
 	m_pedalMap = pedalMap;
 
 	return true;
+}
+
+// A burn can leave a controller that was running without a valid configuration (function unassigned, or
+// its sensors gone): stop driving the motor rather than carry on with the old setup
+void EtbController::releaseMotor() {
+	if (m_motor) {
+		m_motor->disable("ETB unconfigured");
+	}
+
+	m_motor = nullptr;
 }
 
 void EtbController::reset() {
@@ -264,11 +285,6 @@ expected<percent_t> EtbController::getSetpointEtb() {
 	// Autotune runs with 50% target position
 	if (m_isAutotune) {
 		return 50.0f;
-	}
-
-	// A few extra preconditions if throttle control is invalid
-	if (startupPositionError) {
-		return unexpected;
 	}
 
 	// If the pedal map hasn't been set, we can't provide a setpoint.
@@ -536,8 +552,11 @@ bool EtbController::checkStatus() {
 #endif /* EFI_TUNER_STUDIO */
 
 	if (!isEtbMode()) {
-		// no validation for h-bridge or idle mode
-		return true;
+		// A jammed wastegate stays off until restart (see onJamDetected), unless
+		// 'Temporarily disable jam detection' overrides it, as it does the throttle limp.
+		bool jamOff = jamDetected && !engine->etbIgnoreJamProtection;
+		etbErrorCode = (int8_t)(jamOff ? TpsState::Jammed : TpsState::None);
+		return !jamOff;
 	}
 	// ETB-specific code below. The whole mix-up between DC and ETB is shameful :(
 
@@ -586,6 +605,12 @@ bool EtbController::checkStatus() {
 		localReason = TpsState::Lua;
 	}
 
+	// The limp manager keeps the throttles off until restart after a jam (or a fatal error).
+	// Report that over any other reason, since it outlasts all of them.
+	if (!getLimpManager()->allowElectronicThrottle() && !engine->etbIgnoreJamProtection) {
+		localReason = jamDetected ? TpsState::Jammed : TpsState::Limp;
+	}
+
 	etbErrorCode = (int8_t)localReason;
 
 	return localReason == TpsState::None;
@@ -613,11 +638,45 @@ void EtbController::update() {
 }
 
 void EtbController::resetJamTimer() {
+	// Only restarts the timer: jamDetected is latched until restart, like the shutdown it causes
 	m_jamDetectTimer.reset();
-	jamDetected = false;
+}
+
+void EtbController::onJamDetected() {
+	jamDetected = true;
+
+	if (m_function == DC_Wastegate) {
+		// A jammed wastegate only turns off its own motor (checkStatus), never the throttle.
+		// That matches what this controller does when wastegate position feedback is lost.
+		// An unpowered actuator rests wherever its spring puts it. If that is closed, boost
+		// rises to whatever the turbo makes, and boost cut is the protection against that.
+		// Driving a stuck actuator can't move it, but stalls the motor at up to 90% duty.
+		warning(ObdCode::OBD_Wastegate_Solenoid_A_Range_Performance, "Wastegate jammed, wastegate motor disabled");
+		setError(true, ObdCode::OBD_Wastegate_Solenoid_A_Range_Performance);
+	} else {
+		warning(ObdCode::OBD_Throttle_Actuator_Control_Throttle_Body_Range_Performance,
+				"ETB jammed, throttle disabled and fault RPM limit set");
+		setError(true, ObdCode::OBD_Throttle_Actuator_Control_Throttle_Body_Range_Performance);
+
+		getLimpManager()->reportEtbProblem();
+	}
 }
 
 void EtbController::checkJam(percent_t setpoint, percent_t observation) {
+	// Already tripped: the indication and the shutdown it caused stay until restart.
+	// jamTimer keeps the value it tripped at.
+	if (jamDetected) {
+		return;
+	}
+
+	// 'Temporarily disable jam detection' turns detection off entirely, so testing
+	// with it can't latch the throttle off or set the fault RPM limit.
+	if (engine->etbIgnoreJamProtection) {
+		m_jamDetectTimer.reset();
+		jamTimer = 0;
+		return;
+	}
+
 	float absError = std::abs(setpoint - observation);
 
 	auto jamDetectThreshold = engineConfiguration->etbJamDetectThreshold;
@@ -628,14 +687,10 @@ void EtbController::checkJam(percent_t setpoint, percent_t observation) {
 
 		if (absError > jamDetectThreshold && engine->module<IgnitionController>()->getIgnState()) {
 			if (m_jamDetectTimer.hasElapsedSec(jamTimeout)) {
-				// ETB is jammed!
-				jamDetected = true;
-
-				getLimpManager()->reportEtbProblem();
+				onJamDetected();
 			}
 		} else {
 			m_jamDetectTimer.reset(nowNt);
-			jamDetected = false;
 		}
 
 		jamTimer = m_jamDetectTimer.getElapsedSeconds(nowNt);
@@ -910,13 +965,18 @@ void doInitElectronicThrottle() {
 	// todo: rename etbFunctions to something-without-etb for same reason?
 	for (int i = 0; i < ETB_COUNT; i++) {
 		auto func = engineConfiguration->etbFunctions[i];
+		auto controller = engine->etbControllers[i];
+
 		if (func == DC_None) {
-			// do not touch HW pins if function not selected, this way Lua can use DC motor hardware pins directly
+			// do not touch HW pins if function not selected, this way Lua can use DC motor hardware pins directly.
+			// The controller still hears about it, so one unassigned by a burn stops.
+			if (controller) {
+				controller->init(DC_None, nullptr, nullptr, &pedal2tpsMap, hasPedal);
+			}
 			continue;
 		}
 		auto motor = initDcMotor(engineConfiguration->etbIo[i], i, engineConfiguration->etb_use_two_wires);
 
-		auto controller = engine->etbControllers[i];
 		if (!controller) {
 			continue;
 		}
@@ -938,19 +998,6 @@ void doInitElectronicThrottle() {
 		validateParam(engineConfiguration->etb.minValue < 0, "ETB PID min must be negative");
 		validateParam(engineConfiguration->etb.maxValue > 0, "ETB PID max must be positive");
 	}
-
-#if 0 && !EFI_UNIT_TEST
-	percent_t startupThrottlePosition = getTPS();
-	if (std::abs(startupThrottlePosition - engineConfiguration->etbNeutralPosition) > STARTUP_NEUTRAL_POSITION_ERROR_THRESHOLD) {
-		/**
-		 * Unexpected electronic throttle start-up position is worth a critical error
-		 */
-		firmwareError(ObdCode::OBD_Throttle_Actuator_Control_Range_Performance_Bank_1, "startup ETB position %.2f not %d",
-				startupThrottlePosition,
-				engineConfiguration->etbNeutralPosition);
-		startupPositionError = true;
-	}
-#endif /* EFI_UNIT_TEST */
 }
 
 void initElectronicThrottle() {

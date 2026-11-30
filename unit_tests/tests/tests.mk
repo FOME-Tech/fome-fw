@@ -62,7 +62,6 @@ TESTS_SRC_CPP = \
 	tests/system/test_periodic_thread_controller.cpp \
 	tests/test_util.cpp \
 	tests/test_start_stop.cpp \
-	tests/test_hardware_reinit.cpp \
 	tests/test_engine_math.cpp \
 	tests/test_throttle_model.cpp \
 	tests/test_fasterEngineSpinningUp.cpp \
@@ -75,7 +74,10 @@ TESTS_SRC_CPP = \
 	tests/test_traction_control.cpp \
 	tests/test_airmass_dispatcher.cpp \
 	tests/test_fuel_map.cpp \
+	tests/test_clutch_state.cpp \
 	tests/test_gear_detector.cpp \
+	tests/test_config_change.cpp \
+	tests/test_config_sequence.cpp \
 	tests/ignition_injection/test_fuel_wall_wetting.cpp \
 	tests/test_one_cylinder_logic.cpp \
 	tests/test_tunerstudio.cpp \

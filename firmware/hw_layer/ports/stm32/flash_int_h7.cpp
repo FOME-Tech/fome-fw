@@ -19,14 +19,19 @@
 #define FLASH_SR ((ctlr) ? FLASH->SR2 : FLASH->SR1)
 #define FLASH_KEYR ((ctlr) ? FLASH->KEYR2 : FLASH->KEYR1)
 
-// QW bit supercedes the older BSY bit
-void intFlashWait(uint8_t ctlr, int waitFirstMs) {
-	if (waitFirstMs) {
-		chThdSleepMilliseconds(waitFirstMs);
+// A sector erase takes ~900ms, so it's polled at a leisurely pace
+static constexpr sysinterval_t eraseFirstWait = TIME_MS2I(1000);
+static constexpr sysinterval_t erasePollInterval = TIME_MS2I(1);
+static constexpr sysinterval_t writePollInterval = TIME_US2I(200);
+
+// QW bit supercedes the older BSY bit. Sleeps rather than spins, so lower priority threads still run.
+void intFlashWait(uint8_t ctlr, sysinterval_t waitFirst, sysinterval_t pollInterval) {
+	if (waitFirst != 0) {
+		chThdSleep(waitFirst);
 	}
 
 	while (FLASH_SR & FLASH_SR_QW) {
-		chThdSleepMilliseconds(1);
+		chThdSleep(pollInterval);
 
 		__DSB();
 	}
@@ -66,6 +71,27 @@ static int intFlashCheckErrors(uint8_t ctlr) {
 
 	return FLASH_RETURN_SUCCESS;
 }
+
+#ifndef EFI_BOOTLOADER
+// Everything that can explain a failed erase or write: which error bit fired, and the bank's
+// protection state (write protection, PCROP and secure areas), which a WPERROR could come from
+static void intFlashDumpState(uint8_t ctlr, const char* what, uint32_t sr) {
+	efiPrintf(
+			"Flash: %s failed, bank %d SR=0x%08lx CR=0x%08lx OPTSR_CUR=0x%08lx",
+			what,
+			ctlr ? 2 : 1,
+			sr,
+			FLASH_CR,
+			FLASH->OPTSR_CUR);
+	efiPrintf(
+			"Flash: bank %d WPSN_CUR=0x%08lx PRAR_CUR=0x%08lx SCAR_CUR=0x%08lx ECC_FA=0x%08lx",
+			ctlr ? 2 : 1,
+			ctlr ? FLASH->WPSN_CUR2 : FLASH->WPSN_CUR1,
+			ctlr ? FLASH->PRAR_CUR2 : FLASH->PRAR_CUR1,
+			ctlr ? FLASH->SCAR_CUR2 : FLASH->SCAR_CUR1,
+			ctlr ? FLASH->ECC_FA2 : FLASH->ECC_FA1);
+}
+#endif
 
 /**
  * @brief Unlock the flash memory for write access.
@@ -121,20 +147,8 @@ int intFlashSectorErase(flashsector_t sector) {
 		return FLASH_RETURN_NO_PERMISSION;
 	}
 
-	// Mitigation for https://github.com/FOME-Tech/fome-fw/issues/685
-	struct ScopeCacheDisabler {
-		ScopeCacheDisabler() {
-			SCB_DisableICache();
-			SCB_InvalidateICache();
-		}
-
-		~ScopeCacheDisabler() {
-			SCB_EnableICache();
-		}
-	} cacheDisabler;
-
 	/* Wait for any busy flags. */
-	intFlashWait(ctlr, 1);
+	intFlashWait(ctlr, erasePollInterval, erasePollInterval);
 
 	/* Clearing error status bits.*/
 	intFlashClearErrors(ctlr);
@@ -155,7 +169,7 @@ int intFlashSectorErase(flashsector_t sector) {
 	FLASH_CR |= (FLASH_CR_SER | FLASH_CR_PSIZE_VALUE | (sectorRegIdx << FLASH_CR_SNB_Pos) | FLASH_CR_START);
 
 	/* Wait until it's finished. */
-	intFlashWait(ctlr, 1000);
+	intFlashWait(ctlr, eraseFirstWait, erasePollInterval);
 
 	/* Sector erase flag does not clear automatically. */
 	FLASH_CR &= ~FLASH_CR_SER;
@@ -165,11 +179,26 @@ int intFlashSectorErase(flashsector_t sector) {
 
 	ret = intFlashCheckErrors(ctlr);
 	if (ret != FLASH_RETURN_SUCCESS) {
+#ifndef EFI_BOOTLOADER
+		intFlashDumpState(ctlr, "erase", FLASH_SR);
+#endif
 		return ret;
 	}
 
 	/* Check deleted sector for errors */
 	if (intFlashIsErased(intFlashSectorBegin(sector), flashSectorSize(sector)) == FALSE) {
+#ifndef EFI_BOOTLOADER
+		intFlashDumpState(ctlr, "erase blank check", FLASH_SR);
+		flashaddr_t base = intFlashSectorBegin(sector);
+		ScopeFlashAccess read(base, flashSectorSize(sector), FlashAccess::Read);
+		for (size_t i = 0; i < flashSectorSize(sector); i += sizeof(uint32_t)) {
+			uint32_t value = *reinterpret_cast<volatile uint32_t*>(base + i);
+			if (value != 0xFFFFFFFF) {
+				efiPrintf("Flash: sector %d first non-blank word at 0x%08x: 0x%08lx", sector, base + i, value);
+				break;
+			}
+		}
+#endif
 		return FLASH_RETURN_BAD_FLASH; /* Sector is not empty despite the erase cycle! */
 	}
 
@@ -218,11 +247,21 @@ int intFlashWrite(flashaddr_t address, const char* buffer, size_t size) {
 	}
 
 	/* Wait for any busy flags */
-	intFlashWait(ctlr, 1);
+	intFlashWait(ctlr, writePollInterval, writePollInterval);
 
 	/* Setup parallelism before program */
 	FLASH_CR &= ~FLASH_CR_PSIZE_MASK;
 	FLASH_CR |= FLASH_CR_PSIZE_VALUE;
+
+	// The tune is behind an MPU region with no access (intFlashInitMpu())
+	ScopeFlashAccess readWrite(address, size, FlashAccess::ReadWrite);
+
+	// Programming the bank this code runs from (rewriting the bootloader) stalls every read from it, and so any
+	// instruction cache miss, until the flash word is written. Sleeping arms a virtual timer, and a stall in the
+	// middle of arming it can outlast the sleep: ChibiOS then finds the deadline already passed and halts
+	// ("insufficient delta"). So for that bank each flash word is written and waited for with the kernel locked,
+	// spinning: nothing arms a timer while the bank is busy.
+	bool runsFromThisBank = ctlr == (SCB->VTOR >= FLASH_BANK2_BASE ? 1 : 0);
 
 	volatile flashdata_t* pWrite = reinterpret_cast<volatile flashdata_t*>(address);
 	int result = FLASH_RETURN_SUCCESS;
@@ -236,6 +275,10 @@ int intFlashWrite(flashaddr_t address, const char* buffer, size_t size) {
 		memcpy(flashWord, buffer, count);
 
 		intFlashClearErrors(ctlr);
+
+		if (runsFromThisBank) {
+			chSysLock();
+		}
 
 		/* Enter flash programming mode */
 		FLASH_CR |= FLASH_CR_PG;
@@ -254,7 +297,15 @@ int intFlashWrite(flashaddr_t address, const char* buffer, size_t size) {
 		__DSB();
 
 		/* Wait for completion */
-		intFlashWait(ctlr, 1);
+		if (runsFromThisBank) {
+			while (FLASH_SR & FLASH_SR_QW) {
+				__DSB();
+			}
+
+			chSysUnlock();
+		} else {
+			intFlashWait(ctlr, writePollInterval, writePollInterval);
+		}
 
 		/* Exit flash programming mode */
 		FLASH_CR &= ~FLASH_CR_PG;
@@ -265,6 +316,10 @@ int intFlashWrite(flashaddr_t address, const char* buffer, size_t size) {
 
 		result = intFlashCheckErrors(ctlr);
 		if (result != FLASH_RETURN_SUCCESS) {
+#ifndef EFI_BOOTLOADER
+			intFlashDumpState(ctlr, "write", FLASH_SR);
+			efiPrintf("Flash: write failed at flash word 0x%08x", reinterpret_cast<uintptr_t>(pWrite) - flashWordSize);
+#endif
 			break;
 		}
 

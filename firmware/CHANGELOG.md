@@ -36,10 +36,11 @@ or
  - "Extra idle air if throttle pressed" is replaced by "Dashpot air". The extra air is now also held while coasting (unless the coasting table is used), and is ramped out on return to idle instead of being removed at once. If you used it, re-enter the value under the new name. The hidden "air by RPM taper" settings are removed.
 
 ### Added
+ - "Reboot required" indicator in TunerStudio, shown when a burned setting only takes effect after the ECU restarts. For now that's the CAN bus settings (enables, pins, baud rates).
  - SD card logs are now organized into `YYYY/MM/DD` folders when the real-time clock is set. If the clock is not set, logs are still written to the root of the card with a sequential name.
  - Fahrenheit temperature support: pick "Fahrenheit" under Settings > Temperature Units in TunerStudio and all temperature gauges, datalogs, sensor adjustments, and thermistor calibration points display in °F. The stored tune is unchanged (always Celsius internally), so switching units never resets your configuration and works on every supported board.
- - Clutch position sensor: an analog clutch pedal sensor reading 0% (released) to 100% (on the floor), with configurable voltages, gauges and datalog channels.
- - Gear detection uses the clutch position sensor, if fitted, to hold the current gear through a shift instead of flickering through other gears while the clutch slips. Set the "clutch applied below" and "clutch released above" pedal positions on the clutch sensor page. If the clutch sensor reading doesn't match what the car is doing, gear detection falls back to its previous behavior.
+ - Clutch position sensor: an analog clutch pedal sensor reading 0% (released) to 100% (on the floor), with configurable voltages, gauges and datalog channels. Everything that uses the clutch up and/or down switches now supports the analog sensor as virtual up/down switches too.
+ - Gear detection uses the clutch position sensor or clutch up/down switches, if fitted, to hold the current gear through a shift instead of flickering through other gears while the clutch slips. Set the "clutch applied below" and "clutch released above" pedal positions on the clutch sensor page. If the clutch reading doesn't match what the car is doing, gear detection falls back to its previous behavior.
  - Warning when the measured gearbox ratio doesn't match any configured gear during steady driving, which usually means the tire size, final drive, vehicle speed scaling or gear ratios are wrong. Previously this made the detected gear flicker between neighboring gears. The "Gear: Ratio doesn't match any gear" datalog channel shows when it's active.
  - Add mode for "true" wasted spark on odd fire engines (Viper V10) where companion cylinders are not exactly 360 degrees apart. Requires cam sync.
  - New `CPU usage` output channel showing approximate firmware CPU load
@@ -73,11 +74,14 @@ or
  - Instant RPM is now used automatically on triggers with 24 or more teeth per engine cycle (a 12 tooth crank wheel or better), instead of only when "Always use instant RPM" was enabled. RPM, and everything derived from it, now responds within a fraction of an engine cycle instead of once per cycle. The setting remains, and now forces instant RPM on triggers with fewer teeth than that.
 
 ### Fixed
+ - Many more settings now take effect as soon as they're burned, including while the engine is running, instead of only after a power cycle. This covers most outputs (tachometer, speedometer, alternator, boost, VVT, idle valve, fans, GPPWM, electronic throttle and other DC motors), sensors and CAN inputs (CAN VSS, CAN IMU, MAP averaging, knock), and the firing order and per-cylinder timing offsets. Previously writing a tune from TunerStudio could leave some of these not working, or still running on their old settings, until the ECU was rebooted.
+ - Changing or removing the pin for an output or sensor now releases the old pin straight away, instead of it carrying on being driven or read (and staying claimed, so it couldn't be used for anything else) until a power cycle. Burning also no longer briefly drops sensors and outputs whose settings didn't change.
+ - Settings that only apply at startup (SPI buses and pins, smart GPIO chips and other onboard hardware, some H-bridge and stepper pins) now ask for a power cycle in TunerStudio.
+ - On STM32H7-based boards like Atlas, burning a tune could freeze the ECU for up to a second, missing ignition and injection with the engine running, or fail with a flash error. Fixed in #884
  - "Use fixed baro corr from MAP" now actually uses the MAP reading taken at power-up. Previously it always used 101.3 kPa, which is wrong at altitude. If the engine is already turning when the ECU starts, MAP is not used as baro.
  - "Ramp on return to idle" now starts the ramp from the RPM the engine is at when it returns to idle, instead of always from the idle entry threshold. Lifting off the throttle near idle speed no longer briefly raises the idle target several hundred RPM, which made the idle bounce.
  - Fix "re-adding element into event_queue" warnings (9011) after a spark is fired by the overdwell backup, for example when idle timing control steps timing up on entering idle. The queued spark event could also fire a second time.
  - The MAF filter was 4x faster than set on STM32H7 ECUs (Atlas) and 2x faster on all others. MAF setups that use the filter should divide "MAF filter parameter" by 4 (Atlas) or 2 (other ECUs) to keep the same behavior.
- - Changing or clearing the MAP 2, MAF, MAF 2 or fuel level sensor input no longer leaves the sensor reading its old pin (and the pin claimed) until the ECU is rebooted. MAF and fuel level input changes now take effect immediately, like other analog sensors
  - STM32F7 dual-bank ECUs no longer stall (potentially stopping the engine) when burning configuration with the engine running - configuration is now committed to flash when the engine is stopped #776
  - SD card log field names now include their category prefix (e.g. `Boost: Target` instead of just `Target`), matching the names shown in TunerStudio
  - Injector and ignition circuit fault codes now name the correct cylinder on boards with smart driver chips. Cylinder 1 previously reported P0202/P0352 instead of P0201/P0351, cylinders 10-12 reported nonsense codes, and cylinder 12 reported no code at all
@@ -109,6 +113,7 @@ or
  - The first injection after a fuel cut (such as decel fuel cut) is now timed correctly. Previously, with injection timed by end or centre of injection, it could end a whole pulse late.
  - Multispark now fires all of its extra sparks, each with the configured multispark dwell. Previously the first extra spark was held back until it had charged for most of the main spark's dwell, and the rest were dropped, so at most one extra spark fired.
  - "Minimum oil pressure after start" no longer cuts fuel 5 seconds after every start when the oil pressure sensor has failed (for example a broken wire). It now only cuts when a working sensor shows no oil pressure. The failed sensor is still reported by its own fault code.
+ - A jammed electronic throttle now stays visible until the ECU restarts
 
 ## May 2026 Release
 

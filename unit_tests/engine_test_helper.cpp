@@ -13,6 +13,8 @@
 #include "accel_enrichment.h"
 #include "logicdata.h"
 #include "hardware.h"
+#include "config_steps.h"
+#include "init.h"
 
 #if EFI_ENGINE_SNIFFER
 #include "engine_sniffer.h"
@@ -24,12 +26,10 @@ extern engine_configuration_s activeConfiguration;
 extern bool printTriggerDebug;
 extern bool printTriggerTrace;
 extern bool printFuelDebug;
-extern int minCrankingRpm;
 
 EngineTestHelperBase::EngineTestHelperBase(Engine* eng, engine_configuration_s* econfig, persistent_config_s* pers) {
 	// todo: make this not a global variable, we need currentTimeProvider interface on engine
 	setTimeNowUs(0);
-	minCrankingRpm = 0;
 	EnableToothLogger();
 	if (engine || engineConfiguration || config) {
 		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "Engine configuration not cleaned up by previous test");
@@ -78,9 +78,13 @@ EngineTestHelper::EngineTestHelper(
 
 	unitTestWarningCodeState.clear();
 
+	// Start from nothing, like the firmware does: no burn applies until startup has finished
+	configStepsReset();
+
 	efi::clear(activeConfiguration);
 
 	enginePins.reset();
+	// In case the previous test's teardown didn't run (persistentConfig is empty here, so this releases every pin)
 	enginePins.unregisterPins();
 
 	waveChart.init();
@@ -105,8 +109,10 @@ EngineTestHelper::EngineTestHelper(
 
 	validateConfig();
 
-	enginePins.startPins();
+	memset(mockPinStates, 0, sizeof(mockPinStates));
 
+	// Like the firmware: hardware (output pins, ...) first, then engine control
+	initHardware();
 	commonInitEngineController();
 
 	// this is needed to have valid CLT and IAT.
@@ -124,10 +130,9 @@ EngineTestHelper::EngineTestHelper(
 		EXPECT_CALL(*mockAirmass, getAirmass(::testing::_, ::testing::_)).WillRepeatedly(Return(AirmassResult{}));
 	}
 
-	memset(mockPinStates, 0, sizeof(mockPinStates));
-
-	initHardware();
 	rememberCurrentConfiguration();
+
+	configStepsStartupFinished();
 }
 
 EngineTestHelper::~EngineTestHelper() {
@@ -143,10 +148,14 @@ EngineTestHelper::~EngineTestHelper() {
 		writeEvents(filePath.str().c_str());
 	}
 
-	// Cleanup
+	// Cleanup: unconfigure everything like a burn to an empty configuration, which also resets the steps' own
+	// records (which pins are held, ADC subscriptions, ...)
 	enginePins.reset();
-	enginePins.unregisterPins();
 	Sensor::resetRegistry();
+
+	efi::clear(persistentConfig);
+	configStepsBeginChange(&activeConfiguration);
+
 	memset(mockPinStates, 0, sizeof(mockPinStates));
 }
 

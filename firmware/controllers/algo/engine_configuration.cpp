@@ -32,9 +32,7 @@
 #include "bmw_m73.h"
 #include "bmw_n73.h"
 
-#include "citroenBerlingoTU3JP.h"
 #include "custom_engine.h"
-#include "dodge_neon.h"
 
 #include "engine_template.h"
 
@@ -54,12 +52,10 @@
 
 #include "gm_ls_4.h"
 #include "test_engine.h"
-#include "sachs.h"
 #include "vw.h"
 #include "vw_b6.h"
 #include "chevrolet_camaro_4.h"
 #include "toyota_jzs147.h"
-#include "ford_festiva.h"
 #include "boost_control.h"
 #if EFI_IDLE_CONTROL
 #include "idle_thread.h"
@@ -82,6 +78,8 @@
 #if EFI_EMULATE_POSITION_SENSORS
 #include "trigger_emulator_algo.h"
 #endif /* EFI_EMULATE_POSITION_SENSORS */
+
+#include "config_steps.h"
 
 #if EFI_TUNER_STUDIO
 #include "tunerstudio.h"
@@ -123,7 +121,7 @@ void onBurnRequest() {
 }
 
 // Weak link a stub so that every board doesn't have to implement this function
-__attribute__((weak)) void boardOnConfigurationChange(engine_configuration_s* /*previousConfiguration*/) {}
+__attribute__((weak)) void boardOnConfigurationChange() {}
 
 /**
  * this is the top-level method which should be called in case of any changes to engine configuration
@@ -132,26 +130,29 @@ __attribute__((weak)) void boardOnConfigurationChange(engine_configuration_s* /*
  * this method is NOT currently invoked on ECU start - actual user input has to happen!
  */
 void incrementGlobalConfigurationVersion() {
+	ConfigChangeLock lock;
+
 	engine->globalConfigurationVersion++;
 
-	applyNewHardwareSettings();
+	// Startup holds the lock until it has finished, so this is only false if it stopped short: engine
+	// control isn't running, and the new configuration applies at the next reboot
+	if (!isStartupFinished()) {
+		return;
+	}
 
-	boardOnConfigurationChange(&activeConfiguration);
+	// The configuration sequence (config_steps.cpp) stops what's changing before anything below runs,
+	// and starts again after it
+	configStepsBeginChange(&activeConfiguration);
 
 #if EFI_ELECTRONIC_THROTTLE_BODY
 	onConfigurationChangeElectronicThrottleCallback(&activeConfiguration);
 #endif /* EFI_ELECTRONIC_THROTTLE_BODY */
 
-#if EFI_ENGINE_CONTROL && EFI_PROD_CODE
-	onConfigurationChangeBenchTest();
-#endif
-
 #if EFI_SHAFT_POSITION_INPUT
 	onConfigurationChangeTriggerCallback();
 #endif /* EFI_SHAFT_POSITION_INPUT */
-#if EFI_EMULATE_POSITION_SENSORS && !EFI_UNIT_TEST
-	onConfigurationChangeRpmEmulatorCallback(&activeConfiguration);
-#endif /* EFI_EMULATE_POSITION_SENSORS */
+
+	configStepsFinishChange(&activeConfiguration);
 
 	engine->engineModules.apply_all([](auto& m) { m.onConfigurationChange(&activeConfiguration); });
 	rememberCurrentConfiguration();
@@ -672,12 +673,12 @@ void resetConfigurationExt(configuration_callback_t boardCallback, engine_type_e
 		case engine_type_e::PROTEUS_E65_6H_MAN_IN_THE_MIDDLE:
 			setEngineProteusGearboxManInTheMiddle();
 			break;
-#ifdef HARDWARE_CI
-		case engine_type_e::PROTEUS_ANALOG_PWM_TEST:
-			setProteusAnalogPwmTest();
-			break;
-#endif // HARDWARE_CI
 #endif // HW_PROTEUS
+#if defined(HARDWARE_CI) && (HW_PROTEUS || HW_ATLAS)
+		case engine_type_e::HW_CI_RIG:
+			setHwCiRig();
+			break;
+#endif
 #if HW_POLYGONUS_PRESETS
 		case engine_type_e::POLYGONUS_MIATA_NA6:
 			setMiataNa6_Polygonus();
@@ -770,12 +771,6 @@ void resetConfigurationExt(configuration_callback_t boardCallback, engine_type_e
 		case engine_type_e::BMW_M73_M:
 			setEngineBMW_M73_Manhattan();
 			break;
-		case engine_type_e::DODGE_NEON_1995:
-			setDodgeNeon1995EngineConfiguration();
-			break;
-		case engine_type_e::DODGE_NEON_2003_CRANK:
-			setDodgeNeonNGCEngineConfiguration();
-			break;
 		case engine_type_e::FORD_ASPIRE_1996:
 			setFordAspireEngineConfiguration();
 			break;
@@ -794,12 +789,6 @@ void resetConfigurationExt(configuration_callback_t boardCallback, engine_type_e
 		case engine_type_e::FORD_INLINE_6_1995:
 			setFordInline6();
 			break;
-		case engine_type_e::FORD_ESCORT_GT:
-			setFordEscortGt();
-			break;
-		case engine_type_e::CITROEN_TU3JP:
-			setCitroenBerlingoTU3JPConfiguration();
-			break;
 		case engine_type_e::VW_ABA:
 			setVwAba();
 			break;
@@ -817,9 +806,6 @@ void resetConfigurationExt(configuration_callback_t boardCallback, engine_type_e
 			break;
 		case engine_type_e::TEST_DC_WASTEGATE_DISCOVERY:
 			setTestDcWastegateConfiguration();
-			break;
-		case engine_type_e::SACHS:
-			setSachs();
 			break;
 		case engine_type_e::CAMARO_4:
 			setCamaro4();
@@ -850,6 +836,17 @@ void validateConfiguration() {
 	if (engineConfiguration->instantRpmRange == 0) {
 		// todo: extract constant in instant_rpm_calculator.h?
 		engineConfiguration->instantRpmRange = 90;
+	}
+
+	// Bench test pulses need a length, a gap and a count
+	if (engineConfiguration->benchTestOnTime == 0) {
+		engineConfiguration->benchTestOnTime = 4;
+	}
+	if (engineConfiguration->benchTestOffTime < 5) {
+		engineConfiguration->benchTestOffTime = 500;
+	}
+	if (engineConfiguration->benchTestCount < 1) {
+		engineConfiguration->benchTestCount = 3;
 	}
 }
 
