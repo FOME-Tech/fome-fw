@@ -1000,7 +1000,7 @@ void initElectronicThrottle() {
 	// Each throttle is then set up for its function by the "electronic throttle" step, at startup and on every burn
 }
 
-void startElectronicThrottle(const engine_configuration_s* /*prev*/) {
+void startElectronicThrottle(bool /*isStartup*/) {
 	doInitElectronicThrottle();
 }
 

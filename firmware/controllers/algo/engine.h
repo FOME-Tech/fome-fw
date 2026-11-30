@@ -388,7 +388,7 @@ private:
 void prepareOutputSignals();
 // Configuration sequence step, see config_steps.cpp: build the trigger shape and the cylinder layout at
 // startup, and again when a setting either is built from changes
-void startEngineLayout(const engine_configuration_s* prev);
+void startEngineLayout(bool isStartup);
 
 // todo: huh we also have validateConfig()?!
 void validateConfiguration();

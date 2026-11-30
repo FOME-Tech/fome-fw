@@ -119,16 +119,14 @@ static float getWantedFilterHz() {
 	return 1000 * freqKhz;
 }
 
-void startSoftwareKnock(const engine_configuration_s* prev) {
-	bool changed = !prev || prev->enableSoftwareKnock != engineConfiguration->enableSoftwareKnock ||
-				   prev->knockBandCustom != engineConfiguration->knockBandCustom ||
-				   prev->cylinderBore != engineConfiguration->cylinderBore;
+void startSoftwareKnock(bool /*isStartup*/) {
+	float filterHz = getWantedFilterHz();
 
-	if (!changed) {
+	// Nothing to do unless the filter changes. Starts at 0, which needs nothing.
+	if (filterHz == wantedFilterHz) {
 		return;
 	}
 
-	float filterHz = getWantedFilterHz();
 	wantedFilterHz = filterHz;
 
 	// Sampling checks enableSoftwareKnock itself, so turning it off needs nothing more here

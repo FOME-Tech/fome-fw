@@ -63,7 +63,7 @@ void initFixedSensors() {
 #endif
 }
 
-void stopConfiguredSensors(const engine_configuration_s* /*prev*/) {
+void stopConfiguredSensors() {
 	deinitBaro();
 	deinitTps();
 	deinitFluidPressure();
@@ -81,7 +81,7 @@ void stopConfiguredSensors(const engine_configuration_s* /*prev*/) {
 	deInitAuxDigital();
 }
 
-void startConfiguredSensors(const engine_configuration_s* /*prev*/) {
+void startConfiguredSensors(bool /*isStartup*/) {
 	initVbatt();
 	initMap();
 	initMaf();

@@ -209,12 +209,11 @@ static bool followSettings(T& applied) {
 	return changed;
 }
 
-void startEngineLayout(const engine_configuration_s* prev) {
+void startEngineLayout(bool isStartup) {
 	// Static storage, so zeroed padding included
 	static TriggerShapeSettings appliedShape;
 	static CylinderLayoutSettings appliedLayout;
 
-	bool isStartup = !prev;
 	bool shapeChanged = followSettings(appliedShape);
 	bool layoutChanged = followSettings(appliedLayout);
 

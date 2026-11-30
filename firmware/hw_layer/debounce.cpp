@@ -50,13 +50,13 @@ void ButtonDebounce::startConfigurationList() {
 	}
 }
 
-void stopButtonInputs(const engine_configuration_s* /*prev*/) {
+void stopButtonInputs() {
 	ButtonDebounce::stopConfigurationList();
 }
 
-void startButtonInputs(const engine_configuration_s* prev) {
+void startButtonInputs(bool isStartup) {
 	// At startup each button is set up by its own init(), after this
-	if (!prev) {
+	if (isStartup) {
 		return;
 	}
 

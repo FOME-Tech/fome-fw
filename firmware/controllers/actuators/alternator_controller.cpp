@@ -71,15 +71,15 @@ static bool isAlternatorOutputWanted() {
 		   engineConfiguration->alternatorPwmFrequency >= 1;
 }
 
-void stopAlternatorOutput(const engine_configuration_s* /*prev*/) {
+void stopAlternatorOutput() {
 	alternatorOutput.stopIfUnwanted(isAlternatorOutputWanted());
 }
 
-void startAlternatorOutput(const engine_configuration_s* prev) {
+void startAlternatorOutput(bool isStartup) {
 	float frequency = engineConfiguration->alternatorPwmFrequency;
 
 	alternatorOutput.startIfWanted(
-			prev, isAlternatorOutputWanted(), "Alternator control", &enginePins.alternatorPin, frequency, 0);
+			isStartup, isAlternatorOutputWanted(), "Alternator control", &enginePins.alternatorPin, frequency, 0);
 
 	if (alternatorOutput.isRunning()) {
 		// Already running: follow a frequency change

@@ -54,7 +54,7 @@ void VvtController::onFastCallback() {
 	update();
 }
 
-void VvtController::onConfigurationChange(engine_configuration_s const* /*previousConfig*/) {
+void VvtController::onConfigurationChange() {
 	m_pid.iTermMin = engineConfiguration->vvtItermMin[m_cam];
 	m_pid.iTermMax = engineConfiguration->vvtItermMax[m_cam];
 }
@@ -217,18 +217,18 @@ static bool isVvtOutputWanted(size_t index) {
 	return isBrainPinValid(engineConfiguration->vvtPins[index]) && engineConfiguration->vvtOutputFrequency >= 1;
 }
 
-void stopVvtOutputs(const engine_configuration_s* /*prev*/) {
+void stopVvtOutputs() {
 	for (size_t i = 0; i < efi::size(vvtOutputs); i++) {
 		vvtOutputs[i].stopIfUnwanted(isVvtOutputWanted(i));
 	}
 }
 
-void startVvtOutputs(const engine_configuration_s* prev) {
+void startVvtOutputs(bool isStartup) {
 	float frequency = engineConfiguration->vvtOutputFrequency;
 
 	for (size_t i = 0; i < efi::size(vvtOutputs); i++) {
 		vvtOutputs[i].startIfWanted(
-				prev, isVvtOutputWanted(i), vvtOutputNames[i], &enginePins.vvtPins[i], frequency, 0);
+				isStartup, isVvtOutputWanted(i), vvtOutputNames[i], &enginePins.vvtPins[i], frequency, 0);
 
 		if (vvtOutputs[i].isRunning()) {
 			// Already running: follow a frequency change

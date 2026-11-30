@@ -36,12 +36,12 @@
 // Weak link a stub so that every board doesn't have to implement this function
 __attribute__((weak)) void boardOnConfigurationChange() {}
 
-static void startBoard(const engine_configuration_s* /*prev*/) {
+static void startBoard(bool /*isStartup*/) {
 	boardOnConfigurationChange();
 }
 
-static void startModules(const engine_configuration_s* prev) {
-	engine->engineModules.apply_all([prev](auto& m) { m.onConfigurationChange(prev); });
+static void startModules(bool /*isStartup*/) {
+	engine->engineModules.apply_all([](auto& m) { m.onConfigurationChange(); });
 }
 
 static constexpr ConfigStep configSteps[] = {
@@ -180,9 +180,6 @@ void configStepsBoot(BootPhase phase) {
 }
 
 void configStepsStartupFinished() {
-	// The configuration everything started with: the next burn compares with it
-	rememberCurrentConfiguration();
-
 	startupFinished = true;
 }
 
@@ -196,12 +193,12 @@ void configStepsReset() {
 }
 #endif
 
-void configStepsBeginChange(const engine_configuration_s* prev) {
-	sequence.beginChange(prev);
+void configStepsBeginChange() {
+	sequence.beginChange();
 }
 
-void configStepsFinishChange(const engine_configuration_s* prev) {
-	sequence.finishChange(prev);
+void configStepsFinishChange() {
+	sequence.finishChange();
 
 	if (sequence.isRebootRequired()) {
 		efiPrintf("Some configuration changes need a reboot to take effect");

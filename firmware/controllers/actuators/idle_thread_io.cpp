@@ -55,13 +55,13 @@ percent_t getIdlePosition() {
 #endif
 }
 
-void startPedalPins(const engine_configuration_s* /*prev*/) {
+void startPedalPins(bool /*isStartup*/) {
 	brakePedalInput.start(engineConfiguration->brakePedalPin, engineConfiguration->brakePedalPinMode);
 	launchInput.start(engineConfiguration->launchActivatePin, engineConfiguration->launchActivatePinMode);
 	antilagInput.start(engineConfiguration->ALSActivatePin, engineConfiguration->ALSActivatePinMode);
 }
 
-void stopPedalPins(const engine_configuration_s* /*prev*/) {
+void stopPedalPins() {
 	brakePedalInput.stopUnlessConfiguredAs(engineConfiguration->brakePedalPin, engineConfiguration->brakePedalPinMode);
 	launchInput.stopUnlessConfiguredAs(
 			engineConfiguration->launchActivatePin, engineConfiguration->launchActivatePinMode);

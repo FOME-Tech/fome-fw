@@ -21,7 +21,6 @@
 void setCrankOperationMode();
 void setCamOperationMode();
 
-void prepareVoidConfiguration(engine_configuration_s* activeConfiguration);
 void setTargetRpmCurve(int rpm);
 void setFuelTablesLoadBin(float minValue, float maxValue);
 void setWholeIatCorrTimingTable(float value);
@@ -49,7 +48,6 @@ void loadConfiguration();
 void resetConfigurationExt(configuration_callback_t boardCallback, engine_type_e engineType);
 void resetConfigurationExt(engine_type_e engineType);
 
-void rememberCurrentConfiguration();
 #endif /* __cplusplus */
 
 void setBoardDefaultConfiguration();
@@ -70,8 +68,6 @@ static persistent_config_s* const config = &persistentState.persistentConfigurat
 extern engine_configuration_s* engineConfiguration;
 extern persistent_config_s* config;
 #endif // EFI_UNIT_TEST
-
-extern engine_configuration_s activeConfiguration;
 
 int getBoardMetaOutputsCount();
 Gpio* getBoardMetaOutputs();

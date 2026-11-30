@@ -12,8 +12,8 @@ public:
 	// Called exactly once during boot, before configuration is loaded
 	virtual void initNoConfiguration() {}
 
-	// Called when 'Burn' is invoked
-	virtual void onConfigurationChange(engine_configuration_s const* /*previousConfig*/) {}
+	// Called at startup and on every burn. To tell what changed, a module keeps its own record of what it applied.
+	virtual void onConfigurationChange() {}
 
 	// Called approx 20Hz
 	virtual void onSlowCallback() {}

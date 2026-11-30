@@ -34,5 +34,5 @@ bool isClutchKnownNotEngaged(ClutchState state);
 // True if the clutch is known to be fully released
 bool isClutchKnownDisengaged(ClutchState state);
 
-void startClutchPins(const engine_configuration_s* prev);
-void stopClutchPins(const engine_configuration_s* prev);
+void startClutchPins(bool isStartup);
+void stopClutchPins();

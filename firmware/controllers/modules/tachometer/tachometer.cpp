@@ -93,12 +93,17 @@ void TachometerModule::onIgnitionStateChanged(bool ignitionOn) {
 	}
 }
 
-void stopTachometer(const engine_configuration_s* /*prev*/) {
+void stopTachometer() {
 	tachOutput.stopIfUnwanted(isBrainPinValid(engineConfiguration->tachOutputPin));
 }
 
-void startTachometer(const engine_configuration_s* prev) {
+void startTachometer(bool isStartup) {
 	// Frequency and duty are set by onFastCallback
 	tachOutput.startIfWanted(
-			prev, isBrainPinValid(engineConfiguration->tachOutputPin), "Tachometer", &enginePins.tachOut, NAN, 0.1f);
+			isStartup,
+			isBrainPinValid(engineConfiguration->tachOutputPin),
+			"Tachometer",
+			&enginePins.tachOut,
+			NAN,
+			0.1f);
 }

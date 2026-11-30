@@ -8,13 +8,11 @@
 // board). The configured ones are started by the configuration sequence step below.
 void initFixedSensors();
 
-struct engine_configuration_s;
-
 // Configuration sequence step, see config_steps.cpp: every sensor whose inputs come from the
 // configuration, including the aux speed sensors and Lua digital inputs. Some sensors may not
 // support every change and ignore it.
-void stopConfiguredSensors(const engine_configuration_s* prev);
-void startConfiguredSensors(const engine_configuration_s* prev);
+void stopConfiguredSensors();
+void startConfiguredSensors(bool isStartup);
 
 // Internal init functions for individual systems
 // Sensor init/config

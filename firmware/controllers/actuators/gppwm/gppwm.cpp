@@ -44,7 +44,7 @@ static bool isPwmWanted(size_t i) {
 	return isChannelWanted(i) && engineConfiguration->gppwm[i].pwmFrequency >= 1;
 }
 
-void stopGpPwm(const engine_configuration_s* /*prev*/) {
+void stopGpPwm() {
 	for (size_t i = 0; i < efi::size(channels); i++) {
 		// Stop updating first: updateGppwm() runs on a higher priority thread, and could otherwise catch the
 		// channel half reconfigured. The output holds its state until startGpPwm() attaches it again.
@@ -54,14 +54,14 @@ void stopGpPwm(const engine_configuration_s* /*prev*/) {
 	}
 }
 
-void startGpPwm(const engine_configuration_s* prev) {
+void startGpPwm(bool isStartup) {
 	for (size_t i = 0; i < efi::size(channels); i++) {
 		auto& cfg = engineConfiguration->gppwm[i];
 		auto& pin = enginePins.gppwmPins[i];
 		float frequency = cfg.pwmFrequency;
 
-		// Every channel, wanted or not: from boot (prev == nullptr) this forgets whatever an earlier start left
-		pwms[i].startIfWanted(prev, isPwmWanted(i), channelNames[i], &pin, frequency, 0);
+		// Every channel, wanted or not: at startup this forgets whatever an earlier start left
+		pwms[i].startIfWanted(isStartup, isPwmWanted(i), channelNames[i], &pin, frequency, 0);
 
 		if (!isChannelWanted(i)) {
 			// Likewise a channel attached by an earlier start, which a burn's stopGpPwm() would have detached

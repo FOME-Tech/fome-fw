@@ -168,7 +168,7 @@ static bool isFan2PwmWanted() {
 		   engineConfiguration->fanPwmFrequency >= 1;
 }
 
-void stopFanPwm(const engine_configuration_s* /*prev*/) {
+void stopFanPwm() {
 	fan1Output.stopIfUnwanted(isFan1PwmWanted());
 	fan2Output.stopIfUnwanted(isFan2PwmWanted());
 
@@ -182,11 +182,11 @@ void stopFanPwm(const engine_configuration_s* /*prev*/) {
 	}
 }
 
-void startFanPwm(const engine_configuration_s* prev) {
+void startFanPwm(bool isStartup) {
 	float frequency = engineConfiguration->fanPwmFrequency;
 
-	fan1Output.startIfWanted(prev, isFan1PwmWanted(), "Fan1", &enginePins.fanRelay, frequency, 0);
-	fan2Output.startIfWanted(prev, isFan2PwmWanted(), "Fan2", &enginePins.fanRelay2, frequency, 0);
+	fan1Output.startIfWanted(isStartup, isFan1PwmWanted(), "Fan1", &enginePins.fanRelay, frequency, 0);
+	fan2Output.startIfWanted(isStartup, isFan2PwmWanted(), "Fan2", &enginePins.fanRelay2, frequency, 0);
 
 	// Already running: follow a frequency change
 	if (fan1Output.isRunning()) {

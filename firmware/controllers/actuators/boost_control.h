@@ -56,6 +56,6 @@ private:
 };
 
 // Configuration sequence step, see config_steps.cpp: the controller and its output pin
-void stopBoostControl(const engine_configuration_s* prev);
-void startBoostControl(const engine_configuration_s* prev);
+void stopBoostControl();
+void startBoostControl(bool isStartup);
 void setDefaultBoostParameters();

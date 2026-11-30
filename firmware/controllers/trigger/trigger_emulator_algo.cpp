@@ -179,7 +179,7 @@ void initTriggerEmulator() {
 
 #endif /* EFI_UNIT_TEST */
 
-void startTriggerEmulator(const engine_configuration_s* prev) {
+void startTriggerEmulator(bool isStartup) {
 	hasStimPins = false;
 	for (size_t i = 0; i < efi::size(emulatorOutputs); i++) {
 		triggerSignal.outputPins[i] = &emulatorOutputs[i];
@@ -198,14 +198,14 @@ void startTriggerEmulator(const engine_configuration_s* prev) {
 
 	// At startup the stimulator isn't running: it takes the configured RPM when it starts
 	int rpm = engineConfiguration->triggerSimulatorRpm;
-	if (!prev) {
+	if (isStartup) {
 		appliedRpm = rpm;
 	} else if (rpm != appliedRpm) {
 		setTriggerEmulatorRPM(rpm);
 	}
 }
 
-void stopTriggerEmulator(const engine_configuration_s* /*prev*/) {
+void stopTriggerEmulator() {
 	for (size_t i = 0; i < efi::size(emulatorOutputs); i++) {
 		if (!emulatorOutputs[i].isConfiguredAs(engineConfiguration->triggerSimulatorPins[i], OM_DEFAULT)) {
 			emulatorOutputs[i].deInit();

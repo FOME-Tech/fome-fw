@@ -252,14 +252,14 @@ static bool hasEtbWastegate() {
 	return false;
 }
 
-void stopBoostControl(const engine_configuration_s* /*prev*/) {
+void stopBoostControl() {
 	boostOutput.stopIfUnwanted(isBoostPwmWanted());
 }
 
-void startBoostControl(const engine_configuration_s* prev) {
+void startBoostControl(bool isStartup) {
 	float frequency = engineConfiguration->boostPwmFrequency;
 
-	boostOutput.startIfWanted(prev, isBoostPwmWanted(), "Boost", &enginePins.boostPin, frequency, 0);
+	boostOutput.startIfWanted(isStartup, isBoostPwmWanted(), "Boost", &enginePins.boostPin, frequency, 0);
 
 	if (boostOutput.isRunning()) {
 		// Already running: follow a frequency change

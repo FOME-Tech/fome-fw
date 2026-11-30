@@ -5,21 +5,15 @@
 #include <string>
 #include <vector>
 
-// Fake steps that record each call, and whether they got a previous configuration
+// Fake steps that record each call, and whether it was from scratch
 static std::vector<std::string> calls;
 
-static engine_configuration_s prevConfig;
-
-static std::string describe(const char* what, const char* name, const engine_configuration_s* prev) {
-	return std::string(what) + " " + name + (prev ? "" : " (scratch)");
-}
-
 #define FAKE_STEP(name)                                                                                                \
-	static void stop_##name(const engine_configuration_s* prev) {                                                      \
-		calls.push_back(describe("stop", #name, prev));                                                                \
+	static void stop_##name() {                                                                                        \
+		calls.push_back("stop " #name);                                                                                \
 	}                                                                                                                  \
-	static void start_##name(const engine_configuration_s* prev) {                                                     \
-		calls.push_back(describe("start", #name, prev));                                                               \
+	static void start_##name(bool isStartup) {                                                                         \
+		calls.push_back(std::string("start " #name) + (isStartup ? " (scratch)" : ""));                                \
 	}
 
 FAKE_STEP(hw)
@@ -54,9 +48,8 @@ protected:
 	}
 
 	void burn() {
-		dut.beginChange(&prevConfig);
-		calls.push_back("legacy");
-		dut.finishChange(&prevConfig);
+		dut.beginChange();
+		dut.finishChange();
 	}
 
 	ConfigSequence dut{fakeSteps};
@@ -78,10 +71,8 @@ TEST_F(ConfigSequenceTest, BurnStopsEverythingInReverseBeforeStartingInOrder) {
 
 	burn();
 
-	// Reboot-only steps don't restart. Stops happen before whatever isn't in the sequence yet, starts after.
-	EXPECT_EQ(
-			calls,
-			(std::vector<std::string>{"stop b", "stop a", "stop hw", "legacy", "start hw", "start a", "start b"}));
+	// Reboot-only steps don't restart. Every stop happens before any start.
+	EXPECT_EQ(calls, (std::vector<std::string>{"stop b", "stop a", "stop hw", "start hw", "start a", "start b"}));
 }
 
 TEST_F(ConfigSequenceTest, RebootRequiredFollowsTheStep) {

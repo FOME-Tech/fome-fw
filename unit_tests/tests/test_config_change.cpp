@@ -77,18 +77,16 @@ TEST(ConfigChange, ConfiguredPwmFollowsWanted) {
 	static OutputPin pin;
 	ConfiguredPwm dut(pwm);
 
-	engine_configuration_s prev{};
-
 	// Not wanted: nothing starts
-	dut.startIfWanted(nullptr, false, "test", &pin, 100, 0);
+	dut.startIfWanted(true, false, "test", &pin, 100, 0);
 	EXPECT_FALSE(dut.isRunning());
 
-	dut.startIfWanted(&prev, true, "test", &pin, 100, 0);
+	dut.startIfWanted(false, true, "test", &pin, 100, 0);
 	EXPECT_TRUE(dut.isRunning());
 
 	// Still wanted: stays running
 	dut.stopIfUnwanted(true);
-	dut.startIfWanted(&prev, true, "test", &pin, 100, 0);
+	dut.startIfWanted(false, true, "test", &pin, 100, 0);
 	EXPECT_TRUE(dut.isRunning());
 
 	// Stopped with the output active: it doesn't stay there
@@ -106,11 +104,11 @@ TEST(ConfigChange, ConfiguredPwmRefusedFrequencyIsNotRunning) {
 	ConfiguredPwm dut(pwm);
 
 	// startSimplePwm refuses this, so it must not count as running
-	dut.startIfWanted(nullptr, true, "test", &pin, 0, 0);
+	dut.startIfWanted(true, true, "test", &pin, 0, 0);
 	EXPECT_FALSE(dut.isRunning());
 
 	// NAN starts paused, waiting for a frequency
-	dut.startIfWanted(nullptr, true, "test", &pin, NAN, 0);
+	dut.startIfWanted(true, true, "test", &pin, NAN, 0);
 	EXPECT_TRUE(dut.isRunning());
 }
 

@@ -220,11 +220,11 @@ bool EnginePins::stopPins() {
 	return result;
 }
 
-void stopOutputPins(const engine_configuration_s* /*prev*/) {
+void stopOutputPins() {
 	enginePins.unregisterPins();
 }
 
-void startOutputPins(const engine_configuration_s* /*prev*/) {
+void startOutputPins(bool /*isStartup*/) {
 	enginePins.startPins();
 }
 

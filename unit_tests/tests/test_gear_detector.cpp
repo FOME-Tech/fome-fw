@@ -75,7 +75,7 @@ TEST(GearDetector, DetermineGearSingleSpeed) {
 	engineConfiguration->totalGearsCount = 1;
 	engineConfiguration->gearRatio[0] = 2;
 
-	dut.onConfigurationChange(nullptr);
+	dut.onConfigurationChange();
 
 	// Super high ratios indicate clutch slip or idling in neutral or something
 	EXPECT_EQ(0, dut.determineGearFromRatio(100));
@@ -103,7 +103,7 @@ TEST(GearDetector, DetermineGear5Speed) {
 	engineConfiguration->gearRatio[3] = 1.00;
 	engineConfiguration->gearRatio[4] = 0.72;
 
-	dut.onConfigurationChange(nullptr);
+	dut.onConfigurationChange();
 
 	// Super high ratios indicate clutch slip or idling in neutral or something
 	EXPECT_EQ(0, dut.determineGearFromRatio(100));
@@ -150,7 +150,7 @@ TEST(GearDetector, MiataNb6Speed) {
 	engineConfiguration->gearRatio[6] = 0.84;
 	engineConfiguration->gearRatio[7] = 0.84;
 
-	dut.onConfigurationChange(nullptr);
+	dut.onConfigurationChange();
 
 	EXPECT_EQ(0, dut.determineGearFromRatio(5.85));
 	EXPECT_EQ(1, dut.determineGearFromRatio(5.51));
@@ -179,7 +179,7 @@ TEST(GearDetector, DetermineGear8Speed) {
 	engineConfiguration->gearRatio[6] = 0.84;
 	engineConfiguration->gearRatio[7] = 0.67;
 
-	dut.onConfigurationChange(nullptr);
+	dut.onConfigurationChange();
 
 	// Super high ratios indicate clutch slip or idling in neutral or something
 	EXPECT_EQ(0, dut.determineGearFromRatio(100));
@@ -212,7 +212,7 @@ TEST(GearDetector, TotalRatioInCurrentGear) {
 	engineConfiguration->totalGearsCount = 2;
 	engineConfiguration->gearRatio[0] = 3.0f;
 	engineConfiguration->gearRatio[1] = 1.5f;
-	dut.onConfigurationChange(nullptr);
+	dut.onConfigurationChange();
 
 	// No ratio while stopped / in neutral.
 	Sensor::setMockValue(SensorType::VehicleSpeed, 0);
@@ -241,30 +241,30 @@ TEST(GearDetector, ParameterValidation) {
 	auto& dut = engine->module<GearDetector>().unmock();
 
 	// Defaults should work
-	EXPECT_NO_FATAL_ERROR(dut.onConfigurationChange(nullptr));
+	EXPECT_NO_FATAL_ERROR(dut.onConfigurationChange());
 
 	// Invalid gear count
 	engineConfiguration->totalGearsCount = 25;
-	EXPECT_FATAL_ERROR(dut.onConfigurationChange(nullptr));
+	EXPECT_FATAL_ERROR(dut.onConfigurationChange());
 
 	// Valid gears
 	engineConfiguration->totalGearsCount = 2;
 	engineConfiguration->gearRatio[0] = 3;
 	engineConfiguration->gearRatio[1] = 2;
-	EXPECT_NO_FATAL_ERROR(dut.onConfigurationChange(nullptr));
+	EXPECT_NO_FATAL_ERROR(dut.onConfigurationChange());
 
 	// Invalid gear ratio
 	engineConfiguration->gearRatio[1] = 0;
-	EXPECT_FATAL_ERROR(dut.onConfigurationChange(nullptr));
+	EXPECT_FATAL_ERROR(dut.onConfigurationChange());
 
 	// Out of order gear ratios
 	engineConfiguration->gearRatio[0] = 2;
 	engineConfiguration->gearRatio[1] = 3;
-	EXPECT_FATAL_ERROR(dut.onConfigurationChange(nullptr));
+	EXPECT_FATAL_ERROR(dut.onConfigurationChange());
 
 	// No gears at all is a valid configuration
 	engineConfiguration->totalGearsCount = 0;
-	EXPECT_NO_FATAL_ERROR(dut.onConfigurationChange(nullptr));
+	EXPECT_NO_FATAL_ERROR(dut.onConfigurationChange());
 }
 
 TEST(GearDetector, LockedGearTolerance) {
@@ -275,7 +275,7 @@ TEST(GearDetector, LockedGearTolerance) {
 	engineConfiguration->totalGearsCount = 2;
 	engineConfiguration->gearRatio[0] = 3.0f;
 	engineConfiguration->gearRatio[1] = 2.0f;
-	dut.onConfigurationChange(nullptr);
+	dut.onConfigurationChange();
 
 	EXPECT_EQ(1, dut.determineLockedGear(3.0f));
 	EXPECT_EQ(1, dut.determineLockedGear(3.1f));
@@ -287,7 +287,7 @@ TEST(GearDetector, LockedGearTolerance) {
 	// Close ratio gears 10% apart: tolerance shrinks to 2.5%
 	engineConfiguration->gearRatio[0] = 1.10f;
 	engineConfiguration->gearRatio[1] = 1.00f;
-	dut.onConfigurationChange(nullptr);
+	dut.onConfigurationChange();
 
 	EXPECT_EQ(1, dut.determineLockedGear(1.12f));
 	EXPECT_EQ(0, dut.determineLockedGear(1.13f));
@@ -329,7 +329,7 @@ struct ClutchGearHarness {
 		engineConfiguration->gearRatio[4] = 1.0f;
 		engineConfiguration->clutchAppliedBelow = 15;
 		engineConfiguration->clutchReleasedAbove = 60;
-		dut.onConfigurationChange(nullptr);
+		dut.onConfigurationChange();
 	}
 
 	// Set the clutch pedal position, 0 = up, 100 = on the floor. The switches trip at the same
@@ -674,7 +674,7 @@ TEST(GearDetector, RatioMismatchMiscalibratedSpeed) {
 	EXPECT_TRUE(hasWarning(h.eth, ObdCode::CUSTOM_GEAR_RATIO_MISMATCH));
 
 	// Fixing the calibration starts the check over
-	h.dut.onConfigurationChange(nullptr);
+	h.dut.onConfigurationChange();
 	EXPECT_FALSE(h.dut.ratioMismatch);
 	h.hold(1.0f, 0, 30, 80);
 	EXPECT_FALSE(h.dut.ratioMismatch);

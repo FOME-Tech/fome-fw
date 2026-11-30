@@ -83,12 +83,12 @@ bool isClutchKnownDisengaged(ClutchState state) {
 static ConfiguredInputPin clutchDownInput("clutch down switch");
 static ConfiguredInputPin clutchUpInput("clutch up switch");
 
-void startClutchPins(const engine_configuration_s* /*prev*/) {
+void startClutchPins(bool /*isStartup*/) {
 	clutchDownInput.start(engineConfiguration->clutchDownPin, engineConfiguration->clutchDownPinMode);
 	clutchUpInput.start(engineConfiguration->clutchUpPin, engineConfiguration->clutchUpPinMode);
 }
 
-void stopClutchPins(const engine_configuration_s* /*prev*/) {
+void stopClutchPins() {
 	clutchDownInput.stopUnlessConfiguredAs(engineConfiguration->clutchDownPin, engineConfiguration->clutchDownPinMode);
 	clutchUpInput.stopUnlessConfiguredAs(engineConfiguration->clutchUpPin, engineConfiguration->clutchUpPinMode);
 }

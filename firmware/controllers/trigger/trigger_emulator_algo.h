@@ -13,8 +13,8 @@ class MultiChannelStateSequence;
 void initTriggerEmulator();
 
 // The "trigger emulator" configuration step (config_steps.cpp): its output pins and RPM
-void startTriggerEmulator(const engine_configuration_s* prev);
-void stopTriggerEmulator(const engine_configuration_s* prev);
+void startTriggerEmulator(bool isStartup);
+void stopTriggerEmulator();
 
 #if EFI_UNIT_TEST
 const OutputPin& getTriggerEmulatorOutput(size_t index);

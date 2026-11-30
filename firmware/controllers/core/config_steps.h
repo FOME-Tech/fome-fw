@@ -13,8 +13,7 @@
 // startup holds ConfigChangeLock.
 void configStepsBoot(BootPhase phase);
 
-// Startup has finished and engine control runs: from now on a burn applies, compared with the configuration
-// startup applied. Called by startup before it
+// Startup has finished and engine control runs: from now on a burn applies. Called by startup before it
 // lets go of ConfigChangeLock, so a burn that arrived earlier waits for it, then applies to a fully
 // started ECU. If startup stops short (validateConfig() rejects the configuration), it's never called,
 // and burns are only saved, to apply at the next reboot.
@@ -26,9 +25,9 @@ bool isStartupFinished();
 void configStepsReset();
 #endif
 
-// Burn, see ConfigSequence. prev is the configuration before the burn. Only after startup has finished.
-void configStepsBeginChange(const engine_configuration_s* prev);
-void configStepsFinishChange(const engine_configuration_s* prev);
+// Burn, see ConfigSequence. Only after startup has finished.
+void configStepsBeginChange();
+void configStepsFinishChange();
 
 // Held while the configuration is written or applied: by startup (from before the consoles start until
 // startup has finished), a burn and a TunerStudio write. Burns can come from TunerStudio, the console and

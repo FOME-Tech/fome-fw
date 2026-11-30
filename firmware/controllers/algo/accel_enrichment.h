@@ -20,7 +20,7 @@ class TpsAccelEnrichment : public tps_accel_state_s, public EngineModule {
 public:
 	TpsAccelEnrichment();
 
-	void onConfigurationChange(engine_configuration_s const* previousConfig) override;
+	void onConfigurationChange() override;
 
 	int getMaxDeltaIndex();
 	float getMaxDelta();

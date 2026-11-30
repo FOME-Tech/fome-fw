@@ -4,9 +4,12 @@
  * Startup and configuration changes ("burn") run through the same ordered list of steps, so that a
  * setting written from TunerStudio takes effect the same way it would after a reboot with it.
  *
- * At startup each step's start() runs with prev == nullptr. On a burn, every step that can change has
- * stop() called, in reverse order, before any of them has start() called, in forward order: a pin released
- * by one step may be claimed by another. Order in the list is therefore dependency order.
+ * At startup each step's start() runs with isStartup set. On a burn, every step that can change has stop()
+ * called, in reverse order, before any of them has start() called, in forward order: a pin released by one
+ * step may be claimed by another. Order in the list is therefore dependency order.
+ *
+ * Each step keeps its own record of what it applied, and compares the configuration with that: there's no
+ * copy of the previous configuration to compare with.
  *
  * A burn applies at once, whether or not the engine is running. Steps keep that safe by touching only what
  * the change affects (see ConfigStep::stop), so a burn that doesn't change a setting leaves whatever
@@ -18,8 +21,6 @@
 
 #include <cstddef>
 #include <cstdint>
-
-struct engine_configuration_s;
 
 // When a step can apply a configuration change
 enum class ApplyWhen : uint8_t {
@@ -45,14 +46,12 @@ struct ConfigStep {
 	ApplyWhen when;
 
 	// Optional. Release whatever the new configuration (engineConfiguration) no longer wants, and nothing
-	// else: other threads keep using what stays. Never called at startup. prev is the configuration the
-	// step last applied.
-	void (*stop)(const engine_configuration_s* prev);
+	// else: other threads keep using what stays. Never called at startup.
+	void (*stop)();
 
-	// Apply the current configuration. prev == nullptr means start from scratch (startup). Otherwise prev
-	// is the configuration the step last applied. Re-applying something that didn't change must not
-	// disturb it.
-	void (*start)(const engine_configuration_s* prev);
+	// Apply the current configuration. isStartup means start from scratch, forgetting anything an earlier
+	// start applied. Re-applying something that didn't change must not disturb it.
+	void (*start)(bool isStartup);
 
 	// RebootOnly steps: whether the current configuration differs from what the step started with
 	bool (*needsReboot)();
@@ -68,11 +67,10 @@ public:
 	// Start every step of this phase, from scratch
 	void boot(BootPhase phase);
 
-	// A burn is beginChange(), the configuration changes that aren't in this sequence yet, then
-	// finishChange(). prev is the configuration before the burn. Only once every phase has booted: the
-	// caller makes sure of that (see configStepsStartupFinished()).
-	void beginChange(const engine_configuration_s* prev);
-	void finishChange(const engine_configuration_s* prev);
+	// A burn is beginChange() then finishChange(). Only once every phase has booted: the caller makes sure
+	// of that (see configStepsStartupFinished()).
+	void beginChange();
+	void finishChange();
 
 	// A RebootOnly step's configuration differs from what it started with
 	bool isRebootRequired() const {

@@ -11,8 +11,8 @@
 #include "trigger_structure.h"
 #include "trigger_central.h"
 
-void stopTriggerInputs(const engine_configuration_s* prev);
-void startTriggerInputs(const engine_configuration_s* prev);
+void stopTriggerInputs();
+void startTriggerInputs(bool isStartup);
 
 #if EFI_UNIT_TEST
 // The pin an input has turned on, or Unassigned

@@ -109,17 +109,17 @@ static void setFastMapChannels(adc_channel_e channel, adc_channel_e channel2) {
 }
 #endif /* MODULE_MAP_AVERAGING */
 
-void startFastAdcChannels(const engine_configuration_s* prev) {
+void startFastAdcChannels(bool isStartup) {
 #ifdef MODULE_MAP_AVERAGING
 	auto channel = engineConfiguration->map.sensor.hwChannel;
 	auto channel2 = engineConfiguration->map2HwChannel;
 
 	// Leave the fast ADC alone unless a MAP input moved
-	if (!prev || channel != fastMapChannel || channel2 != fastMapChannel2) {
+	if (isStartup || channel != fastMapChannel || channel2 != fastMapChannel2) {
 		setFastMapChannels(channel, channel2);
 	}
 #else
-	(void)prev;
+	(void)isStartup;
 #endif /* MODULE_MAP_AVERAGING */
 }
 

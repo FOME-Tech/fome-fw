@@ -22,7 +22,6 @@ extern WaveChart waveChart;
 #endif /* EFI_ENGINE_SNIFFER */
 
 extern WarningCodeState unitTestWarningCodeState;
-extern engine_configuration_s activeConfiguration;
 extern bool printTriggerDebug;
 extern bool printTriggerTrace;
 extern bool printFuelDebug;
@@ -80,8 +79,6 @@ EngineTestHelper::EngineTestHelper(
 
 	// Start from nothing, like the firmware does: no burn applies until startup has finished
 	configStepsReset();
-
-	efi::clear(activeConfiguration);
 
 	enginePins.reset();
 	// In case the previous test's teardown didn't run (persistentConfig is empty here, so this releases every pin)
@@ -154,7 +151,7 @@ EngineTestHelper::~EngineTestHelper() {
 	Sensor::resetRegistry();
 
 	efi::clear(persistentConfig);
-	configStepsBeginChange(&activeConfiguration);
+	configStepsBeginChange();
 
 	memset(mockPinStates, 0, sizeof(mockPinStates));
 }

@@ -397,13 +397,8 @@ void ConfiguredPwm::stopIfUnwanted(bool wanted) {
 }
 
 void ConfiguredPwm::startIfWanted(
-		const engine_configuration_s* prev,
-		bool wanted,
-		const char* msg,
-		OutputPin* output,
-		float frequency,
-		float dutyCycle) {
-	if (!prev) {
+		bool isStartup, bool wanted, const char* msg, OutputPin* output, float frequency, float dutyCycle) {
+	if (isStartup) {
 		m_running = false;
 	}
 

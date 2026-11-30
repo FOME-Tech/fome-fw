@@ -8,8 +8,8 @@
 #pragma once
 
 // Configuration sequence step, see config_steps.cpp
-void stopTachometer(const engine_configuration_s* prev);
-void startTachometer(const engine_configuration_s* prev);
+void stopTachometer();
+void startTachometer(bool isStartup);
 
 class TachometerModule : public EngineModule {
 public:

@@ -189,7 +189,7 @@ bool canNeedsReboot() {
 	return canStartedConfig.startsDifferently(CanStartedConfig::current());
 }
 
-void startCan(const engine_configuration_s* /*prev*/) {
+void startCan(bool /*isStartup*/) {
 	canStartedConfig = CanStartedConfig::current();
 
 	addConsoleAction("caninfo", canInfo);

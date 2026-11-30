@@ -14,8 +14,8 @@
 #include "closed_loop_controller.h"
 
 // Configuration sequence step, see config_steps.cpp
-void stopAlternatorOutput(const engine_configuration_s* prev);
-void startAlternatorOutput(const engine_configuration_s* prev);
+void stopAlternatorOutput();
+void startAlternatorOutput(bool isStartup);
 
 class AlternatorController : public EngineModule, public ClosedLoopController<float, percent_t> {
 public:

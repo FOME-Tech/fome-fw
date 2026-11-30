@@ -38,8 +38,8 @@ protected:
 	virtual float getAcOffDuty(float clt) = 0;
 	virtual float getAcOnDuty(float clt) = 0;
 
-	friend void stopFanPwm(const engine_configuration_s* prev);
-	friend void startFanPwm(const engine_configuration_s* prev);
+	friend void stopFanPwm();
+	friend void startFanPwm(bool isStartup);
 };
 
 struct FanControl1 : public FanController {
@@ -111,5 +111,5 @@ struct FanControl2 : public FanController {
 };
 
 // Configuration sequence step, see config_steps.cpp. Not in unit tests, which mock the fan PWM instead.
-void stopFanPwm(const engine_configuration_s* prev);
-void startFanPwm(const engine_configuration_s* prev);
+void stopFanPwm();
+void startFanPwm(bool isStartup);

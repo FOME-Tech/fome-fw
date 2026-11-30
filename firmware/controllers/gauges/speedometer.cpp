@@ -22,14 +22,14 @@ void speedoUpdate() {
 	speedoPwm.setFrequency(freq);
 }
 
-void stopSpeedometer(const engine_configuration_s* /*prev*/) {
+void stopSpeedometer() {
 	speedoOutput.stopIfUnwanted(isBrainPinValid(engineConfiguration->speedometerOutputPin));
 }
 
-void startSpeedometer(const engine_configuration_s* prev) {
+void startSpeedometer(bool isStartup) {
 	// Frequency is set by speedoUpdate
 	speedoOutput.startIfWanted(
-			prev,
+			isStartup,
 			isBrainPinValid(engineConfiguration->speedometerOutputPin),
 			"Speedometer",
 			&enginePins.speedoOut,

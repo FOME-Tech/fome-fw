@@ -120,8 +120,8 @@ private:
 };
 
 // The "output pins" configuration step (config_steps.cpp): everything in EnginePins that follows the configuration
-void stopOutputPins(const engine_configuration_s* prev);
-void startOutputPins(const engine_configuration_s* prev);
+void stopOutputPins();
+void startOutputPins(bool isStartup);
 
 #endif /* __cplusplus */
 
