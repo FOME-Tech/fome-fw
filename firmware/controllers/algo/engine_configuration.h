@@ -76,7 +76,5 @@ extern engine_configuration_s activeConfiguration;
 // We store a special changeable copy of configuration is RAM, so we can just compare them
 #define isConfigurationChanged(x) (engineConfiguration->x != activeConfiguration.x)
 
-#define isPinOrModeChanged(pin, mode) (isConfigurationChanged(pin) || isConfigurationChanged(mode))
-
 int getBoardMetaOutputsCount();
 Gpio* getBoardMetaOutputs();

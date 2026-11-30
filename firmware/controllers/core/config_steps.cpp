@@ -28,12 +28,27 @@
 #include "vvt.h"
 #include "idle_hardware.h"
 #include "debounce.h"
+#include "idle_thread.h"
+#include "clutch_state.h"
+#include "trigger_emulator_algo.h"
 
 static constexpr ConfigStep configSteps[] = {
 		// Hardware phase: initHardware()
 
 		// First, so that it stops after and starts before everything that drives one of these pins
 		{"output pins", BootPhase::Hardware, ApplyWhen::Immediately, stopOutputPins, startOutputPins, nullptr},
+
+#if EFI_EMULATE_POSITION_SENSORS
+		{"trigger emulator pins",
+		 BootPhase::Hardware,
+		 ApplyWhen::Immediately,
+		 stopTriggerEmulatorPins,
+		 startTriggerEmulatorPins,
+		 nullptr},
+#endif // EFI_EMULATE_POSITION_SENSORS
+
+		{"pedal switches", BootPhase::Hardware, ApplyWhen::Immediately, stopPedalPins, startPedalPins, nullptr},
+		{"clutch switches", BootPhase::Hardware, ApplyWhen::Immediately, stopClutchPins, startClutchPins, nullptr},
 
 #if EFI_SOFTWARE_KNOCK
 		{"software knock", BootPhase::Hardware, ApplyWhen::Immediately, nullptr, startSoftwareKnock, nullptr},

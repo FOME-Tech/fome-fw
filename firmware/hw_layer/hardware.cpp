@@ -141,21 +141,10 @@ void applyNewHardwareSettings() {
 	 * restart only relevant settings were changes.
 	 *
 	 */
-	stopHardware();
-
-	/*******************************************
-	 * Start everything back with new settings *
-	 ******************************************/
-
 #if EFI_SHAFT_POSITION_INPUT
 	updateTriggerInputPins();
+	validateTriggerInputs();
 #endif /* EFI_SHAFT_POSITION_INPUT */
-
-	startHardware();
-
-#if EFI_EMULATE_POSITION_SENSORS
-	startTriggerEmulatorPins();
-#endif /* EFI_EMULATE_POSITION_SENSORS */
 }
 
 // Weak link a stub so that every board doesn't have to implement this function
@@ -204,27 +193,6 @@ void initHardwareNoConfig() {
 #endif
 }
 
-void stopHardware() {
-	stopPedalPins();
-	stopClutchPins();
-
-#if EFI_EMULATE_POSITION_SENSORS
-	stopTriggerEmulatorPins();
-#endif /* EFI_EMULATE_POSITION_SENSORS */
-}
-
-/**
- * This method is invoked both on ECU start and configuration change
- */
-void startHardware() {
-#if EFI_SHAFT_POSITION_INPUT
-	validateTriggerInputs();
-#endif // EFI_SHAFT_POSITION_INPUT
-
-	startPedalPins();
-	startClutchPins();
-}
-
 void initHardware() {
 	if (hasFirmwareError()) {
 		return;
@@ -260,9 +228,8 @@ void initHardware() {
 
 #if EFI_SHAFT_POSITION_INPUT
 	updateTriggerInputPins();
+	validateTriggerInputs();
 #endif /* EFI_SHAFT_POSITION_INPUT */
-
-	startHardware();
 
 	efiPrintf("initHardware() OK!");
 }

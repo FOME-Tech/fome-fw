@@ -169,10 +169,6 @@ void disableTriggerStimulator() {
 	incrementGlobalConfigurationVersion();
 }
 
-void initTriggerEmulatorLogic() {
-	addConsoleActionI(CMD_RPM, setTriggerEmulatorRPM);
-}
-
 void onConfigurationChangeRpmEmulatorCallback(engine_configuration_s* previousConfiguration) {
 	if (engineConfiguration->triggerSimulatorRpm == previousConfiguration->triggerSimulatorRpm) {
 		return;
@@ -181,13 +177,12 @@ void onConfigurationChangeRpmEmulatorCallback(engine_configuration_s* previousCo
 }
 
 void initTriggerEmulator() {
-	startTriggerEmulatorPins();
-	initTriggerEmulatorLogic();
+	addConsoleActionI(CMD_RPM, setTriggerEmulatorRPM);
 }
 
 #endif /* EFI_UNIT_TEST */
 
-void startTriggerEmulatorPins() {
+void startTriggerEmulatorPins(const engine_configuration_s* /*prev*/) {
 	hasStimPins = false;
 	for (size_t i = 0; i < efi::size(emulatorOutputs); i++) {
 		triggerSignal.outputPins[i] = &emulatorOutputs[i];
@@ -199,22 +194,24 @@ void startTriggerEmulatorPins() {
 			hasStimPins = true;
 		}
 
-#if EFI_PROD_CODE
-		if (isConfigurationChanged(triggerSimulatorPins[i])) {
-			triggerSignal.outputPins[i]->initPin("Trigger emulator", pin);
+		if (!emulatorOutputs[i].isConfiguredAs(pin, OM_DEFAULT)) {
+			emulatorOutputs[i].initPin("Trigger emulator", pin);
 		}
-#endif // EFI_PROD_CODE
 	}
 }
 
-void stopTriggerEmulatorPins() {
-#if EFI_PROD_CODE
+void stopTriggerEmulatorPins(const engine_configuration_s* /*prev*/) {
 	for (size_t i = 0; i < efi::size(emulatorOutputs); i++) {
-		if (isConfigurationChanged(triggerSimulatorPins[i])) {
-			triggerSignal.outputPins[i]->deInit();
+		if (!emulatorOutputs[i].isConfiguredAs(engineConfiguration->triggerSimulatorPins[i], OM_DEFAULT)) {
+			emulatorOutputs[i].deInit();
 		}
 	}
-#endif // EFI_PROD_CODE
 }
+
+#if EFI_UNIT_TEST
+const OutputPin& getTriggerEmulatorOutput(size_t index) {
+	return emulatorOutputs[index];
+}
+#endif
 
 #endif /* EFI_EMULATE_POSITION_SENSORS */

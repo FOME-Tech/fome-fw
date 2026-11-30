@@ -7,9 +7,6 @@
 
 #pragma once
 
-void startHardware();
-void stopHardware();
-
 #if HAL_USE_SPI
 
 // Peripherial Clock 42MHz SPI2 SPI3

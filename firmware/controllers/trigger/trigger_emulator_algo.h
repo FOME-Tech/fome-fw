@@ -11,8 +11,13 @@ class PwmConfig;
 class MultiChannelStateSequence;
 
 void initTriggerEmulator();
-void startTriggerEmulatorPins();
-void stopTriggerEmulatorPins();
+
+void startTriggerEmulatorPins(const engine_configuration_s* prev);
+void stopTriggerEmulatorPins(const engine_configuration_s* prev);
+
+#if EFI_UNIT_TEST
+const OutputPin& getTriggerEmulatorOutput(size_t index);
+#endif
 void setTriggerEmulatorRPM(int value);
 void onConfigurationChangeRpmEmulatorCallback(engine_configuration_s* previousConfiguration);
 
@@ -26,8 +31,6 @@ public:
 	TriggerEmulatorHelper();
 	void handleEmulatorCallback(const MultiChannelStateSequence& mcss, int stateIndex);
 };
-
-void initTriggerEmulatorLogic();
 
 int getPreviousIndex(const int currentIndex, const int size);
 bool needEvent(const int currentIndex, const MultiChannelStateSequence& mcss, int channelIndex);

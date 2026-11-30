@@ -79,28 +79,16 @@ bool isClutchKnownDisengaged(ClutchState state) {
 	return state == ClutchState::Disengaged;
 }
 
-void startClutchPins() {
-#if EFI_PROD_CODE
-	// On Miata the clutch down input is wired both to the clutch pedal and the gearbox neutral switch
-	efiSetPadMode(
-			"clutch down switch",
-			engineConfiguration->clutchDownPin,
-			getInputMode(engineConfiguration->clutchDownPinMode));
-	efiSetPadMode(
-			"clutch up switch", engineConfiguration->clutchUpPin, getInputMode(engineConfiguration->clutchUpPinMode));
-#endif // EFI_PROD_CODE
+// On Miata the clutch down input is wired both to the clutch pedal and the gearbox neutral switch
+static ConfiguredInputPin clutchDownInput("clutch down switch");
+static ConfiguredInputPin clutchUpInput("clutch up switch");
+
+void startClutchPins(const engine_configuration_s* /*prev*/) {
+	clutchDownInput.start(engineConfiguration->clutchDownPin, engineConfiguration->clutchDownPinMode);
+	clutchUpInput.start(engineConfiguration->clutchUpPin, engineConfiguration->clutchUpPinMode);
 }
 
-void stopClutchPins() {
-	// Return a pin that's no longer used as before to its idle state
-	if (isPinOrModeChanged(clutchUpPin, clutchUpPinMode)) {
-		efiSetPadUnused(activeConfiguration.clutchUpPin);
-	}
-
-	if (isPinOrModeChanged(clutchDownPin, clutchDownPinMode)) {
-		efiSetPadUnused(activeConfiguration.clutchDownPin);
-	}
-
-	brain_pin_markUnused(activeConfiguration.clutchUpPin);
-	brain_pin_markUnused(activeConfiguration.clutchDownPin);
+void stopClutchPins(const engine_configuration_s* /*prev*/) {
+	clutchDownInput.stopUnlessConfiguredAs(engineConfiguration->clutchDownPin, engineConfiguration->clutchDownPinMode);
+	clutchUpInput.stopUnlessConfiguredAs(engineConfiguration->clutchUpPin, engineConfiguration->clutchUpPinMode);
 }

@@ -43,11 +43,9 @@ void setManualIdleValvePosition(int positionPercent) {
 
 #endif /* EFI_UNIT_TEST */
 
-#if EFI_PROD_CODE
-static void startInputPinIfValid(const char* msg, brain_pin_e pin, pin_input_mode_e mode) {
-	efiSetPadMode(msg, pin, getInputMode(mode));
-}
-#endif // EFI_PROD_CODE
+static ConfiguredInputPin brakePedalInput("brake pedal switch");
+static ConfiguredInputPin launchInput("Launch Button");
+static ConfiguredInputPin antilagInput("Antilag Button");
 
 percent_t getIdlePosition() {
 #if EFI_IDLE_CONTROL
@@ -57,20 +55,17 @@ percent_t getIdlePosition() {
 #endif
 }
 
-void startPedalPins() {
-#if EFI_PROD_CODE
-	startInputPinIfValid(
-			"brake pedal switch", engineConfiguration->brakePedalPin, engineConfiguration->brakePedalPinMode);
-	startInputPinIfValid(
-			"Launch Button", engineConfiguration->launchActivatePin, engineConfiguration->launchActivatePinMode);
-	startInputPinIfValid(
-			"Antilag Button", engineConfiguration->ALSActivatePin, engineConfiguration->ALSActivatePinMode);
-#endif /* EFI_PROD_CODE */
+void startPedalPins(const engine_configuration_s* /*prev*/) {
+	brakePedalInput.start(engineConfiguration->brakePedalPin, engineConfiguration->brakePedalPinMode);
+	launchInput.start(engineConfiguration->launchActivatePin, engineConfiguration->launchActivatePinMode);
+	antilagInput.start(engineConfiguration->ALSActivatePin, engineConfiguration->ALSActivatePinMode);
 }
 
-void stopPedalPins() {
-	brain_pin_markUnused(activeConfiguration.brakePedalPin);
-	brain_pin_markUnused(activeConfiguration.launchActivatePin);
+void stopPedalPins(const engine_configuration_s* /*prev*/) {
+	brakePedalInput.stopUnlessConfiguredAs(engineConfiguration->brakePedalPin, engineConfiguration->brakePedalPinMode);
+	launchInput.stopUnlessConfiguredAs(
+			engineConfiguration->launchActivatePin, engineConfiguration->launchActivatePinMode);
+	antilagInput.stopUnlessConfiguredAs(engineConfiguration->ALSActivatePin, engineConfiguration->ALSActivatePinMode);
 }
 
 #if !EFI_UNIT_TEST

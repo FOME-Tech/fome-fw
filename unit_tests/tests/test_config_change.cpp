@@ -127,6 +127,7 @@ TEST(ConfigChange, CylinderTimingOffsetUpdatesOddFire) {
 }
 
 #include "gppwm.h"
+#include "trigger_emulator_algo.h"
 
 // An on-off GPPWM channel whose table always asks for 100%
 static void setUpGppwmChannel(gppwm_channel& cfg, brain_pin_e pin, uint16_t frequency) {
@@ -331,4 +332,83 @@ TEST(ConfigChange, BoostDisabledLeavesOutputLow) {
 	EXPECT_TRUE(pin.isInitialized());
 	EXPECT_FALSE(pin.getLogicValue());
 	EXPECT_FALSE(efiReadPin(Gpio::G2));
+}
+
+static const char* pinOwner(brain_pin_e pin) {
+	return getBrainUsedPin(brainPin_to_index(pin));
+}
+
+// Switch inputs only change hands when their pin or mode changes. A burn that left them alone used to release and
+// re-claim brake and launch every time; the antilag button was never released at all.
+TEST(ConfigChange, SwitchInputsFollowPins) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
+		cfg->brakePedalPin = Gpio::G7;
+		cfg->ALSActivatePin = Gpio::G8;
+		cfg->clutchUpPin = Gpio::G9;
+	});
+	EXPECT_STREQ("brake pedal switch", pinOwner(Gpio::G7));
+	EXPECT_STREQ("Antilag Button", pinOwner(Gpio::G8));
+	EXPECT_STREQ("clutch up switch", pinOwner(Gpio::G9));
+
+	// Unrelated burn: still held, and no "pin already used" from claiming it again
+	engineConfiguration->tachPulsePerRev = 3;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(hasFirmwareError());
+	EXPECT_STREQ("brake pedal switch", pinOwner(Gpio::G7));
+
+	// Moved: the old pins are free for something else
+	engineConfiguration->brakePedalPin = Gpio::G10;
+	engineConfiguration->ALSActivatePin = Gpio::G11;
+	engineConfiguration->clutchUpPin = Gpio::G12;
+	incrementGlobalConfigurationVersion();
+	EXPECT_EQ(nullptr, pinOwner(Gpio::G7));
+	EXPECT_EQ(nullptr, pinOwner(Gpio::G8));
+	EXPECT_EQ(nullptr, pinOwner(Gpio::G9));
+	EXPECT_STREQ("brake pedal switch", pinOwner(Gpio::G10));
+	EXPECT_STREQ("Antilag Button", pinOwner(Gpio::G11));
+	EXPECT_STREQ("clutch up switch", pinOwner(Gpio::G12));
+
+	// Mode only: set up again on the same pin
+	engineConfiguration->brakePedalPinMode = PI_PULLUP;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(hasFirmwareError());
+	EXPECT_STREQ("brake pedal switch", pinOwner(Gpio::G10));
+
+	// One pin handed from one switch to another in a single burn
+	engineConfiguration->brakePedalPin = Gpio::Unassigned;
+	engineConfiguration->clutchDownPin = Gpio::G10;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(hasFirmwareError());
+	EXPECT_STREQ("clutch down switch", pinOwner(Gpio::G10));
+
+	engineConfiguration->clutchDownPin = Gpio::Unassigned;
+	engineConfiguration->ALSActivatePin = Gpio::Unassigned;
+	engineConfiguration->clutchUpPin = Gpio::Unassigned;
+	incrementGlobalConfigurationVersion();
+	EXPECT_EQ(nullptr, pinOwner(Gpio::G10));
+	EXPECT_EQ(nullptr, pinOwner(Gpio::G11));
+	EXPECT_EQ(nullptr, pinOwner(Gpio::G12));
+}
+
+TEST(ConfigChange, TriggerEmulatorPinsFollowPins) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
+		cfg->triggerSimulatorPins[0] = Gpio::G2;
+		cfg->triggerSimulatorPins[1] = Gpio::Unassigned;
+	});
+	auto& crank = getTriggerEmulatorOutput(0);
+	auto& cam = getTriggerEmulatorOutput(1);
+	EXPECT_TRUE(crank.isConfiguredAs(Gpio::G2, OM_DEFAULT));
+	EXPECT_FALSE(cam.isInitialized());
+
+	engineConfiguration->triggerSimulatorPins[0] = Gpio::G3;
+	engineConfiguration->triggerSimulatorPins[1] = Gpio::G2;
+	incrementGlobalConfigurationVersion();
+	EXPECT_TRUE(crank.isConfiguredAs(Gpio::G3, OM_DEFAULT));
+	EXPECT_TRUE(cam.isConfiguredAs(Gpio::G2, OM_DEFAULT));
+
+	engineConfiguration->triggerSimulatorPins[0] = Gpio::Unassigned;
+	engineConfiguration->triggerSimulatorPins[1] = Gpio::Unassigned;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(crank.isInitialized());
+	EXPECT_FALSE(cam.isInitialized());
 }

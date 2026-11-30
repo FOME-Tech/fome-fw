@@ -154,8 +154,7 @@ EngineTestHelper::~EngineTestHelper() {
 	Sensor::resetRegistry();
 
 	efi::clear(persistentConfig);
-	enginePins.unregisterPins();
-	stopConfiguredSensors(nullptr);
+	configStepsBeginChange(&activeConfiguration);
 
 	memset(mockPinStates, 0, sizeof(mockPinStates));
 }
