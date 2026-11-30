@@ -43,6 +43,12 @@ public class EcuTestHelper {
     private static final int COMMUNICATION_TIMEOUT_SEC = 60;
 
     public static int currentEngineType;
+
+    /**
+     * Whether the trigger stimulator may be running, so that stopping it has to wait for the ECU to see the engine stop.
+     * Static: it's the ECU's state, which outlives each test's helper. Unknown at the start, so assume it is.
+     */
+    private static boolean stimulatorMayBeRunning = true;
     public final CommandQueue commandQueue;
     @NotNull
     private final LinkManager linkManager;
@@ -332,6 +338,8 @@ public class EcuTestHelper {
     public void reboot() {
         sendCommand(Fields.CMD_REBOOT);
         ControllerConnectorState.reconnectAfterReboot();
+        // Whatever the firmware starts at boot
+        stimulatorMayBeRunning = true;
         applyTestModes();
     }
 
@@ -357,6 +365,10 @@ public class EcuTestHelper {
 
     public void sendCommand(String command, int timeoutMs) {
         TestHelper.INSTANCE.assertNotFatal();
+        if (command.equals(getEnableCommand(Fields.CMD_SELF_STIMULATION))
+                || command.equals(getEnableCommand(Fields.CMD_EXTERNAL_STIMULATION))) {
+            stimulatorMayBeRunning = true;
+        }
         IoUtil.sendBlockingCommand(command, timeoutMs, commandQueue);
     }
 
@@ -372,10 +384,13 @@ public class EcuTestHelper {
     }
 
     /**
-     * Stop the trigger stimulator and wait until the ECU considers the engine stopped (RPM 0)
+     * Stop the trigger stimulator (self or external) and wait until the ECU considers the engine stopped (RPM 0). Returns
+     * at once if the stimulator wasn't started since it was last stopped.
      */
     public void stopEngine() {
         sendCommand(getDisableCommand(Fields.CMD_SELF_STIMULATION));
+        if (!stimulatorMayBeRunning)
+            return;
 
         // RPM also reads 0 before a just-started engine has spun up, so wait out the ECU's stop
         // detection (2 s after the last trigger event) and 'engine moved recently' (up to 2.4 s,
@@ -389,6 +404,7 @@ public class EcuTestHelper {
                         + SensorCentral.getInstance().getValue(Sensor.RPMValue));
             sleepSeconds(1);
         }
+        stimulatorMayBeRunning = false;
     }
 
     /**
@@ -399,30 +415,25 @@ public class EcuTestHelper {
         changeRpm(rpm);
     }
 
+    /**
+     * Reset the tune to an engine preset. Leaves the stimulator stopped: start it with {@link #startEngine}.
+     */
     public void setEngineType(engine_type_e engine_type_e) {
         int type = engine_type_e.ordinal();
         log.info("AUTOTEST setEngineType " + type);
         currentEngineType = type;
-//        sendCommand(CMD_PINS);
         /*
-         * we need to stop all activity - that means:
-         * - stopping input event
-         * - waiting for scheduled actuator actions to run out
-         * - disabling PWM
+         * Changing engine type while the engine is running doesn't work well: we rightfully get invalid configuration
+         * critical errors. So stop all activity first: input events (waiting for the engine to stop also lets the
+         * scheduled actuator actions run out), injection, ignition and PWM.
          */
-        sendCommand(getDisableCommand(Fields.CMD_SELF_STIMULATION));
+        stopEngine();
         sendCommand(getDisableCommand(Fields.CMD_INJECTION));
         sendCommand(getDisableCommand(Fields.CMD_IGNITION));
         sendCommand(getDisableCommand(Fields.CMD_PWM));
-        // changing engine type while engine is running does not work well - we rightfully
-        // get invalid configuration critical errors
-        sleepSeconds(2);
         sendCommand("set " + Fields.CMD_ENGINE_TYPE + " " + type, Timeouts.SET_ENGINE_TIMEOUT);
         // TODO: document the reason for this sleep?!
         sleepSeconds(1);
         sendCommand(getEnableCommand(Fields.CMD_PWM));
-        sendCommand(getEnableCommand(Fields.CMD_SELF_STIMULATION));
-//        // we need to skip one chart since it might have been produced with previous engine type
-//        TestingUtils.nextChart(commandQueue);
     }
 }

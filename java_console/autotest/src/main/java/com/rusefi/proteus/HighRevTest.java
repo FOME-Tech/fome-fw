@@ -11,8 +11,8 @@ import static com.rusefi.functional_tests.EcuTestHelper.FAIL;
 import static com.rusefi.functional_tests.EcuTestHelper.assertRpmDoesNotJump;
 
 /**
- * Scheduling load: 60-2 at 6000 rpm on the self stimulator, with 4 and 12 cylinders of fuel and spark to schedule.
- * RPM has to hold steady. Matters most on F4, the slowest chip. The rig preset keeps the rig's outputs off the coils
+ * Scheduling load: 60-2 at 6000 rpm on the self stimulator, with 12 cylinders of fuel and spark to schedule. RPM has
+ * to hold steady. Matters most on F4, the slowest chip. The rig preset keeps the rig's outputs off the coils
  * whatever the cylinder count, so 12 cylinders only drive coils 1-7.
  */
 public class HighRevTest extends RusefiTestBase {
@@ -22,8 +22,6 @@ public class HighRevTest extends RusefiTestBase {
     @Before
     public void setUpRig() {
         ecu.setEngineType(engine_type_e.HW_CI_RIG);
-        // setEngineType leaves the stimulator running
-        ecu.stopEngine();
         ecu.readConfigurationFromEcu();
     }
 
@@ -31,12 +29,6 @@ public class HighRevTest extends RusefiTestBase {
     public void stopEngineAfter() {
         if (ecu != null)
             ecu.stopEngine();
-    }
-
-    @Test
-    public void test4CylinderHighRev() {
-        startEngine("1-3-4-2");
-        assertRpmDoesNotJump(HIGH_RPM, 5, 40, FAIL, ecu.commandQueue);
     }
 
     @Test

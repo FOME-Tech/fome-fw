@@ -16,7 +16,7 @@
 #   --ecu-serial SN chip USB serial; by default the one FOME ECU in /dev/serial/by-id
 #   --suite CLASS   run this suite instead of the board's own
 #   -- TESTS...     run only these test classes/methods via com.rusefi.HwCiRun, e.g.
-#                   -- MiscTest  or  -- MiscTest#testSetDate
+#                   -- MiscTest  or  -- MiscTest#testRejectedCommandsFail
 #
 # Examples:
 #   .github/workflows/hw-ci/run_local.sh atlas                       # full run, like CI

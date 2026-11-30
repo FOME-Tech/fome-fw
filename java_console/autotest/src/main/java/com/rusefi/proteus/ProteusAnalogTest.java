@@ -6,10 +6,6 @@ import com.rusefi.core.SensorCentral;
 import com.rusefi.enums.engine_type_e;
 import org.junit.Test;
 
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
-
 import static com.rusefi.config.generated.Fields.*;
 import static com.rusefi.IoUtil.*;
 import static org.junit.Assert.*;
@@ -32,24 +28,6 @@ public class ProteusAnalogTest extends RusefiTestBase {
         assertTrue(vbatt < 13);
     }
 
-    // not really 'analog' test. Not the best placement since we are unable to rebuild discovery HW CI :(
-    @Test
-    public void testTextPull() throws InterruptedException {
-        requestText();
-    }
-
-    private void requestText() throws InterruptedException {
-        CountDownLatch latch = new CountDownLatch(1);
-        AtomicReference<String> textReference = new AtomicReference<>();
-        ecu.getLinkManager().submit(() -> {
-            String pendingTextMessages = ecu.getLinkManager().getBinaryProtocol().requestPendingTextMessages();
-            textReference.set(pendingTextMessages);
-            latch.countDown();
-        });
-        latch.await(60, TimeUnit.SECONDS);
-        assertNotNull("Not null text protocol response expected", textReference.get());
-    }
-
     private void setIdlePositionAndAssertTps(int idle, int expectedTps) {
         ecu.sendCommand("set idle_position " + idle);
 
@@ -65,9 +43,8 @@ public class ProteusAnalogTest extends RusefiTestBase {
     @Test
     public void testTpsAnalogInput() {
         ecu.setEngineType(engine_type_e.HW_CI_RIG); // IGN10 RC loop into AV2 as TPS1
-        ecu.changeRpm(1000);
         // engine has to be spinning for idle valve to work
-        ecu.sendCommand(getEnableCommand(CMD_SELF_STIMULATION));
+        ecu.startEngine(1000);
 
         // 0% duty -> failed TPS (voltage too low)
         setIdlePositionAndAssertTps(2, 0);

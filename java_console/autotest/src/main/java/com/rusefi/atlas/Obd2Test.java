@@ -17,8 +17,6 @@ public class Obd2Test extends RusefiTestBase {
     @Test
     public void testObd2() throws InterruptedException {
         ecu.setEngineType(engine_type_e.HW_CI_RIG);
-        // setEngineType leaves the stimulator running
-        ecu.stopEngine();
         ecu.readConfigurationFromEcu();
 
         try (LuaScriptRun run = LuaScriptRun.start(ecu, "obd2.lua")) {

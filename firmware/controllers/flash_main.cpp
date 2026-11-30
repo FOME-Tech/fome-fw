@@ -82,15 +82,13 @@ void writeToFlashIfPending() {
 	// with a flash write thread, the schedule happens directly from
 	// setNeedToWriteConfiguration, so there's nothing to do here
 	if (allowFlashWhileRunning() || !getNeedToWriteConfiguration()) {
-		// Allow sensor timeouts again now that we're done (and a little time has passed)
-		Sensor::inhibitTimeouts(false);
 		return;
 	}
 
-	// Prevent sensor timeouts while flashing
+	// The write stalls the CPU, so no sensor updates: that time doesn't count towards their readings' age
 	Sensor::inhibitTimeouts(true);
 	writeToFlashNow();
-	// we do not want to allow sensor timeouts right away, we re-enable next time method is invoked
+	Sensor::inhibitTimeouts(false);
 }
 
 // Erase and write a copy of the configuration at the specified address

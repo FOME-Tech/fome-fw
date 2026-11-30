@@ -146,8 +146,30 @@ void initMap() {
 }
 
 void deinitMap() {
-	AdcSubscription::UnsubscribeSensor(slowMapSensor, engineConfiguration->map.sensor.hwChannel);
-	AdcSubscription::UnsubscribeSensor(slowMapSensor2, engineConfiguration->map2HwChannel);
+	auto mapChannel = engineConfiguration->map.sensor.hwChannel;
+	bool hasMap = isAdcChannelValid(mapChannel);
+	// MAP2 only exists alongside MAP1, see initMap()
+	auto map2Channel = hasMap ? engineConfiguration->map2HwChannel : EFI_ADC_NONE;
+
+	AdcSubscription::UnsubscribeSensor(slowMapSensor, mapChannel);
+	AdcSubscription::UnsubscribeSensor(slowMapSensor2, map2Channel);
+
+	// The fast sensors and combiners aren't ADC subscriptions: without an input they go too, as if
+	// started without one
+	if (!hasMap) {
+#ifdef MODULE_MAP_AVERAGING
+		fastMapSensor.unregister();
+#endif // MODULE_MAP_AVERAGING
+		mapCombiner.unregister();
+	}
+
+	if (!isAdcChannelValid(map2Channel)) {
+#ifdef MODULE_MAP_AVERAGING
+		fastMapSensor2.unregister();
+#endif // MODULE_MAP_AVERAGING
+		mapCombiner2.unregister();
+	}
+
 	AdcSubscription::UnsubscribeSensor(baroSensor, engineConfiguration->baroSensor.hwChannel);
 	AdcSubscription::UnsubscribeSensor(throttleInletPress, engineConfiguration->throttleInletPressureChannel);
 	AdcSubscription::UnsubscribeSensor(

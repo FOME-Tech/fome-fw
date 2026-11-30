@@ -19,15 +19,6 @@ void setTestCamEngineConfiguration() {
 	engineConfiguration->trigger.type = trigger_type_e::TT_ONE_PLUS_ONE;
 	setCamOperationMode();
 
-	//	engineConfiguration->trigger.type = trigger_type_e::TT_TOOTHED_WHEEL;
-	//	trigger_config_s *triggerConfig = &engineConfiguration->trigger;
-	//	triggerConfig->customTotalToothCount = 60;
-	//	triggerConfig->customSkippedToothCount = 0;
-
-	engineConfiguration->mafAdcChannel = EFI_ADC_1;
-	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
-	engineConfiguration->vbattAdcChannel = EFI_ADC_NONE;
-
 	setWholeIatCorrTimingTable(0);
 
 	// Many tests were written when the default target AFR was 14.0, so use that for tests by default.

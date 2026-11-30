@@ -7,18 +7,16 @@ import com.rusefi.config.generated.Fields;
 
 /**
  * Signal sources for the rig's two frequency loops: GPPWM 1 on loop A (Ign 9 -> Digital 3) and GPPWM 2 on loop B
- * (Ign 8 -> Digital 4), at different frequencies so a test can tell which loop an input is on.
- *
- * GPPWM pins and frequencies are only read at boot on master, so burn and reboot after writing these.
+ * (Ign 8 -> Digital 4), at different frequencies so a test can tell which loop an input is on. They start on the burn.
  */
-class FrequencyLoops {
-    static final int LOOP_A_HZ = 100;
-    static final int LOOP_B_HZ = 150;
+public class FrequencyLoops {
+    public static final int LOOP_A_HZ = 100;
+    public static final int LOOP_B_HZ = 150;
 
     /**
      * Fixed duty on both loops: the table axes read Aux Temp 1, which the rig doesn't have, so GPPWM uses dutyIfError
      */
-    static void writeSources(ConfigurationImage image, int dutyPercent) {
+    public static void writeSources(ConfigurationImage image, int dutyPercent) {
         writeChannel(image, Fields.GPPWM1_PIN, Fields.GPPWM1_PWMFREQUENCY, Fields.GPPWM1_DUTYIFERROR,
                 Fields.GPPWM1_LOADAXIS, Fields.GPPWM1_RPMAXIS, Rig.FREQUENCY_A_OUT, LOOP_A_HZ, dutyPercent);
         writeChannel(image, Fields.GPPWM2_PIN, Fields.GPPWM2_PWMFREQUENCY, Fields.GPPWM2_DUTYIFERROR,

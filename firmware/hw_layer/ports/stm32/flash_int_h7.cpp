@@ -19,14 +19,19 @@
 #define FLASH_SR ((ctlr) ? FLASH->SR2 : FLASH->SR1)
 #define FLASH_KEYR ((ctlr) ? FLASH->KEYR2 : FLASH->KEYR1)
 
-// QW bit supercedes the older BSY bit
-void intFlashWait(uint8_t ctlr, int waitFirstMs) {
-	if (waitFirstMs) {
-		chThdSleepMilliseconds(waitFirstMs);
+// A sector erase takes ~900ms, so it's polled at a leisurely pace
+static constexpr sysinterval_t eraseFirstWait = TIME_MS2I(1000);
+static constexpr sysinterval_t erasePollInterval = TIME_MS2I(1);
+static constexpr sysinterval_t writePollInterval = TIME_US2I(200);
+
+// QW bit supercedes the older BSY bit. Sleeps rather than spins, so lower priority threads still run.
+void intFlashWait(uint8_t ctlr, sysinterval_t waitFirst, sysinterval_t pollInterval) {
+	if (waitFirst != 0) {
+		chThdSleep(waitFirst);
 	}
 
 	while (FLASH_SR & FLASH_SR_QW) {
-		chThdSleepMilliseconds(1);
+		chThdSleep(pollInterval);
 
 		__DSB();
 	}
@@ -143,7 +148,7 @@ int intFlashSectorErase(flashsector_t sector) {
 	}
 
 	/* Wait for any busy flags. */
-	intFlashWait(ctlr, 1);
+	intFlashWait(ctlr, erasePollInterval, erasePollInterval);
 
 	/* Clearing error status bits.*/
 	intFlashClearErrors(ctlr);
@@ -164,7 +169,7 @@ int intFlashSectorErase(flashsector_t sector) {
 	FLASH_CR |= (FLASH_CR_SER | FLASH_CR_PSIZE_VALUE | (sectorRegIdx << FLASH_CR_SNB_Pos) | FLASH_CR_START);
 
 	/* Wait until it's finished. */
-	intFlashWait(ctlr, 1000);
+	intFlashWait(ctlr, eraseFirstWait, erasePollInterval);
 
 	/* Sector erase flag does not clear automatically. */
 	FLASH_CR &= ~FLASH_CR_SER;
@@ -242,7 +247,7 @@ int intFlashWrite(flashaddr_t address, const char* buffer, size_t size) {
 	}
 
 	/* Wait for any busy flags */
-	intFlashWait(ctlr, 1);
+	intFlashWait(ctlr, writePollInterval, writePollInterval);
 
 	/* Setup parallelism before program */
 	FLASH_CR &= ~FLASH_CR_PSIZE_MASK;
@@ -250,6 +255,13 @@ int intFlashWrite(flashaddr_t address, const char* buffer, size_t size) {
 
 	// The tune is behind an MPU region with no access (intFlashInitMpu())
 	ScopeFlashAccess readWrite(address, size, FlashAccess::ReadWrite);
+
+	// Programming the bank this code runs from (rewriting the bootloader) stalls every read from it, and so any
+	// instruction cache miss, until the flash word is written. Sleeping arms a virtual timer, and a stall in the
+	// middle of arming it can outlast the sleep: ChibiOS then finds the deadline already passed and halts
+	// ("insufficient delta"). So for that bank each flash word is written and waited for with the kernel locked,
+	// spinning: nothing arms a timer while the bank is busy.
+	bool runsFromThisBank = ctlr == (SCB->VTOR >= FLASH_BANK2_BASE ? 1 : 0);
 
 	volatile flashdata_t* pWrite = reinterpret_cast<volatile flashdata_t*>(address);
 	int result = FLASH_RETURN_SUCCESS;
@@ -263,6 +275,10 @@ int intFlashWrite(flashaddr_t address, const char* buffer, size_t size) {
 		memcpy(flashWord, buffer, count);
 
 		intFlashClearErrors(ctlr);
+
+		if (runsFromThisBank) {
+			chSysLock();
+		}
 
 		/* Enter flash programming mode */
 		FLASH_CR |= FLASH_CR_PG;
@@ -281,7 +297,15 @@ int intFlashWrite(flashaddr_t address, const char* buffer, size_t size) {
 		__DSB();
 
 		/* Wait for completion */
-		intFlashWait(ctlr, 1);
+		if (runsFromThisBank) {
+			while (FLASH_SR & FLASH_SR_QW) {
+				__DSB();
+			}
+
+			chSysUnlock();
+		} else {
+			intFlashWait(ctlr, writePollInterval, writePollInterval);
+		}
 
 		/* Exit flash programming mode */
 		FLASH_CR &= ~FLASH_CR_PG;

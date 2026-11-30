@@ -13,6 +13,8 @@
 #include "accel_enrichment.h"
 #include "logicdata.h"
 #include "hardware.h"
+#include "config_steps.h"
+#include "init.h"
 
 #if EFI_ENGINE_SNIFFER
 #include "engine_sniffer.h"
@@ -76,6 +78,9 @@ EngineTestHelper::EngineTestHelper(
 
 	unitTestWarningCodeState.clear();
 
+	// Start from nothing, like the firmware does: no burn applies until startup has finished
+	configStepsReset();
+
 	efi::clear(activeConfiguration);
 
 	enginePins.reset();
@@ -126,6 +131,8 @@ EngineTestHelper::EngineTestHelper(
 
 	initHardware();
 	rememberCurrentConfiguration();
+
+	configStepsStartupFinished();
 }
 
 EngineTestHelper::~EngineTestHelper() {
@@ -146,6 +153,9 @@ EngineTestHelper::~EngineTestHelper() {
 	enginePins.unregisterPins();
 	Sensor::resetRegistry();
 	memset(mockPinStates, 0, sizeof(mockPinStates));
+
+	efi::clear(persistentConfig);
+	stopConfiguredSensors(nullptr);
 }
 
 void EngineTestHelper::writeEvents(const char* fileName) {

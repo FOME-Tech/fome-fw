@@ -32,8 +32,6 @@ public class FlexLoopTest extends RusefiTestBase {
     @Before
     public void setUpFlex() {
         ecu.setEngineType(engine_type_e.HW_CI_RIG);
-        // setEngineType leaves the stimulator running
-        ecu.stopEngine();
         ecu.readConfigurationFromEcu();
 
         ecu.writeConfiguration(image -> {
@@ -42,11 +40,8 @@ public class FlexLoopTest extends RusefiTestBase {
         });
         ecu.burn();
 
-        // GPPWM outputs start at boot, so start from a clean boot with everything in place
-        ecu.reboot();
-
-        assertFlex("after boot", LOOP_A_HZ);
-        assertSensorSettles("Fuel temperature after boot", Sensor.fuelTemp, LOOP_A_FUEL_TEMP, TEMP_TOLERANCE);
+        assertFlex("after setting up", LOOP_A_HZ);
+        assertSensorSettles("Fuel temperature after setting up", Sensor.fuelTemp, LOOP_A_FUEL_TEMP, TEMP_TOLERANCE);
     }
 
     @After
@@ -55,17 +50,14 @@ public class FlexLoopTest extends RusefiTestBase {
             ecu.stopEngine();
     }
 
-    @Test
-    public void testFlexSurvivesStoppedBurn() {
-        ecu.burnUnrelatedChange();
-        assertFlex("after a stopped burn", LOOP_A_HZ);
-    }
-
     /**
-     * Starting the stimulator is itself a stopped configuration change, then burn while running
+     * A stopped burn, then starting the stimulator (itself a stopped configuration change), then a running burn
      */
     @Test
-    public void testFlexSurvivesEngineStartAndRunningBurn() {
+    public void testFlexSurvivesBurns() {
+        ecu.burnUnrelatedChange();
+        assertFlex("after a stopped burn", LOOP_A_HZ);
+
         ecu.startEngine(RUNNING_RPM);
         assertFlex("with the engine running", LOOP_A_HZ);
 
