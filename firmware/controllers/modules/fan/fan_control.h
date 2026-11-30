@@ -1,10 +1,11 @@
 #pragma once
 
 #include "fan_control_generated.h"
-
-struct IPwm;
+#include "pwm_generator_logic.h"
 
 struct FanController : public EngineModule, public fan_control_s {
+	void onConfigurationStop() override;
+	void onConfigurationChange() override;
 	void onSlowCallback() override;
 
 	void onIgnitionStateChanged(bool ignitionOn) override;
@@ -15,18 +16,20 @@ private:
 	bool getState(bool acActive, bool lastState);
 	float getPwmDuty(bool acActive);
 
+	bool isPwmWanted();
+
 	bool m_ignitionState = false;
 	Timer m_benchTestTimer;
-	IPwm* m_pwm = nullptr;
 
-public:
-	// For unit testing only
-	void setMockPwm(IPwm* pwm) {
-		m_pwm = pwm;
-	}
+	// PWM mode. Without it the fan's output pin is switched on and off.
+	SimplePwm m_pwm;
+	ConfiguredPwm m_pwmOutput{m_pwm};
 
 protected:
+	virtual const char* getName() = 0;
 	virtual OutputPin& getPin() = 0;
+	// The configured pin of getPin()
+	virtual Gpio getPinSetting() = 0;
 	virtual float getFanOnTemp() = 0;
 	virtual float getFanOffTemp() = 0;
 	virtual bool enableWithAc() = 0;
@@ -37,14 +40,19 @@ protected:
 	virtual bool usePwmMode() = 0;
 	virtual float getAcOffDuty(float clt) = 0;
 	virtual float getAcOnDuty(float clt) = 0;
-
-	friend void stopFanPwm();
-	friend void startFanPwm(bool isStartup);
 };
 
 struct FanControl1 : public FanController {
+	const char* getName() override {
+		return "Fan1";
+	}
+
 	OutputPin& getPin() override {
 		return enginePins.fanRelay;
+	}
+
+	Gpio getPinSetting() override {
+		return engineConfiguration->fanPin;
 	}
 
 	float getFanOnTemp() override {
@@ -77,8 +85,16 @@ struct FanControl1 : public FanController {
 };
 
 struct FanControl2 : public FanController {
+	const char* getName() override {
+		return "Fan2";
+	}
+
 	OutputPin& getPin() override {
 		return enginePins.fanRelay2;
+	}
+
+	Gpio getPinSetting() override {
+		return engineConfiguration->fan2Pin;
 	}
 
 	float getFanOnTemp() override {
@@ -109,7 +125,3 @@ struct FanControl2 : public FanController {
 	float getAcOffDuty(float clt) override;
 	float getAcOnDuty(float clt) override;
 };
-
-// Configuration sequence step, see config_steps.cpp. Not in unit tests, which mock the fan PWM instead.
-void stopFanPwm();
-void startFanPwm(bool isStartup);

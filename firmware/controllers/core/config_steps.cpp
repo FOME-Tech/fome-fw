@@ -18,7 +18,6 @@
 #include "can_imu.h"
 #include "software_knock.h"
 #include "alternator_controller.h"
-#include "fan_control.h"
 #include "start_stop.h"
 #include "gppwm.h"
 #include "boost_control.h"
@@ -113,11 +112,6 @@ static constexpr ConfigStep configSteps[] = {
 		 startAlternatorOutput,
 		 nullptr},
 #endif // EFI_ALTERNATOR_CONTROL
-
-// Unit tests give the fan controllers a mock PWM instead
-#if EFI_ENGINE_CONTROL && !EFI_UNIT_TEST
-		{"fan PWM", BootPhase::Controller, ApplyWhen::Immediately, stopFanPwm, startFanPwm, nullptr},
-#endif
 
 #if EFI_ENGINE_CONTROL
 		{"boost control", BootPhase::Controller, ApplyWhen::Immediately, stopBoostControl, startBoostControl, nullptr},
