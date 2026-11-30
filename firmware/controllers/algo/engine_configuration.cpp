@@ -121,7 +121,7 @@ void onBurnRequest() {
 }
 
 // Weak link a stub so that every board doesn't have to implement this function
-__attribute__((weak)) void boardOnConfigurationChange(engine_configuration_s* /*previousConfiguration*/) {}
+__attribute__((weak)) void boardOnConfigurationChange() {}
 
 /**
  * this is the top-level method which should be called in case of any changes to engine configuration
@@ -144,23 +144,13 @@ void incrementGlobalConfigurationVersion() {
 	// and starts again after it
 	configStepsBeginChange(&activeConfiguration);
 
-	boardOnConfigurationChange(&activeConfiguration);
-
 #if EFI_ELECTRONIC_THROTTLE_BODY
 	onConfigurationChangeElectronicThrottleCallback(&activeConfiguration);
 #endif /* EFI_ELECTRONIC_THROTTLE_BODY */
 
-#if EFI_ENGINE_CONTROL && EFI_PROD_CODE
-	onConfigurationChangeBenchTest();
-#endif
-
 #if EFI_SHAFT_POSITION_INPUT
 	onConfigurationChangeTriggerCallback();
 #endif /* EFI_SHAFT_POSITION_INPUT */
-
-#if EFI_EMULATE_POSITION_SENSORS && !EFI_UNIT_TEST
-	onConfigurationChangeRpmEmulatorCallback(&activeConfiguration);
-#endif /* EFI_EMULATE_POSITION_SENSORS */
 
 	configStepsFinishChange(&activeConfiguration);
 
@@ -846,6 +836,17 @@ void validateConfiguration() {
 	if (engineConfiguration->instantRpmRange == 0) {
 		// todo: extract constant in instant_rpm_calculator.h?
 		engineConfiguration->instantRpmRange = 90;
+	}
+
+	// Bench test pulses need a length, a gap and a count
+	if (engineConfiguration->benchTestOnTime == 0) {
+		engineConfiguration->benchTestOnTime = 4;
+	}
+	if (engineConfiguration->benchTestOffTime < 5) {
+		engineConfiguration->benchTestOffTime = 500;
+	}
+	if (engineConfiguration->benchTestCount < 1) {
+		engineConfiguration->benchTestCount = 3;
 	}
 }
 

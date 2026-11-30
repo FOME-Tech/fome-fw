@@ -61,6 +61,9 @@ PwmConfig triggerSignal;
 
 static int atTriggerVersion = 0;
 
+// The RPM the stimulator was last set to, by a burn, the console or Lua
+static int appliedRpm = 0;
+
 /**
  * todo: why is this method NOT reciprocal to getCrankDivider?!
  * todo: oh this method has only one usage? there must me another very similar method!
@@ -86,6 +89,7 @@ static float getRpmMultiplier(operation_mode_e mode) {
 
 void setTriggerEmulatorRPM(int rpm) {
 	engineConfiguration->triggerSimulatorRpm = rpm;
+	appliedRpm = rpm;
 	/**
 	 * All we need to do here is to change the periodMs
 	 * togglePwmState() would see that the periodMs has changed and act accordingly
@@ -169,20 +173,13 @@ void disableTriggerStimulator() {
 	incrementGlobalConfigurationVersion();
 }
 
-void onConfigurationChangeRpmEmulatorCallback(engine_configuration_s* previousConfiguration) {
-	if (engineConfiguration->triggerSimulatorRpm == previousConfiguration->triggerSimulatorRpm) {
-		return;
-	}
-	setTriggerEmulatorRPM(engineConfiguration->triggerSimulatorRpm);
-}
-
 void initTriggerEmulator() {
 	addConsoleActionI(CMD_RPM, setTriggerEmulatorRPM);
 }
 
 #endif /* EFI_UNIT_TEST */
 
-void startTriggerEmulatorPins(const engine_configuration_s* /*prev*/) {
+void startTriggerEmulator(const engine_configuration_s* prev) {
 	hasStimPins = false;
 	for (size_t i = 0; i < efi::size(emulatorOutputs); i++) {
 		triggerSignal.outputPins[i] = &emulatorOutputs[i];
@@ -198,9 +195,17 @@ void startTriggerEmulatorPins(const engine_configuration_s* /*prev*/) {
 			emulatorOutputs[i].initPin("Trigger emulator", pin);
 		}
 	}
+
+	// At startup the stimulator isn't running: it takes the configured RPM when it starts
+	int rpm = engineConfiguration->triggerSimulatorRpm;
+	if (!prev) {
+		appliedRpm = rpm;
+	} else if (rpm != appliedRpm) {
+		setTriggerEmulatorRPM(rpm);
+	}
 }
 
-void stopTriggerEmulatorPins(const engine_configuration_s* /*prev*/) {
+void stopTriggerEmulator(const engine_configuration_s* /*prev*/) {
 	for (size_t i = 0; i < efi::size(emulatorOutputs); i++) {
 		if (!emulatorOutputs[i].isConfiguredAs(engineConfiguration->triggerSimulatorPins[i], OM_DEFAULT)) {
 			emulatorOutputs[i].deInit();

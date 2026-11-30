@@ -507,20 +507,6 @@ void executeTSCommand(uint16_t subsystem, uint16_t index) {
 			firmwareError("Unexpected bench subsystem %d %d", subsystem, index);
 	}
 }
-
-void onConfigurationChangeBenchTest() {
-	// default values if configuration was not specified
-	if (engineConfiguration->benchTestOnTime == 0) {
-		engineConfiguration->benchTestOnTime = 4;
-	}
-
-	if (engineConfiguration->benchTestOffTime < 5) {
-		engineConfiguration->benchTestOffTime = 500;
-	}
-
-	if (engineConfiguration->benchTestCount < 1) {
-		engineConfiguration->benchTestCount = 3;
-	}
 }
 
 void initBenchTest() {
@@ -554,7 +540,6 @@ void initBenchTest() {
 
 	addConsoleActionFFFF("luabench2", luaOutBench2);
 	instance.startThread();
-	onConfigurationChangeBenchTest();
 }
 
 #endif /* EFI_UNIT_TEST */

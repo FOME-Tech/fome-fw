@@ -57,7 +57,7 @@ void setBoardConfigOverrides();
 // Init any sensors built in to the board that don't need config
 void initBoardSensors();
 void checkBoardPowerSupply();
-void boardOnConfigurationChange(engine_configuration_s* previousConfiguration);
+void boardOnConfigurationChange();
 Gpio getCommsLedPin();
 Gpio getWarningLedPin();
 Gpio getRunningLedPin();

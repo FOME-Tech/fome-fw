@@ -33,18 +33,25 @@
 #include "trigger_emulator_algo.h"
 #include "trigger_input.h"
 
+static void startBoard(const engine_configuration_s* /*prev*/) {
+	boardOnConfigurationChange();
+}
+
 static constexpr ConfigStep configSteps[] = {
 		// Hardware phase: initHardware()
 
 		// First, so that it stops after and starts before everything that drives one of these pins
 		{"output pins", BootPhase::Hardware, ApplyWhen::Immediately, stopOutputPins, startOutputPins, nullptr},
 
+		// Board-specific outputs that condition inputs (alphax pull-ups and pull-downs), before the inputs start
+		{"board", BootPhase::Hardware, ApplyWhen::Immediately, nullptr, startBoard, nullptr},
+
 #if EFI_EMULATE_POSITION_SENSORS
-		{"trigger emulator pins",
+		{"trigger emulator",
 		 BootPhase::Hardware,
 		 ApplyWhen::Immediately,
-		 stopTriggerEmulatorPins,
-		 startTriggerEmulatorPins,
+		 stopTriggerEmulator,
+		 startTriggerEmulator,
 		 nullptr},
 #endif // EFI_EMULATE_POSITION_SENSORS
 
