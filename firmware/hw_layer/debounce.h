@@ -44,3 +44,9 @@ private:
 };
 
 void initButtonDebounce();
+
+struct engine_configuration_s;
+
+// The "button inputs" configuration step (config_steps.cpp): every initialized ButtonDebounce follows its pin
+void stopButtonInputs(const engine_configuration_s* prev);
+void startButtonInputs(const engine_configuration_s* prev);

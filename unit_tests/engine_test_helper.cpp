@@ -84,6 +84,7 @@ EngineTestHelper::EngineTestHelper(
 	efi::clear(activeConfiguration);
 
 	enginePins.reset();
+	// In case the previous test's teardown didn't run (persistentConfig is empty here, so this releases every pin)
 	enginePins.unregisterPins();
 
 	waveChart.init();
@@ -108,8 +109,10 @@ EngineTestHelper::EngineTestHelper(
 
 	validateConfig();
 
-	enginePins.startPins();
+	memset(mockPinStates, 0, sizeof(mockPinStates));
 
+	// Like the firmware: hardware (output pins, ...) first, then engine control
+	initHardware();
 	commonInitEngineController();
 
 	// this is needed to have valid CLT and IAT.
@@ -127,9 +130,6 @@ EngineTestHelper::EngineTestHelper(
 		EXPECT_CALL(*mockAirmass, getAirmass(::testing::_, ::testing::_)).WillRepeatedly(Return(AirmassResult{}));
 	}
 
-	memset(mockPinStates, 0, sizeof(mockPinStates));
-
-	initHardware();
 	rememberCurrentConfiguration();
 
 	configStepsStartupFinished();
@@ -148,14 +148,16 @@ EngineTestHelper::~EngineTestHelper() {
 		writeEvents(filePath.str().c_str());
 	}
 
-	// Cleanup
+	// Cleanup: unconfigure everything like a burn to an empty configuration, which also resets the steps' own
+	// records (which pins are held, ADC subscriptions, ...)
 	enginePins.reset();
-	enginePins.unregisterPins();
 	Sensor::resetRegistry();
-	memset(mockPinStates, 0, sizeof(mockPinStates));
 
 	efi::clear(persistentConfig);
+	enginePins.unregisterPins();
 	stopConfiguredSensors(nullptr);
+
+	memset(mockPinStates, 0, sizeof(mockPinStates));
 }
 
 void EngineTestHelper::writeEvents(const char* fileName) {

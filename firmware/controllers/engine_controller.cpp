@@ -244,8 +244,8 @@ void commonInitEngineController() {
 
 	/**
 	 * The configuration sequence: cylinder layout, configured sensors, tachometer, ... (config_steps.cpp).
-	 * A burn restarts these the same way. This has to go after 'enginePins.startPins()' in order to
-	 * properly detect un-assigned output pins.
+	 * A burn restarts these the same way. The output pins they drive start before them, in the
+	 * hardware phase.
 	 */
 	configStepsBoot(BootPhase::Controller);
 

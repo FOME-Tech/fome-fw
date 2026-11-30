@@ -114,41 +114,26 @@ RegisteredOutputPin::RegisteredOutputPin(const char* registrationName, size_t pi
 	registeredOutputHead = this;
 }
 
-bool RegisteredOutputPin::isPinConfigurationChanged() {
-#if EFI_PROD_CODE
-	brain_pin_e curPin = *(brain_pin_e*)((void*)(&((char*)&activeConfiguration)[m_pinOffset]));
-	brain_pin_e newPin = *(brain_pin_e*)((void*)(&((char*)engineConfiguration)[m_pinOffset]));
-	bool pinChanged = curPin != newPin;
+brain_pin_e RegisteredOutputPin::configuredPin() const {
+	return *(brain_pin_e*)((void*)(&((char*)engineConfiguration)[m_pinOffset]));
+}
 
+pin_output_mode_e RegisteredOutputPin::configuredMode() const {
 	if (!m_hasPinMode) {
-		return pinChanged;
+		return OM_DEFAULT;
 	}
 
-	pin_output_mode_e curMode = *(pin_output_mode_e*)((void*)(&((char*)&activeConfiguration)[m_pinModeOffset]));
-	pin_output_mode_e newMode = *(pin_output_mode_e*)((void*)(&((char*)engineConfiguration)[m_pinModeOffset]));
-	return pinChanged || curMode != newMode;
-#else
-	return true;
-#endif // EFI_PROD_CODE
+	return *(pin_output_mode_e*)((void*)(&((char*)engineConfiguration)[m_pinModeOffset]));
 }
 
 void RegisteredOutputPin::init() {
-	brain_pin_e newPin = *(brain_pin_e*)((void*)(&((char*)engineConfiguration)[m_pinOffset]));
-
-	pin_output_mode_e newMode;
-	if (m_hasPinMode) {
-		newMode = *(pin_output_mode_e*)((void*)(&((char*)engineConfiguration)[m_pinModeOffset]));
-	} else {
-		newMode = OM_DEFAULT;
-	}
-
-	if (isPinConfigurationChanged()) {
-		initPin(m_registrationName, newPin, newMode);
+	if (!isConfiguredAs(configuredPin(), configuredMode())) {
+		initPin(m_registrationName, configuredPin(), configuredMode());
 	}
 }
 
 void RegisteredOutputPin::unregister() {
-	if (isPinConfigurationChanged()) {
+	if (!isConfiguredAs(configuredPin(), configuredMode())) {
 		OutputPin::deInit();
 	}
 }
@@ -218,12 +203,11 @@ EnginePins::EnginePins()
 	}
 }
 
-#define unregisterOutputIfPinOrModeChanged(output, pin, mode)                                                          \
-	{                                                                                                                  \
-		if (isPinOrModeChanged(pin, mode)) {                                                                           \
-			(output).deInit();                                                                                         \
-		}                                                                                                              \
+static void releaseUnlessConfiguredAs(OutputPin& output, brain_pin_e pin, pin_output_mode_e mode) {
+	if (!output.isConfiguredAs(pin, mode)) {
+		output.deInit();
 	}
+}
 
 bool EnginePins::stopPins() {
 	bool result = false;
@@ -234,6 +218,14 @@ bool EnginePins::stopPins() {
 		result |= trailingCoils[i].stop();
 	}
 	return result;
+}
+
+void stopOutputPins(const engine_configuration_s* /*prev*/) {
+	enginePins.unregisterPins();
+}
+
+void startOutputPins(const engine_configuration_s* /*prev*/) {
+	enginePins.startPins();
 }
 
 void EnginePins::unregisterPins() {
@@ -277,15 +269,23 @@ void EnginePins::reset() {
 
 void EnginePins::stopIgnitionPins() {
 	for (int i = 0; i < MAX_CYLINDER_COUNT; i++) {
-		unregisterOutputIfPinOrModeChanged(enginePins.coils[i], ignitionPins[i], ignitionPinMode);
-		unregisterOutputIfPinOrModeChanged(enginePins.trailingCoils[i], trailingCoilPins[i], ignitionPinMode);
+		releaseUnlessConfiguredAs(
+				enginePins.coils[i], engineConfiguration->ignitionPins[i], engineConfiguration->ignitionPinMode);
+		releaseUnlessConfiguredAs(
+				enginePins.trailingCoils[i],
+				engineConfiguration->trailingCoilPins[i],
+				engineConfiguration->ignitionPinMode);
 	}
 }
 
 void EnginePins::stopInjectionPins() {
 	for (int i = 0; i < MAX_CYLINDER_COUNT; i++) {
-		unregisterOutputIfPinOrModeChanged(enginePins.injectors[i], injectionPins[i], injectionPinMode);
-		unregisterOutputIfPinOrModeChanged(enginePins.injectorsStage2[i], injectionPinsStage2[i], injectionPinMode);
+		releaseUnlessConfiguredAs(
+				enginePins.injectors[i], engineConfiguration->injectionPins[i], engineConfiguration->injectionPinMode);
+		releaseUnlessConfiguredAs(
+				enginePins.injectorsStage2[i],
+				engineConfiguration->injectionPinsStage2[i],
+				engineConfiguration->injectionPinMode);
 	}
 }
 
@@ -294,7 +294,8 @@ void EnginePins::startIgnitionPins() {
 	// Pins are started before prepareOutputSignals() caches the count, so derive from firing order.
 	for (size_t i = 0; i < getFiringOrderLength(); i++) {
 		NamedOutputPin* trailingOutput = &enginePins.trailingCoils[i];
-		if (isPinOrModeChanged(trailingCoilPins[i], ignitionPinMode)) {
+		if (!trailingOutput->isConfiguredAs(
+					engineConfiguration->trailingCoilPins[i], engineConfiguration->ignitionPinMode)) {
 			trailingOutput->initPin(
 					trailingOutput->getName(),
 					engineConfiguration->trailingCoilPins[i],
@@ -302,7 +303,7 @@ void EnginePins::startIgnitionPins() {
 		}
 
 		NamedOutputPin* output = &enginePins.coils[i];
-		if (isPinOrModeChanged(ignitionPins[i], ignitionPinMode)) {
+		if (!output->isConfiguredAs(engineConfiguration->ignitionPins[i], engineConfiguration->ignitionPinMode)) {
 			output->initPin(
 					output->getName(), engineConfiguration->ignitionPins[i], engineConfiguration->ignitionPinMode);
 		}
@@ -316,13 +317,14 @@ void EnginePins::startInjectionPins() {
 	// Pins are started before prepareOutputSignals() caches the count, so derive from firing order.
 	for (size_t i = 0; i < getFiringOrderLength(); i++) {
 		NamedOutputPin* output = &enginePins.injectors[i];
-		if (isPinOrModeChanged(injectionPins[i], injectionPinMode)) {
+		if (!output->isConfiguredAs(engineConfiguration->injectionPins[i], engineConfiguration->injectionPinMode)) {
 			output->initPin(
 					output->getName(), engineConfiguration->injectionPins[i], engineConfiguration->injectionPinMode);
 		}
 
 		output = &enginePins.injectorsStage2[i];
-		if (isPinOrModeChanged(injectionPinsStage2[i], injectionPinMode)) {
+		if (!output->isConfiguredAs(
+					engineConfiguration->injectionPinsStage2[i], engineConfiguration->injectionPinMode)) {
 			output->initPin(
 					output->getName(),
 					engineConfiguration->injectionPinsStage2[i],
@@ -413,6 +415,14 @@ void InjectorOutputPin::reset() {
 
 bool OutputPin::isInitialized() const {
 	return isBrainPinValid(m_brainPin);
+}
+
+bool OutputPin::isConfiguredAs(brain_pin_e brainPin, pin_output_mode_e outputMode) const {
+	if (!isBrainPinValid(brainPin)) {
+		return !isInitialized();
+	}
+
+	return m_brainPin == brainPin && m_mode == outputMode;
 }
 
 void OutputPin::toggle() {

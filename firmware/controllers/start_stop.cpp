@@ -12,7 +12,7 @@ void startStartStopButton(const engine_configuration_s* prev) {
 		startStopButtonDebounce.init(
 				threshold, engineConfiguration->startStopButtonPin, engineConfiguration->startStopButtonMode);
 	} else {
-		// The pin follows the configuration through ButtonDebounce::startConfigurationList() on a burn.
+		// The pin follows the configuration through the "button inputs" step on a burn.
 		// Only the debounce time needs updating, without resetting the debounce state.
 		startStopButtonDebounce.setThreshold(threshold);
 	}

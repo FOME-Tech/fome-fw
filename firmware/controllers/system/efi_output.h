@@ -42,6 +42,9 @@ public:
 
 	bool isInitialized() const;
 
+	// Whether this output already drives brainPin in outputMode, or, for an unassigned brainPin, drives nothing
+	bool isConfiguredAs(brain_pin_e brainPin, pin_output_mode_e outputMode) const;
+
 	bool getAndSet(int logicValue);
 	TEST_VIRTUAL void setValue(int logicValue);
 	void toggle();

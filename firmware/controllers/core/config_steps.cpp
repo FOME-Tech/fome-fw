@@ -27,9 +27,14 @@
 #include "boost_control.h"
 #include "vvt.h"
 #include "idle_hardware.h"
+#include "debounce.h"
 
 static constexpr ConfigStep configSteps[] = {
-// Hardware phase: initHardware()
+		// Hardware phase: initHardware()
+
+		// First, so that it stops after and starts before everything that drives one of these pins
+		{"output pins", BootPhase::Hardware, ApplyWhen::Immediately, stopOutputPins, startOutputPins, nullptr},
+
 #if EFI_SOFTWARE_KNOCK
 		{"software knock", BootPhase::Hardware, ApplyWhen::Immediately, nullptr, startSoftwareKnock, nullptr},
 #endif // EFI_SOFTWARE_KNOCK
@@ -88,6 +93,10 @@ static constexpr ConfigStep configSteps[] = {
 #endif
 
 		{"start/stop button", BootPhase::Controller, ApplyWhen::Immediately, nullptr, startStartStopButton, nullptr},
+
+		// The buttons are set up by their own init() at startup (the start/stop button above, initSensors()); a burn
+		// moves them to their new pins
+		{"button inputs", BootPhase::Controller, ApplyWhen::Immediately, stopButtonInputs, startButtonInputs, nullptr},
 };
 
 static ConfigSequence sequence(configSteps);

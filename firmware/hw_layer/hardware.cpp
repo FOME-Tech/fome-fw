@@ -141,13 +141,7 @@ void applyNewHardwareSettings() {
 	 * restart only relevant settings were changes.
 	 *
 	 */
-	ButtonDebounce::stopConfigurationList();
-
 	stopHardware();
-
-	enginePins.unregisterPins();
-
-	ButtonDebounce::startConfigurationList();
 
 	/*******************************************
 	 * Start everything back with new settings *
@@ -158,8 +152,6 @@ void applyNewHardwareSettings() {
 #endif /* EFI_SHAFT_POSITION_INPUT */
 
 	startHardware();
-
-	enginePins.startPins();
 
 #if EFI_EMULATE_POSITION_SENSORS
 	startTriggerEmulatorPins();
@@ -255,9 +247,8 @@ void initHardware() {
 	enginePins.sdCsPin.initPin("SD CS", engineConfiguration->sdCardCsPin);
 #endif /* HAL_USE_SPI */
 
-#if EFI_ENGINE_CONTROL
-	enginePins.startPins();
-#endif /* EFI_ENGINE_CONTROL */
+	// Output pins, software knock, CAN, CAN VSS and IMU: see config_steps.cpp. The output pins depend on smart GPIO.
+	configStepsBoot(BootPhase::Hardware);
 
 #if EFI_MC33816
 	initMc33816();
@@ -266,9 +257,6 @@ void initHardware() {
 #if EFI_MAX_31855
 	initMax31855();
 #endif /* EFI_MAX_31855 */
-
-	// Software knock, CAN, CAN VSS and IMU: see config_steps.cpp
-	configStepsBoot(BootPhase::Hardware);
 
 #if EFI_SHAFT_POSITION_INPUT
 	updateTriggerInputPins();

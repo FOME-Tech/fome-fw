@@ -262,3 +262,73 @@ TEST(ConfigChange, VvtPinAssignedMovedRemoved) {
 	incrementGlobalConfigurationVersion();
 	EXPECT_FALSE(pin.isInitialized());
 }
+
+// A burn that doesn't change an output's pin leaves the output alone: still held, still at its level
+TEST(ConfigChange, OutputPinUnchangedKeepsState) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->fuelPumpPin = Gpio::G5; });
+	auto& pin = enginePins.fuelPumpRelay;
+	ASSERT_TRUE(pin.isInitialized());
+
+	pin.setValue(1);
+	ASSERT_TRUE(efiReadPin(Gpio::G5));
+
+	engineConfiguration->tachPulsePerRev = 3;
+	incrementGlobalConfigurationVersion();
+
+	EXPECT_TRUE(pin.isInitialized());
+	EXPECT_TRUE(pin.getLogicValue());
+	EXPECT_TRUE(efiReadPin(Gpio::G5));
+}
+
+// Moving an output drives the new pin, and no longer the old one
+TEST(ConfigChange, OutputPinMoved) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->fuelPumpPin = Gpio::G5; });
+	auto& pin = enginePins.fuelPumpRelay;
+
+	engineConfiguration->fuelPumpPin = Gpio::G6;
+	incrementGlobalConfigurationVersion();
+	ASSERT_TRUE(pin.isInitialized());
+
+	pin.setValue(1);
+	EXPECT_TRUE(efiReadPin(Gpio::G6));
+	EXPECT_FALSE(efiReadPin(Gpio::G5));
+
+	engineConfiguration->fuelPumpPin = Gpio::Unassigned;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(pin.isInitialized());
+}
+
+// Changing only an output's mode sets it up again in the new mode
+TEST(ConfigChange, OutputPinModeChanged) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->fuelPumpPin = Gpio::G5; });
+	auto& pin = enginePins.fuelPumpRelay;
+	ASSERT_FALSE(efiReadPin(Gpio::G5));
+
+	engineConfiguration->fuelPumpPinMode = OM_INVERTED;
+	incrementGlobalConfigurationVersion();
+
+	// Off, which an inverted output drives high
+	EXPECT_TRUE(pin.isInitialized());
+	EXPECT_FALSE(pin.getLogicValue());
+	EXPECT_TRUE(efiReadPin(Gpio::G5));
+}
+
+// Turning boost control off by burn leaves its output held and low, not wherever the last PWM edge left it
+TEST(ConfigChange, BoostDisabledLeavesOutputLow) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
+		cfg->isBoostControlEnabled = true;
+		cfg->boostControlPin = Gpio::G2;
+	});
+	auto& pin = enginePins.boostPin;
+	ASSERT_TRUE(pin.isInitialized());
+
+	// The PWM left it high
+	pin.setValue(1);
+
+	engineConfiguration->isBoostControlEnabled = false;
+	incrementGlobalConfigurationVersion();
+
+	EXPECT_TRUE(pin.isInitialized());
+	EXPECT_FALSE(pin.getLogicValue());
+	EXPECT_FALSE(efiReadPin(Gpio::G2));
+}

@@ -45,15 +45,18 @@ public:
 
 private:
 	const char* const m_registrationName;
-	bool isPinConfigurationChanged();
+	brain_pin_e configuredPin() const;
+	pin_output_mode_e configuredMode() const;
 };
 class EnginePins {
 public:
 	EnginePins();
+	// Claim and set up each output as the configuration wants it, if it isn't already
 	void startPins();
 	void reset();
 	static void debug();
 	bool stopPins();
+	// Release each output the configuration no longer wants exactly as it is
 	void unregisterPins();
 	RegisteredOutputPin mainRelay;
 	/**
@@ -115,6 +118,10 @@ private:
 	void stopInjectionPins();
 	void stopIgnitionPins();
 };
+
+// The "output pins" configuration step (config_steps.cpp): everything in EnginePins that follows the configuration
+void stopOutputPins(const engine_configuration_s* prev);
+void startOutputPins(const engine_configuration_s* prev);
 
 #endif /* __cplusplus */
 
