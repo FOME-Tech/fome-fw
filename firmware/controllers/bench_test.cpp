@@ -507,7 +507,6 @@ void executeTSCommand(uint16_t subsystem, uint16_t index) {
 			firmwareError("Unexpected bench subsystem %d %d", subsystem, index);
 	}
 }
-}
 
 void initBenchTest() {
 	addConsoleAction("fuelpumpbench", fuelPumpBench);
