@@ -128,6 +128,7 @@ TEST(ConfigChange, CylinderTimingOffsetUpdatesOddFire) {
 
 #include "gppwm.h"
 #include "trigger_emulator_algo.h"
+#include "trigger_input.h"
 
 // An on-off GPPWM channel whose table always asks for 100%
 static void setUpGppwmChannel(gppwm_channel& cfg, brain_pin_e pin, uint16_t frequency) {
@@ -411,4 +412,34 @@ TEST(ConfigChange, TriggerEmulatorPinsFollowPins) {
 	incrementGlobalConfigurationVersion();
 	EXPECT_FALSE(crank.isInitialized());
 	EXPECT_FALSE(cam.isInitialized());
+}
+
+// A trigger input is only turned off and on again when its pin changes: an unrelated burn leaves the crank input
+// listening
+TEST(ConfigChange, TriggerInputsFollowPins) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
+		cfg->triggerInputPins[0] = Gpio::C6;
+		cfg->triggerInputPins[1] = Gpio::Unassigned;
+		cfg->camInputs[0] = Gpio::E11;
+	});
+	EXPECT_EQ(Gpio::C6, getTriggerInputPin(0, true));
+	EXPECT_EQ(Gpio::Unassigned, getTriggerInputPin(1, true));
+	EXPECT_EQ(Gpio::E11, getTriggerInputPin(0, false));
+
+	engineConfiguration->tachPulsePerRev = 3;
+	incrementGlobalConfigurationVersion();
+	EXPECT_EQ(Gpio::C6, getTriggerInputPin(0, true));
+
+	// Crank moves onto the cam's old pin, and the cam moves on, in one burn
+	engineConfiguration->triggerInputPins[0] = Gpio::E11;
+	engineConfiguration->camInputs[0] = Gpio::E12;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(hasFirmwareError());
+	EXPECT_EQ(Gpio::E11, getTriggerInputPin(0, true));
+	EXPECT_EQ(Gpio::E12, getTriggerInputPin(0, false));
+
+	engineConfiguration->camInputs[0] = Gpio::Unassigned;
+	incrementGlobalConfigurationVersion();
+	EXPECT_EQ(Gpio::Unassigned, getTriggerInputPin(0, false));
+	EXPECT_EQ(Gpio::E11, getTriggerInputPin(0, true));
 }

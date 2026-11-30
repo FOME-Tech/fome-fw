@@ -18,8 +18,6 @@
 #include "smart_gpio.h"
 #include "eficonsole.h"
 #include "console_io.h"
-#include "idle_thread.h"
-#include "clutch_state.h"
 #include "config_steps.h"
 
 #if EFI_PROD_CODE
@@ -28,7 +26,6 @@
 
 #include "trigger_central.h"
 #include "gitversion.h"
-#include "trigger_emulator_algo.h"
 #include "software_knock.h"
 #include "trigger_scope.h"
 #include "init.h"
@@ -126,27 +123,6 @@ void startFastAdcChannels(const engine_configuration_s* prev) {
 #endif /* MODULE_MAP_AVERAGING */
 }
 
-/**
- * this method is NOT currently invoked on ECU start
- * todo: maybe start invoking this method on ECU start so that peripheral start-up initialization and restart are
- * unified?
- */
-
-void applyNewHardwareSettings() {
-	/**
-	 * All 'stop' methods need to go before we begin starting pins.
-	 *
-	 * We take settings from 'activeConfiguration' not 'engineConfiguration' while stopping hardware.
-	 * Some hardware is restart unconditionally on change of parameters while for some systems we make extra effort and
-	 * restart only relevant settings were changes.
-	 *
-	 */
-#if EFI_SHAFT_POSITION_INPUT
-	updateTriggerInputPins();
-	validateTriggerInputs();
-#endif /* EFI_SHAFT_POSITION_INPUT */
-}
-
 // Weak link a stub so that every board doesn't have to implement this function
 __attribute__((weak)) void boardInitHardware() {}
 
@@ -215,7 +191,7 @@ void initHardware() {
 	enginePins.sdCsPin.initPin("SD CS", engineConfiguration->sdCardCsPin);
 #endif /* HAL_USE_SPI */
 
-	// Output pins, software knock, CAN, CAN VSS and IMU: see config_steps.cpp. The output pins depend on smart GPIO.
+	// Output pins, trigger inputs, CAN, ...: see config_steps.cpp. The output pins depend on smart GPIO.
 	configStepsBoot(BootPhase::Hardware);
 
 #if EFI_MC33816
@@ -225,11 +201,6 @@ void initHardware() {
 #if EFI_MAX_31855
 	initMax31855();
 #endif /* EFI_MAX_31855 */
-
-#if EFI_SHAFT_POSITION_INPUT
-	updateTriggerInputPins();
-	validateTriggerInputs();
-#endif /* EFI_SHAFT_POSITION_INPUT */
 
 	efiPrintf("initHardware() OK!");
 }

@@ -10,111 +10,81 @@
 
 #if (EFI_SHAFT_POSITION_INPUT) || defined(__DOXYGEN__)
 
-int extiTriggerTurnOnInputPin(const char* msg, int index, bool isTriggerShaft);
+bool extiTriggerTurnOnInputPin(const char* msg, int index, bool isTriggerShaft);
 void extiTriggerTurnOffInputPin(brain_pin_e brainPin);
 
-enum triggerType {
-	TRIGGER_NONE,
-	TRIGGER_EXTI,
-};
+// The pin each input has turned on, or Unassigned: a burn compares the configuration with these, so it only touches
+// an input whose pin changed
+static_assert(Gpio::Unassigned == static_cast<brain_pin_e>(0));
+static brain_pin_e shaftPins[TRIGGER_INPUT_PIN_COUNT];
+static brain_pin_e camPins[CAM_INPUTS_COUNT];
 
-static triggerType shaftTriggerType[TRIGGER_INPUT_PIN_COUNT];
-static triggerType camTriggerType[CAM_INPUTS_COUNT];
+static const char* const shaftNames[] = {"Trigger #1", "Trigger #2", "Trigger #3"};
+static const char* const camNames[] = {"Cam B1I", "Cam B1E", "Cam B2I", "Cam B2E"};
+static_assert(efi::size(shaftNames) >= TRIGGER_INPUT_PIN_COUNT);
+static_assert(efi::size(camNames) >= CAM_INPUTS_COUNT);
 
-static int turnOnTriggerInputPin(const char* msg, int index, bool isTriggerShaft) {
-	brain_pin_e brainPin =
-			isTriggerShaft ? engineConfiguration->triggerInputPins[index] : engineConfiguration->camInputs[index];
-
-	if (isTriggerShaft) {
-		shaftTriggerType[index] = TRIGGER_NONE;
-	} else {
-		camTriggerType[index] = TRIGGER_NONE;
-	}
-
-	if (!isBrainPinValid(brainPin)) {
-		return 0;
+static void stopInput(brain_pin_e& held, brain_pin_e wanted) {
+	if (!isBrainPinValid(held) || held == wanted) {
+		return;
 	}
 
 #if EFI_PROD_CODE
-	/* ... then EXTI */
-	if (extiTriggerTurnOnInputPin(msg, index, isTriggerShaft) >= 0) {
-		if (isTriggerShaft) {
-			shaftTriggerType[index] = TRIGGER_EXTI;
-		} else {
-			camTriggerType[index] = TRIGGER_EXTI;
-		}
-		return 0;
-	}
-
-	firmwareError(ObdCode::CUSTOM_ERR_NOT_INPUT_PIN, "%s: Not input pin %s", msg, hwPortname(brainPin));
+	extiTriggerTurnOffInputPin(held);
 #endif
 
-	return -1;
+	held = Gpio::Unassigned;
 }
 
-static void turnOffTriggerInputPin(int index, bool isTriggerShaft) {
-	brain_pin_e brainPin =
-			isTriggerShaft ? activeConfiguration.triggerInputPins[index] : activeConfiguration.camInputs[index];
+static void startInput(brain_pin_e& held, brain_pin_e wanted, const char* msg, int index, bool isTriggerShaft) {
+	if (!isBrainPinValid(wanted) || held == wanted) {
+		return;
+	}
 
 #if EFI_PROD_CODE
-	if (isTriggerShaft) {
-		if (shaftTriggerType[index] == TRIGGER_EXTI) {
-			extiTriggerTurnOffInputPin(brainPin);
-		}
-
-		shaftTriggerType[index] = TRIGGER_NONE;
-	} else {
-		if (camTriggerType[index] == TRIGGER_EXTI) {
-			extiTriggerTurnOffInputPin(brainPin);
-		}
-
-		camTriggerType[index] = TRIGGER_NONE;
+	if (!extiTriggerTurnOnInputPin(msg, index, isTriggerShaft)) {
+		firmwareError(ObdCode::CUSTOM_ERR_NOT_INPUT_PIN, "%s: Not input pin %s", msg, hwPortname(wanted));
+		return;
 	}
-#else  // EFI_PROD_CODE
-	UNUSED(brainPin);
-#endif // EFI_PROD_CODE
+#else
+	(void)msg;
+	(void)index;
+	(void)isTriggerShaft;
+#endif
+
+	held = wanted;
 }
 
-static void stopTriggerInputPins() {
+void stopTriggerInputs(const engine_configuration_s* /*prev*/) {
 	for (int i = 0; i < TRIGGER_INPUT_PIN_COUNT; i++) {
-		if (isConfigurationChanged(triggerInputPins[i])) {
-			turnOffTriggerInputPin(i, true);
-		}
-	}
-	for (int i = 0; i < CAM_INPUTS_COUNT; i++) {
-		if (isConfigurationChanged(camInputs[i])) {
-			turnOffTriggerInputPin(i, false);
-		}
-	}
-}
-
-static const char* const camNames[] = {"Cam B1I", "Cam B1E", "Cam B2I", "Cam B2E"};
-
-static void startTriggerInputPins() {
-	for (int i = 0; i < TRIGGER_INPUT_PIN_COUNT; i++) {
-		if (isConfigurationChanged(triggerInputPins[i])) {
-			const char* msg = (i == 0 ? "Trigger #1" : (i == 1 ? "Trigger #2" : "Trigger #3"));
-			turnOnTriggerInputPin(msg, i, true);
-		}
+		stopInput(shaftPins[i], engineConfiguration->triggerInputPins[i]);
 	}
 
 	for (int i = 0; i < CAM_INPUTS_COUNT; i++) {
-		if (isConfigurationChanged(camInputs[i])) {
-			turnOnTriggerInputPin(camNames[i], i, false);
-		}
+		stopInput(camPins[i], engineConfiguration->camInputs[i]);
 	}
 }
 
-void updateTriggerInputPins() {
+void startTriggerInputs(const engine_configuration_s* /*prev*/) {
+	validateTriggerInputs();
+
 	if (hasFirmwareError()) {
 		return;
 	}
 
-	// first we will turn off all the changed pins
-	stopTriggerInputPins();
+	for (int i = 0; i < TRIGGER_INPUT_PIN_COUNT; i++) {
+		startInput(shaftPins[i], engineConfiguration->triggerInputPins[i], shaftNames[i], i, true);
+	}
 
-	// then we will enable all the changed pins
-	startTriggerInputPins();
+	for (int i = 0; i < CAM_INPUTS_COUNT; i++) {
+		startInput(camPins[i], engineConfiguration->camInputs[i], camNames[i], i, false);
+	}
 }
+
+#if EFI_UNIT_TEST
+brain_pin_e getTriggerInputPin(int index, bool isTriggerShaft) {
+	return isTriggerShaft ? shaftPins[index] : camPins[index];
+}
+#endif
 
 #endif /* EFI_SHAFT_POSITION_INPUT */

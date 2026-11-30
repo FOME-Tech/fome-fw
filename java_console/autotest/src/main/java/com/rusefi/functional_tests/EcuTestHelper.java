@@ -18,6 +18,8 @@ import com.rusefi.io.LinkManager;
 import com.rusefi.waves.EngineReport;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -26,6 +28,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static com.devexperts.logging.Logging.getLogging;
 import static com.rusefi.IoUtil.*;
@@ -40,6 +44,7 @@ public class EcuTestHelper {
     private static final Logging log = getLogging(EcuTestHelper.class);
     private static final int BURN_FLASH_TIMEOUT_SEC = 10;
     private static final int TEXT_TIMEOUT_SEC = 5;
+    private static final Pattern PIN_OWNER = Pattern.compile("^pin (.+): (.+)$");
     private static final int COMMUNICATION_TIMEOUT_SEC = 60;
 
     public static int currentEngineType;
@@ -270,6 +275,38 @@ public class EcuTestHelper {
             MessagesCentral.getInstance().removeListener(listener);
         }
         return Double.parseDouble(value.get());
+    }
+
+    /**
+     * Pin name -> owner, from the {@code pins} console text (each held pin as "pin NAME: OWNER", then a "Total pins
+     * used" line). Pins are named as TunerStudio names them on boards that have names ("Digital 3").
+     */
+    public Map<String, String> getPinOwners() {
+        Map<String, String> owners = new HashMap<>();
+        CountDownLatch done = new CountDownLatch(1);
+        MessagesCentral.MessageListener listener = (clazz, message) -> {
+            Matcher m = PIN_OWNER.matcher(message);
+            if (m.find()) {
+                synchronized (owners) {
+                    owners.put(m.group(1), m.group(2));
+                }
+            } else if (message.startsWith("Total pins used")) {
+                done.countDown();
+            }
+        };
+        MessagesCentral.getInstance().addListener(listener);
+        try {
+            sendCommand("pins");
+            if (!done.await(TEXT_TIMEOUT_SEC, TimeUnit.SECONDS))
+                throw new IllegalStateException("No end to the pins text in " + TEXT_TIMEOUT_SEC + "s");
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        } finally {
+            MessagesCentral.getInstance().removeListener(listener);
+        }
+        synchronized (owners) {
+            return new HashMap<>(owners);
+        }
     }
 
     /**

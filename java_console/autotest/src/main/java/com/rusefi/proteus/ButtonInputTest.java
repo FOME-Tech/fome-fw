@@ -9,7 +9,6 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -38,7 +37,6 @@ public class ButtonInputTest extends RusefiTestBase {
     private static final int SETTLE_MS = 3000;
 
     private static final Pattern PHYSICAL = Pattern.compile("physical state (\\d+) value (\\d+)");
-    private static final Pattern PIN = Pattern.compile("^pin (.+): (.+)$");
 
     @Before
     public void setUpLevels() {
@@ -83,7 +81,7 @@ public class ButtonInputTest extends RusefiTestBase {
         ecu.setField(Fields.ACSWITCH, Rig.NONE);
         ecu.burn();
         assertPhysicalState("unassigned", false);
-        Map<String, String> pins = pinOwners();
+        Map<String, String> pins = ecu.getPinOwners();
         assertNotEquals("Digital 3 released once unassigned: " + pins, BUTTON, pins.get(Rig.FREQUENCY_A_IN));
         assertNotEquals("Digital 4 not held once unassigned: " + pins, BUTTON, pins.get(Rig.FREQUENCY_B_IN));
     }
@@ -95,7 +93,7 @@ public class ButtonInputTest extends RusefiTestBase {
         assertButton(what, expectOn);
 
         String other = input.equals(Rig.FREQUENCY_A_IN) ? Rig.FREQUENCY_B_IN : Rig.FREQUENCY_A_IN;
-        Map<String, String> pins = pinOwners();
+        Map<String, String> pins = ecu.getPinOwners();
         assertEquals(what + ": " + input + " held by the button: " + pins, BUTTON, pins.get(input));
         assertNotEquals(what + ": " + other + " released: " + pins, BUTTON, pins.get(other));
     }
@@ -155,37 +153,6 @@ public class ButtonInputTest extends RusefiTestBase {
             MessagesCentral.getInstance().removeListener(listener);
         }
         return result.get();
-    }
-
-    /**
-     * Pin name -> owner, from the {@code pins} text, which ends with a "Total pins used" line
-     */
-    private Map<String, String> pinOwners() {
-        Map<String, String> owners = new HashMap<>();
-        CountDownLatch done = new CountDownLatch(1);
-        MessagesCentral.MessageListener listener = (clazz, message) -> {
-            Matcher m = PIN.matcher(message);
-            if (m.find()) {
-                synchronized (owners) {
-                    owners.put(m.group(1), m.group(2));
-                }
-            } else if (message.startsWith("Total pins used")) {
-                done.countDown();
-            }
-        };
-        MessagesCentral.getInstance().addListener(listener);
-        try {
-            ecu.sendCommand("pins");
-            if (!done.await(TEXT_TIMEOUT_SEC, TimeUnit.SECONDS))
-                throw new AssertionError("No end to the pins text in " + TEXT_TIMEOUT_SEC + "s");
-        } catch (InterruptedException e) {
-            throw new IllegalStateException(e);
-        } finally {
-            MessagesCentral.getInstance().removeListener(listener);
-        }
-        synchronized (owners) {
-            return new HashMap<>(owners);
-        }
     }
 
     private static void sleep(int ms) {

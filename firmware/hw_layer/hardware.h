@@ -40,8 +40,6 @@ brain_pin_e getSckPin(spi_device_e device);
 
 #ifdef __cplusplus
 
-void applyNewHardwareSettings();
-
 struct engine_configuration_s;
 
 // Configuration sequence step, see config_steps.cpp: the ADC channels sampled at the fast rate for MAP

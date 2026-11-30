@@ -5,8 +5,8 @@
  * burn both run through this list, see config_sequence.h.
  *
  * Subsystems not listed here yet are still started by their init functions in initHardware() and
- * commonInitEngineController(), and reconfigured (or not) by applyNewHardwareSettings() and the
- * onConfigurationChange hooks.
+ * commonInitEngineController(), and reconfigured (or not) by the callbacks in
+ * incrementGlobalConfigurationVersion() and the modules' onConfigurationChange hooks.
  */
 
 #include "pch.h"
@@ -31,6 +31,7 @@
 #include "idle_thread.h"
 #include "clutch_state.h"
 #include "trigger_emulator_algo.h"
+#include "trigger_input.h"
 
 static constexpr ConfigStep configSteps[] = {
 		// Hardware phase: initHardware()
@@ -49,6 +50,10 @@ static constexpr ConfigStep configSteps[] = {
 
 		{"pedal switches", BootPhase::Hardware, ApplyWhen::Immediately, stopPedalPins, startPedalPins, nullptr},
 		{"clutch switches", BootPhase::Hardware, ApplyWhen::Immediately, stopClutchPins, startClutchPins, nullptr},
+
+#if EFI_SHAFT_POSITION_INPUT
+		{"trigger inputs", BootPhase::Hardware, ApplyWhen::Immediately, stopTriggerInputs, startTriggerInputs, nullptr},
+#endif // EFI_SHAFT_POSITION_INPUT
 
 #if EFI_SOFTWARE_KNOCK
 		{"software knock", BootPhase::Hardware, ApplyWhen::Immediately, nullptr, startSoftwareKnock, nullptr},

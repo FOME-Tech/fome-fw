@@ -140,11 +140,9 @@ void incrementGlobalConfigurationVersion() {
 		return;
 	}
 
-	// The configuration sequence (config_steps.cpp) stops what's changing before anything below starts,
-	// and starts again after it, so pins can move between it and what isn't in it yet
+	// The configuration sequence (config_steps.cpp) stops what's changing before anything below runs,
+	// and starts again after it
 	configStepsBeginChange(&activeConfiguration);
-
-	applyNewHardwareSettings();
 
 	boardOnConfigurationChange(&activeConfiguration);
 
