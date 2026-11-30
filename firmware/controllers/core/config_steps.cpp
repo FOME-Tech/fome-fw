@@ -47,8 +47,6 @@ static constexpr ConfigStep configSteps[] = {
 		{"cylinder layout", BootPhase::Controller, ApplyWhen::Immediately, nullptr, startCylinderLayout, nullptr},
 #endif // EFI_ENGINE_CONTROL
 
-// Unit tests mock sensors individually instead
-#if !EFI_UNIT_TEST
 		{"sensors",
 		 BootPhase::Controller,
 		 ApplyWhen::Immediately,
@@ -57,7 +55,6 @@ static constexpr ConfigStep configSteps[] = {
 		 nullptr},
 		// Follows the MAP sensor's input
 		{"fast ADC channels", BootPhase::Controller, ApplyWhen::Immediately, nullptr, startFastAdcChannels, nullptr},
-#endif // EFI_UNIT_TEST
 
 		{"GPPWM", BootPhase::Controller, ApplyWhen::Immediately, stopGpPwm, startGpPwm, nullptr},
 		{"tachometer", BootPhase::Controller, ApplyWhen::Immediately, stopTachometer, startTachometer, nullptr},

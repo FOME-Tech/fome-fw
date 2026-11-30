@@ -26,6 +26,7 @@ static void postToFuncSensor(Sensor* s, float value) {
 TEST(SensorInit, Tps) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 	engineConfiguration->tpsMin = 200; // 1 volt
 	engineConfiguration->tpsMax = 800; // 4 volts
 
@@ -51,6 +52,7 @@ TEST(SensorInit, Tps) {
 
 TEST(SensorInit, TpsValuesTooClose) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	// Should fail, 0.49 volts apart
 	engineConfiguration->tpsMin = 200; // 1.00 volt
@@ -98,6 +100,7 @@ TEST(SensorInit, TpsValuesTooClose) {
 
 TEST(SensorInit, TpsBadCalibrationRawStillAvailable) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	// Calibration values too close together (bad calibration)
 	engineConfiguration->tpsMin = 200; // 1.00 volt
@@ -123,6 +126,7 @@ TEST(SensorInit, TpsBadCalibrationRawStillAvailable) {
 
 TEST(SensorInit, TpsRedundantWithBothSensors) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	// Configure both primary and secondary TPS
 	engineConfiguration->tpsMin = 200; // 1 volt
@@ -152,6 +156,7 @@ TEST(SensorInit, TpsRedundantWithBothSensors) {
 
 TEST(SensorInit, TpsPrimaryOnlyNoSecondary) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	// Only primary configured (secondary channel left as EFI_ADC_NONE)
 	engineConfiguration->tpsMin = 200; // 1 volt
@@ -176,6 +181,7 @@ TEST(SensorInit, TpsPrimaryOnlyNoSecondary) {
 
 TEST(SensorInit, TpsIdenticalSensorsRejected) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	// Configure both primary and secondary with identical calibration
 	engineConfiguration->tpsMin = 200;
@@ -192,6 +198,7 @@ TEST(SensorInit, TpsIdenticalSensorsRejected) {
 
 TEST(SensorInit, TpsDeinitReinit) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	engineConfiguration->tpsMin = 200;
 	engineConfiguration->tpsMax = 800;
@@ -306,6 +313,7 @@ TEST(SensorInit, ClutchPositionInverted) {
 
 TEST(SensorInit, DriverIntentNoPedal) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	// We have no pedal - so we should get the TPS
 	engineConfiguration->throttlePedalPositionAdcChannel = EFI_ADC_NONE;
@@ -326,6 +334,7 @@ TEST(SensorInit, DriverIntentNoPedal) {
 
 TEST(SensorInit, DriverIntentWithPedal) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	// We have a pedal, so we should get it
 	engineConfiguration->throttlePedalPositionAdcChannel = EFI_ADC_0;
