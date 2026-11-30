@@ -391,14 +391,6 @@ void IdleController::onEngineStop() {
 	m_pid.reset();
 }
 
-void IdleController::onConfigurationChange(engine_configuration_s const* previousConfiguration) {
-#if !EFI_UNIT_TEST
-	if (!previousConfiguration || !m_pid.isSame(&previousConfiguration->idleRpmPid)) {
-		m_pid.reset();
-	}
-#endif
-}
-
 void IdleController::init() {
 	mightResetPid = false;
 	m_pid.initPidClass(&engineConfiguration->idleRpmPid);

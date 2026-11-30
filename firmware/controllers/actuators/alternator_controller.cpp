@@ -64,12 +64,6 @@ void AlternatorController::setOutput(expected<percent_t> outputValue) {
 	}
 }
 
-void AlternatorController::onConfigurationChange(engine_configuration_s const* previousConfiguration) {
-	if (!previousConfiguration || !alternatorPid.isSame(&previousConfiguration->alternatorControl)) {
-		alternatorPid.reset();
-	}
-}
-
 static ConfiguredPwm alternatorOutput(alternatorControl);
 
 static bool isAlternatorOutputWanted() {

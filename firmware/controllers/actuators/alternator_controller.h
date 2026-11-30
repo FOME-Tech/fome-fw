@@ -20,7 +20,6 @@ void startAlternatorOutput(const engine_configuration_s* prev);
 class AlternatorController : public EngineModule, public ClosedLoopController<float, percent_t> {
 public:
 	void onFastCallback() override;
-	void onConfigurationChange(engine_configuration_s const* previousConfiguration) override;
 
 protected:
 	expected<float> observePlant() const override;

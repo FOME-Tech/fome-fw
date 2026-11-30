@@ -24,10 +24,6 @@ public:
 		return m_hasInitBoost;
 	}
 
-	// Called when the configuration may have changed.  Controller will
-	// reset if necessary.
-	void onConfigurationChange(engine_configuration_s const* previousConfig) override;
-
 	// Helpers for individual parts of boost control
 	expected<float> observePlant() const override;
 	expected<float> getSetpoint() override;
@@ -49,7 +45,6 @@ private:
 	expected<float> m_lastTarget = unexpected;
 
 	bool m_hasInitBoost = false;
-	bool m_shouldResetPid = false;
 
 	percent_t getClosedLoopImpl(float target, float manifoldPressure);
 

@@ -34,12 +34,6 @@ void BoostController::resetLua() {
 	luaOpenLoopAdd = 0;
 }
 
-void BoostController::onConfigurationChange(engine_configuration_s const* previousConfig) {
-	if (!previousConfig || !m_pid.isSame(&previousConfig->boostPid)) {
-		m_shouldResetPid = true;
-	}
-}
-
 expected<float> BoostController::observePlant() const {
 	return Sensor::get(SensorType::Map);
 }
@@ -142,12 +136,6 @@ percent_t BoostController::getClosedLoopImpl(float target, float manifoldPressur
 	// If we're in open loop only mode, make no closed loop correction.
 	if (engineConfiguration->boostType != CLOSED_LOOP) {
 		return 0;
-	}
-
-	// Reset PID if requested
-	if (m_shouldResetPid) {
-		m_pid.reset();
-		m_shouldResetPid = false;
 	}
 
 	// If the engine isn't running, don't correct.

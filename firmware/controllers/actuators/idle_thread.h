@@ -72,7 +72,6 @@ public:
 	// CLOSED LOOP CORRECTION
 	float getClosedLoop(IIdleController::Phase phase, float rpm, float rpmRate, float targetRpm) override;
 
-	void onConfigurationChange(engine_configuration_s const* previousConfig) override final;
 	void onFastCallback() override final;
 	void onEngineStop() override final;
 

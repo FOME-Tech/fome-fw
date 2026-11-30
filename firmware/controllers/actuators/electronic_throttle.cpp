@@ -243,13 +243,7 @@ static pid_s* getPidForDcFunction(engine_configuration_s* cfg, dc_function_e fun
 	}
 }
 
-void EtbController::onConfigurationChange(engine_configuration_s* previousConfiguration) {
-	auto previousPid = getPidForDcFunction(previousConfiguration, m_function);
-
-	if (m_motor && !m_pid.isSame(previousPid)) {
-		m_shouldResetPid = true;
-	}
-
+void EtbController::onConfigurationChange(engine_configuration_s* /*previousConfiguration*/) {
 	doInitElectronicThrottle();
 }
 
