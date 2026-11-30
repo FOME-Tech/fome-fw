@@ -151,7 +151,8 @@ public:
 	explicit ConfiguredPwm(SimplePwm& pwm)
 		: m_pwm(pwm) {}
 
-	// For a step's stop: stop the PWM if it's running and no longer wanted
+	// For a step's stop: stop the PWM if it's running and no longer wanted, leaving its output inactive
+	// (as startup leaves a pin nothing drives). The output pin stays claimed while its pin setting does.
 	void stopIfUnwanted(bool wanted);
 
 	// For a step's start: start the PWM if it's wanted and not running. prev == nullptr starts from
@@ -170,5 +171,6 @@ public:
 
 private:
 	SimplePwm& m_pwm;
+	OutputPin* m_output = nullptr;
 	bool m_running = false;
 };

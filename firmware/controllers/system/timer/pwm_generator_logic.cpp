@@ -389,6 +389,10 @@ void ConfiguredPwm::stopIfUnwanted(bool wanted) {
 	if (m_running && !wanted) {
 		m_pwm.stop();
 		m_running = false;
+
+		// A stopped PWM leaves its output wherever the last edge put it, and ignores duty changes: a solenoid
+		// could stay energized. Safe from here: the PWM's timer callback writes nothing once stop is requested.
+		m_output->setValue(0);
 	}
 }
 
@@ -411,4 +415,5 @@ void ConfiguredPwm::startIfWanted(
 
 	// startSimplePwm refuses a frequency below 1 Hz (with a warning). NAN is fine: it starts paused.
 	m_running = !(frequency < 1);
+	m_output = output;
 }
