@@ -108,7 +108,7 @@ public class HardwareTriggerTest extends RusefiTestBase {
     private void moveCrank(String newOut, String newIn, String oldOut, String oldIn) {
         String what = "crank on " + newOut + " -> " + newIn;
         ecu.writeConfiguration(image -> {
-            Fields.TRIGGERSIMULATORPINS1.setValue(image, Fields.TRIGGERSIMULATORPINS1.enumIndex(newOut));
+            Fields.TRIGGERSIMULATORPINS1.setValue(image, outputPin(newOut));
             Fields.TRIGGERINPUTPINS1.setValue(image, Fields.TRIGGERINPUTPINS1.enumIndex(newIn));
         });
         ecu.burnWithoutWaitingForFlash();
@@ -127,6 +127,14 @@ public class HardwareTriggerTest extends RusefiTestBase {
         sleepSeconds(5);
         assertEquals("trigger errors once synced, " + what, errorsAfterSync, triggerErrors());
         assertSensorSettles("RPM still, " + what, Sensor.RPMValue, RPM, RPM * 0.05);
+    }
+
+    /**
+     * The stimulator's pins are plain Gpio fields, listed by MCU pin name ("PG5"), not by connector name: look the
+     * connector name up in an output pin field, whose list is indexed by the same Gpio value
+     */
+    private static int outputPin(String connectorName) {
+        return Fields.GPPWM1_PIN.enumIndex(connectorName);
     }
 
     private void startHardwareTrigger() {
