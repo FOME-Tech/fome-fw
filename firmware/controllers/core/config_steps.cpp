@@ -32,6 +32,7 @@
 #include "clutch_state.h"
 #include "trigger_emulator_algo.h"
 #include "trigger_input.h"
+#include "electronic_throttle.h"
 
 static void startBoard(const engine_configuration_s* /*prev*/) {
 	boardOnConfigurationChange();
@@ -129,7 +130,12 @@ static constexpr ConfigStep configSteps[] = {
 		// moves them to their new pins
 		{"button inputs", BootPhase::Controller, ApplyWhen::Immediately, stopButtonInputs, startButtonInputs, nullptr},
 
-		// Late phase: the end of commonInitEngineController()
+// Late phase: the end of commonInitEngineController()
+
+#if EFI_ELECTRONIC_THROTTLE_BODY
+		// After the sensors: a throttle without its pedal or TPS registered releases its motor
+		{"electronic throttle", BootPhase::Late, ApplyWhen::Immediately, nullptr, startElectronicThrottle, nullptr},
+#endif // EFI_ELECTRONIC_THROTTLE_BODY
 
 		// The modules' onConfigurationChange hooks: last, so they see everything else set up for the new configuration
 		{"modules", BootPhase::Late, ApplyWhen::Immediately, nullptr, startModules, nullptr},

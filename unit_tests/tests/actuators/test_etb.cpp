@@ -1310,3 +1310,30 @@ TEST_F(EtbJam, ignoreJamProtectionDisablesDetection) {
 	EXPECT_FALSE(hasStoredDtc(throttleJamCode));
 	EXPECT_FALSE(faultRevLimitAt(2000));
 }
+
+// One burn that assigns the pedal and the throttle together sets the throttle up with the pedal: the throttle
+// step runs after the sensors step registered it. (It used to run in between, saw no pedal, and left the throttle
+// released until the next burn.)
+TEST(etb, pedalAndThrottleAssignedInOneBurn) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
+		cfg->throttlePedalPositionAdcChannel = EFI_ADC_NONE;
+		cfg->etbFunctions[0] = DC_None;
+		cfg->etbFunctions[1] = DC_None;
+	});
+	ASSERT_FALSE(Sensor::hasSensor(SensorType::AcceleratorPedalPrimary));
+
+	StrictMock<MockEtb> mocks[ETB_COUNT];
+	for (int i = 0; i < ETB_COUNT; i++) {
+		engine->etbControllers[i] = &mocks[i];
+	}
+
+	EXPECT_CALL(mocks[0], init(DC_Throttle1, _, &engineConfiguration->etb, Ne(nullptr), true)).WillOnce(Return(true));
+	EXPECT_CALL(mocks[0], isEtbMode()).WillOnce(Return(true));
+	EXPECT_CALL(mocks[1], init(DC_None, nullptr, nullptr, _, true)).WillOnce(Return(false));
+
+	engineConfiguration->throttlePedalPositionAdcChannel = EFI_ADC_0;
+	engineConfiguration->etbFunctions[0] = DC_Throttle1;
+	incrementGlobalConfigurationVersion();
+
+	EXPECT_TRUE(Sensor::hasSensor(SensorType::AcceleratorPedalPrimary));
+}

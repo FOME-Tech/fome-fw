@@ -144,10 +144,6 @@ void incrementGlobalConfigurationVersion() {
 	// and starts again after it
 	configStepsBeginChange(&activeConfiguration);
 
-#if EFI_ELECTRONIC_THROTTLE_BODY
-	onConfigurationChangeElectronicThrottleCallback(&activeConfiguration);
-#endif /* EFI_ELECTRONIC_THROTTLE_BODY */
-
 #if EFI_SHAFT_POSITION_INPUT
 	onConfigurationChangeTriggerCallback();
 #endif /* EFI_SHAFT_POSITION_INPUT */
