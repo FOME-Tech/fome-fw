@@ -73,36 +73,14 @@ or
  - Instant RPM is now used automatically on triggers with 24 or more teeth per engine cycle (a 12 tooth crank wheel or better), instead of only when "Always use instant RPM" was enabled. RPM, and everything derived from it, now responds within a fraction of an engine cycle instead of once per cycle. The setting remains, and now forces instant RPM on triggers with fewer teeth than that.
 
 ### Fixed
- - More settings now take effect when burned instead of only after the ECU is power cycled. Previously, writing a tune from TunerStudio could leave the tachometer output, CAN vehicle speed, wheel speeds and brake switch, and MAP averaging not working until the next power cycle. Specifically:
-   - Assigning a tachometer output pin starts the tach output.
-   - Enabling CAN VSS or changing its type starts decoding vehicle speed, wheel speeds and the brake switch.
-   - Changing the MAP sensor input also moves MAP averaging and instant MAP to the new input.
-   - Aux speed sensors and Lua digital inputs no longer stop working after a burn with the engine stopped.
-   - Assigning a speedometer output pin starts the speedometer output.
-   - The alternator control output starts when its pin is assigned, and follows changes to its PWM frequency, which no longer asks for a power cycle.
-   - Turning on fan PWM mode, or changing the fan PWM frequency, takes effect.
-   - Changing the start/stop button's cranking time takes effect.
-   - Boost control starts when it's enabled or its output pin is assigned, turning it off stops the boost output, and its PWM frequency follows changes without asking for a power cycle.
-   - Turning on software knock, or changing the knock band or cylinder bore, takes effect.
-   - VVT outputs no longer briefly drop on every burn, and changing their pins or frequency no longer asks for a power cycle.
-   - The idle valve follows changes to its type (solenoid, double solenoid, stepper), pins and solenoid frequency, without asking for a power cycle. Previously switching valve type could leave the old one driven. Steppers on H-bridge or raw DC outputs still need a power cycle, and now ask for one.
-   - Unassigning an electronic throttle or other DC motor function (or removing the sensors it needs) stops that motor, instead of it carrying on with its old function until a power cycle. Function changes no longer ask for a power cycle; the H-bridge pins now do.
-   - CAN IMU data (acceleration, yaw rate) starts when the IMU type or CAN VSS is set.
-   - Changing the O2 heater or debug trigger sync output pin moves the output to the new pin.
-   - GPPWM outputs follow changes to their pin, frequency and on-off/PWM mode. Previously a channel whose pin was changed or removed kept driving the old pin until a power cycle (which also blocked using that pin for anything else), and a newly assigned channel did nothing until then.
-   - Aux analog inputs no longer ask for a power cycle; a burn already applies them.
-   - Sensor settings take effect as soon as they're burned, also while the engine is running. Previously a sensor change burned while the engine was running was ignored until the next burn with the engine stopped, or a power cycle.
-   - Burning no longer briefly drops sensors whose settings didn't change (TPS, pedal, flex and others), and the flex fuel and vehicle speed filters keep their state.
-   - Unassigning the vehicle speed sensor input (or another frequency input) clears its reading instead of leaving the last value until it times out.
-   - Adding an analog baro sensor while the onboard baro sensor is in use no longer causes a "Duplicate registration" error, and removing it switches back to the onboard sensor.
- - Turning an SPI bus off, or changing the SD card or accelerometer chip select pin, no longer cuts off the devices still running on it until the next power cycle. These settings, and the other onboard hardware settings that only apply at startup (SPI pins, smart GPIO chips, MAX31855, onboard baro pins, VR threshold outputs, MC33816 pins and injector drive settings), now ask for a power cycle in TunerStudio.
- - Changing the firing order or the per-cylinder timing offsets now takes effect as soon as it's burned. Previously the ECU kept using the old cylinder count and cylinder angles until it was rebooted (unless the trigger settings changed at the same time), which put fuel and spark events at the wrong angles.
+ - Many more settings now take effect as soon as they're burned, including while the engine is running, instead of only after a power cycle. This covers most outputs (tachometer, speedometer, alternator, boost, VVT, idle valve, fans, GPPWM, electronic throttle and other DC motors), sensors and CAN inputs (CAN VSS, CAN IMU, MAP averaging, knock), and the firing order and per-cylinder timing offsets. Previously writing a tune from TunerStudio could leave some of these not working, or still running on their old settings, until the ECU was rebooted.
+ - Changing or removing the pin for an output or sensor now releases the old pin straight away, instead of it carrying on being driven or read (and staying claimed, so it couldn't be used for anything else) until a power cycle. Burning also no longer briefly drops sensors and outputs whose settings didn't change.
+ - Settings that only apply at startup (SPI buses and pins, smart GPIO chips and other onboard hardware, some H-bridge and stepper pins) now ask for a power cycle in TunerStudio.
  - On STM32H7-based boards like Atlas, burning a tune could freeze the ECU for up to a second, missing ignition and injection with the engine running, or fail with a flash error. Fixed in #884
  - "Use fixed baro corr from MAP" now actually uses the MAP reading taken at power-up. Previously it always used 101.3 kPa, which is wrong at altitude. If the engine is already turning when the ECU starts, MAP is not used as baro.
  - "Ramp on return to idle" now starts the ramp from the RPM the engine is at when it returns to idle, instead of always from the idle entry threshold. Lifting off the throttle near idle speed no longer briefly raises the idle target several hundred RPM, which made the idle bounce.
  - Fix "re-adding element into event_queue" warnings (9011) after a spark is fired by the overdwell backup, for example when idle timing control steps timing up on entering idle. The queued spark event could also fire a second time.
  - The MAF filter was 4x faster than set on STM32H7 ECUs (Atlas) and 2x faster on all others. MAF setups that use the filter should divide "MAF filter parameter" by 4 (Atlas) or 2 (other ECUs) to keep the same behavior.
- - Changing or clearing the MAP 2, MAF, MAF 2 or fuel level sensor input no longer leaves the sensor reading its old pin (and the pin claimed) until the ECU is rebooted. MAF and fuel level input changes now take effect immediately, like other analog sensors
  - STM32F7 dual-bank ECUs no longer stall (potentially stopping the engine) when burning configuration with the engine running - configuration is now committed to flash when the engine is stopped #776
  - SD card log field names now include their category prefix (e.g. `Boost: Target` instead of just `Target`), matching the names shown in TunerStudio
  - Injector and ignition circuit fault codes now name the correct cylinder on boards with smart driver chips. Cylinder 1 previously reported P0202/P0352 instead of P0201/P0351, cylinders 10-12 reported nonsense codes, and cylinder 12 reported no code at all
