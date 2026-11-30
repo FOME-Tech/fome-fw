@@ -10,6 +10,7 @@ protected:
 
 	void TearDown() override {
 		Sensor::resetRegistry();
+		Sensor::inhibitTimeouts(false);
 	}
 };
 
@@ -147,4 +148,38 @@ TEST_F(SensorBasic, FindByName) {
 	ASSERT_EQ(SensorType::Tps1, findSensorTypeByName("tps1"));
 
 	ASSERT_EQ(SensorType::Invalid, findSensorTypeByName("bogus sensor"));
+}
+
+TEST_F(SensorBasic, InhibitedTimeoutsKeepOnlyFreshReadings) {
+	// MockSensor times out after 50ms
+	setTimeNowUs(1'000'000);
+	MockSensor stale(SensorType::Clt);
+	MockSensor fresh(SensorType::Tps1);
+
+	// An input that stopped long ago, and one still updating
+	stale.set(60);
+	advanceTimeUs(100'000);
+	fresh.set(40);
+	EXPECT_FALSE(stale.get());
+	EXPECT_TRUE(fresh.get());
+
+	// A flash write stalls the CPU for far longer than the timeout, so nothing updates
+	Sensor::inhibitTimeouts(true);
+	advanceTimeUs(2'500'000);
+
+	// Fresh when the write began: still valid
+	auto freshResult = fresh.get();
+	EXPECT_TRUE(freshResult);
+	EXPECT_FLOAT_EQ(40, freshResult.Value);
+
+	// Timed out already: its last reading doesn't come back
+	EXPECT_FALSE(stale.get());
+
+	// Another write before timeouts are allowed again still counts from the first
+	Sensor::inhibitTimeouts(true);
+	EXPECT_TRUE(fresh.get());
+
+	// Allowed again: judged at the real time now
+	Sensor::inhibitTimeouts(false);
+	EXPECT_FALSE(fresh.get());
 }

@@ -235,8 +235,14 @@ void Sensor::setInvalidMockValue(SensorType type) {
 }
 
 /*static*/ bool Sensor::s_inhibitSensorTimeouts = false;
+/*static*/ efitick_t Sensor::s_timeoutsInhibitedAt = 0;
 
 /*static*/ void Sensor::inhibitTimeouts(bool inhibit) {
+	// Several flash writes in a row inhibit again: the readings' age still counts from the first
+	if (inhibit && !Sensor::s_inhibitSensorTimeouts) {
+		Sensor::s_timeoutsInhibitedAt = getTimeNowNt();
+	}
+
 	Sensor::s_inhibitSensorTimeouts = inhibit;
 }
 

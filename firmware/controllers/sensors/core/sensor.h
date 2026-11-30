@@ -169,6 +169,8 @@ protected:
 		: m_type(type) {}
 
 	static bool s_inhibitSensorTimeouts;
+	// When the current inhibit began
+	static efitick_t s_timeoutsInhibitedAt;
 
 private:
 	const SensorType m_type;

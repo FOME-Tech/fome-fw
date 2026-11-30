@@ -32,18 +32,18 @@ public:
 	SensorResult get() const final override {
 		auto result = m_result;
 
-		// Timeouts are disabled, return last value
-		if (Sensor::s_inhibitSensorTimeouts) {
-			return result;
-		}
-
 		// Result is already failed, return that so that we get the real error code instead of a timeout
 		if (!result) {
 			return result;
 		}
 
 		if (m_timeoutPeriod.count() != 0) { // zero m_timeoutPeriod means value lasts forever
-			if (getTimeNowNt() - m_timeoutPeriod > m_lastUpdate) {
+			// While timeouts are inhibited (a flash write stalls the CPU, so nothing updates), judge the value's
+			// age when that began: one that was fresh then stays valid, but one that had already timed out (an
+			// input that stopped long before) stays timed out, instead of its last reading coming back
+			efitick_t now = Sensor::s_inhibitSensorTimeouts ? Sensor::s_timeoutsInhibitedAt : getTimeNowNt();
+
+			if (now - m_timeoutPeriod > m_lastUpdate) {
 				return UnexpectedCode::Timeout;
 			}
 		}
