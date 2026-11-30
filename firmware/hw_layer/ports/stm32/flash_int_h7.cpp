@@ -258,6 +258,13 @@ int intFlashWrite(flashaddr_t address, const char* buffer, size_t size) {
 	// The tune is behind an MPU region with no access (intFlashInitMpu())
 	ScopeFlashAccess readWrite(address, size, FlashAccess::ReadWrite);
 
+	// Programming the bank this code runs from (rewriting the bootloader) stalls every read from it, and so any
+	// instruction cache miss, until the flash word is written. Sleeping arms a virtual timer, and a stall in the
+	// middle of arming it can outlast the sleep: ChibiOS then finds the deadline already passed and halts
+	// ("insufficient delta"). So for that bank each flash word is written and waited for with the kernel locked,
+	// spinning: nothing arms a timer while the bank is busy.
+	bool runsFromThisBank = ctlr == (SCB->VTOR >= FLASH_BANK2_BASE ? 1 : 0);
+
 	volatile flashdata_t* pWrite = reinterpret_cast<volatile flashdata_t*>(address);
 	int result = FLASH_RETURN_SUCCESS;
 
@@ -270,6 +277,10 @@ int intFlashWrite(flashaddr_t address, const char* buffer, size_t size) {
 		memcpy(flashWord, buffer, count);
 
 		intFlashClearErrors(ctlr);
+
+		if (runsFromThisBank) {
+			chSysLock();
+		}
 
 		/* Enter flash programming mode */
 		FLASH_CR |= FLASH_CR_PG;
@@ -288,7 +299,15 @@ int intFlashWrite(flashaddr_t address, const char* buffer, size_t size) {
 		__DSB();
 
 		/* Wait for completion */
-		intFlashWait(ctlr, writePollInterval, writePollInterval);
+		if (runsFromThisBank) {
+			while (FLASH_SR & FLASH_SR_QW) {
+				__DSB();
+			}
+
+			chSysUnlock();
+		} else {
+			intFlashWait(ctlr, writePollInterval, writePollInterval);
+		}
 
 		/* Exit flash programming mode */
 		FLASH_CR &= ~FLASH_CR_PG;
