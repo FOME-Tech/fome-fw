@@ -43,6 +43,8 @@ void deinitThermistors();
 void deinitFluidPressure();
 void deinitLambda();
 void deInitFlexSensor();
+// A flex sensor edge, from its interrupt
+void onFlexEdge(efitick_t nowNt, bool value);
 void deinitAuxSensors();
 void deInitVehicleSpeedSensor();
 void deinitTurbochargerSpeedSensor();

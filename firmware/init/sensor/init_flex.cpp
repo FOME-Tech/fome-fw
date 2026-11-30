@@ -15,10 +15,24 @@ static Biquad flexTempFilter;
 
 static Timer flexFreq, flexPulse;
 
-static void flexCallback(void*, efitick_t nowNt, bool value) {
+// A working sensor's longest period is ~22 ms (45 Hz), and its longest pulse about 5 ms. Far longer is a gap: the
+// signal has just started, or the CPU stalled (an F4 does for seconds while it writes flash), so there's no previous
+// edge to measure from, and measuring anyway reads a bogus low frequency or long pulse. Each is skipped once: a signal
+// that really is that slow still reads as such at its next edge.
+static constexpr float flexGapSeconds = 0.1f;
+static bool skippedPeriodGap = false;
+static bool skippedPulseGap = false;
+
+void onFlexEdge(efitick_t nowNt, bool value) {
 	if (value) {
 		// End pulse timing on rising edge
 		float pulseWidthUs = flexPulse.getElapsedUs(nowNt);
+
+		if (pulseWidthUs > flexGapSeconds * 1e6f && !skippedPulseGap) {
+			skippedPulseGap = true;
+			return;
+		}
+		skippedPulseGap = false;
 
 		if (pulseWidthUs < 900) {
 			flexFuelTemp.invalidate(UnexpectedCode::Low);
@@ -32,12 +46,23 @@ static void flexCallback(void*, efitick_t nowNt, bool value) {
 			flexFuelTemp.setValidValue(tempC, nowNt);
 		}
 	} else {
-		float frequency = 1 / flexFreq.getElapsedSecondsAndReset(nowNt);
-		flexSensor.postRawValue(frequency, nowNt);
+		float period = flexFreq.getElapsedSecondsAndReset(nowNt);
 
 		// Start timing pulse width on falling edge
 		flexPulse.reset(nowNt);
+
+		if (period > flexGapSeconds && !skippedPeriodGap) {
+			skippedPeriodGap = true;
+			return;
+		}
+		skippedPeriodGap = false;
+
+		flexSensor.postRawValue(1 / period, nowNt);
 	}
+}
+
+static void flexCallback(void*, efitick_t nowNt, bool value) {
+	onFlexEdge(nowNt, value);
 }
 
 static Gpio flexPin = Gpio::Unassigned;
