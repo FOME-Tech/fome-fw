@@ -147,6 +147,10 @@ void Sensor::unregister() {
 
 		entry.reset();
 	}
+
+	// And forget the latest stall, which would otherwise shorten the age of readings from before it
+	s_stallStartNt = 0;
+	s_stallEndNt = 0;
 }
 
 /*static*/ SensorRegistryEntry* Sensor::getEntryForType(SensorType type) {
@@ -234,16 +238,20 @@ void Sensor::setInvalidMockValue(SensorType type) {
 	return getSensorType(type);
 }
 
-/*static*/ bool Sensor::s_inhibitSensorTimeouts = false;
-/*static*/ efitick_t Sensor::s_timeoutsInhibitedAt = 0;
+/*static*/ efitick_t Sensor::s_stallStartNt = 0;
+/*static*/ efitick_t Sensor::s_stallEndNt = 0;
 
 /*static*/ void Sensor::inhibitTimeouts(bool inhibit) {
-	// Several flash writes in a row inhibit again: the readings' age still counts from the first
-	if (inhibit && !Sensor::s_inhibitSensorTimeouts) {
-		Sensor::s_timeoutsInhibitedAt = getTimeNowNt();
-	}
+	bool stalled = s_stallEndNt == stallOngoing;
 
-	Sensor::s_inhibitSensorTimeouts = inhibit;
+	if (inhibit && !stalled) {
+		// A reader between these two stores judges values from before the previous stall as of that one's start:
+		// a window of a couple of instructions, a stall ago
+		s_stallEndNt = stallOngoing;
+		s_stallStartNt = getTimeNowNt();
+	} else if (!inhibit && stalled) {
+		s_stallEndNt = getTimeNowNt();
+	}
 }
 
 // Print information about all sensors

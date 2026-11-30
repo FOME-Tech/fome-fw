@@ -150,16 +150,17 @@ TEST_F(SensorBasic, FindByName) {
 	ASSERT_EQ(SensorType::Invalid, findSensorTypeByName("bogus sensor"));
 }
 
-TEST_F(SensorBasic, InhibitedTimeoutsKeepOnlyFreshReadings) {
+TEST_F(SensorBasic, StallDoesntCountTowardsAge) {
 	// MockSensor times out after 50ms
 	setTimeNowUs(1'000'000);
 	MockSensor stale(SensorType::Clt);
 	MockSensor fresh(SensorType::Tps1);
 
-	// An input that stopped long ago, and one still updating
+	// An input that stopped long ago, and one still updating: 20ms old when the stall begins
 	stale.set(60);
 	advanceTimeUs(100'000);
 	fresh.set(40);
+	advanceTimeUs(20'000);
 	EXPECT_FALSE(stale.get());
 	EXPECT_TRUE(fresh.get());
 
@@ -167,19 +168,29 @@ TEST_F(SensorBasic, InhibitedTimeoutsKeepOnlyFreshReadings) {
 	Sensor::inhibitTimeouts(true);
 	advanceTimeUs(2'500'000);
 
-	// Fresh when the write began: still valid
+	// While it lasts, each is as old as when it began
 	auto freshResult = fresh.get();
 	EXPECT_TRUE(freshResult);
 	EXPECT_FLOAT_EQ(40, freshResult.Value);
+	EXPECT_FALSE(stale.get()) << "its last reading mustn't come back";
 
-	// Timed out already: its last reading doesn't come back
-	EXPECT_FALSE(stale.get());
-
-	// Another write before timeouts are allowed again still counts from the first
+	// Inhibiting again while stalled changes nothing
 	Sensor::inhibitTimeouts(true);
 	EXPECT_TRUE(fresh.get());
 
-	// Allowed again: judged at the real time now
+	// Once it's over, the stall doesn't count: still 20ms old, and ageing from here
 	Sensor::inhibitTimeouts(false);
+	EXPECT_TRUE(fresh.get());
+	EXPECT_FALSE(stale.get());
+	advanceTimeUs(25'000);
+	EXPECT_TRUE(fresh.get()) << "45ms old";
+	advanceTimeUs(10'000);
+	EXPECT_FALSE(fresh.get()) << "55ms old";
+
+	// A reading from after the stall ages as usual
+	fresh.set(41);
+	advanceTimeUs(40'000);
+	EXPECT_TRUE(fresh.get());
+	advanceTimeUs(20'000);
 	EXPECT_FALSE(fresh.get());
 }

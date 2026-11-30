@@ -38,10 +38,15 @@ public:
 		}
 
 		if (m_timeoutPeriod.count() != 0) { // zero m_timeoutPeriod means value lasts forever
-			// While timeouts are inhibited (a flash write stalls the CPU, so nothing updates), judge the value's
-			// age when that began: one that was fresh then stays valid, but one that had already timed out (an
-			// input that stopped long before) stays timed out, instead of its last reading coming back
-			efitick_t now = Sensor::s_inhibitSensorTimeouts ? Sensor::s_timeoutsInhibitedAt : getTimeNowNt();
+			efitick_t now = getTimeNowNt();
+
+			// Nothing could update during the latest stall (a flash write stalls the CPU), so for a value from
+			// before it, the stall doesn't count towards its age (while it's still going, up to its start). A value
+			// that was fresh then stays valid across it, but one that had already timed out stays timed out.
+			if (m_lastUpdate < Sensor::s_stallStartNt) {
+				int64_t stallEnd = std::min<int64_t>(Sensor::s_stallEndNt, now);
+				now = now - (stallEnd - Sensor::s_stallStartNt);
+			}
 
 			if (now - m_timeoutPeriod > m_lastUpdate) {
 				return UnexpectedCode::Timeout;
