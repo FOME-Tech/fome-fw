@@ -22,7 +22,6 @@
 #include "idle_thread.h"
 #include "idle_hardware.h"
 #include "gppwm.h"
-#include "speedometer.h"
 #include "boost_control.h"
 #include "ac_control.h"
 #include "vr_pwm.h"
@@ -64,9 +63,7 @@ void Engine::updateTriggerWaveform() {
 
 	engine->triggerCentral.updateWaveform();
 
-	if (!engine->triggerCentral.triggerShape.shapeDefinitionError) {
-		prepareOutputSignals();
-	}
+	prepareOutputSignals();
 #endif /* EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT */
 }
 
@@ -463,8 +460,6 @@ void Engine::periodicFastCallback() {
 	ScopePerf pc(PE::EnginePeriodicFastCallback);
 
 	engineState.periodicFastCallback();
-
-	speedoUpdate();
 
 	engineModules.apply_all([](auto& m) { m.onFastCallback(); });
 }

@@ -243,16 +243,6 @@ static pid_s* getPidForDcFunction(engine_configuration_s* cfg, dc_function_e fun
 	}
 }
 
-void EtbController::onConfigurationChange(engine_configuration_s* previousConfiguration) {
-	auto previousPid = getPidForDcFunction(previousConfiguration, m_function);
-
-	if (m_motor && !m_pid.isSame(previousPid)) {
-		m_shouldResetPid = true;
-	}
-
-	doInitElectronicThrottle();
-}
-
 expected<percent_t> EtbController::observePlant() const {
 	return Sensor::get(m_positionSensor);
 }
@@ -937,12 +927,6 @@ void setDefaultEtbParameters() {
 	engineConfiguration->etbJamTimeout = 1;
 }
 
-void onConfigurationChangeElectronicThrottleCallback(engine_configuration_s* previousConfiguration) {
-	for (int i = 0; i < ETB_COUNT; i++) {
-		etbControllers[i]->onConfigurationChange(previousConfiguration);
-	}
-}
-
 static const float defaultBiasBins[] = {0, 1, 2, 4, 7, 98, 99, 100};
 static const float defaultBiasValues[] = {-20, -18, -17, 0, 20, 21, 22, 25};
 
@@ -1013,6 +997,10 @@ void initElectronicThrottle() {
 
 	pedal2tpsMap.init(config->pedalToTpsTable, config->pedalToTpsPedalBins, config->pedalToTpsRpmBins);
 
+	// Each throttle is then set up for its function by the "electronic throttle" step, at startup and on every burn
+}
+
+void startElectronicThrottle(bool /*isStartup*/) {
 	doInitElectronicThrottle();
 }
 

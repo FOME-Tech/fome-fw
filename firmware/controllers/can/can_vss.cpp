@@ -315,7 +315,7 @@ static bool isCanVssWanted() {
 	return engineConfiguration->enableCanVss && engineConfiguration->canVssNbcType < CanVssLast;
 }
 
-void stopCanVss(const engine_configuration_s* /*prev*/) {
+void stopCanVss() {
 	if (!isInit || isCanVssWanted()) {
 		return;
 	}
@@ -329,7 +329,7 @@ void stopCanVss(const engine_configuration_s* /*prev*/) {
 	isInit = false;
 }
 
-void startCanVss(const engine_configuration_s* /*prev*/) {
+void startCanVss(bool /*isStartup*/) {
 	if (!engineConfiguration->enableCanVss) {
 		return;
 	}

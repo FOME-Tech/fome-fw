@@ -55,7 +55,7 @@ static void startInput(brain_pin_e& held, brain_pin_e wanted, const char* msg, i
 	held = wanted;
 }
 
-void stopTriggerInputs(const engine_configuration_s* /*prev*/) {
+void stopTriggerInputs() {
 	for (int i = 0; i < TRIGGER_INPUT_PIN_COUNT; i++) {
 		stopInput(shaftPins[i], engineConfiguration->triggerInputPins[i]);
 	}
@@ -65,7 +65,7 @@ void stopTriggerInputs(const engine_configuration_s* /*prev*/) {
 	}
 }
 
-void startTriggerInputs(const engine_configuration_s* /*prev*/) {
+void startTriggerInputs(bool /*isStartup*/) {
 	validateTriggerInputs();
 
 	if (hasFirmwareError()) {

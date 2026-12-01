@@ -288,7 +288,7 @@ static bool isCanImuWanted() {
 	return engineConfiguration->imuType != IMU_NONE || engineConfiguration->enableCanVss;
 }
 
-void stopCanImu(const engine_configuration_s* /*prev*/) {
+void stopCanImu() {
 	if (!imuRegistered || isCanImuWanted()) {
 		return;
 	}
@@ -301,7 +301,7 @@ void stopCanImu(const engine_configuration_s* /*prev*/) {
 	imuRegistered = false;
 }
 
-void startCanImu(const engine_configuration_s* /*prev*/) {
+void startCanImu(bool /*isStartup*/) {
 	if (imuRegistered || !isCanImuWanted()) {
 		return;
 	}

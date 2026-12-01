@@ -4,11 +4,11 @@
 
 ButtonDebounce startStopButtonDebounce("start_button");
 
-void startStartStopButton(const engine_configuration_s* prev) {
+void startStartStopButton(bool isStartup) {
 	/* startCrankingDuration is efitimesec_t, so we need to multiply it by 1000 to get milliseconds*/
 	efidur_t threshold = MS2NT(engineConfiguration->startCrankingDuration * 1000);
 
-	if (!prev) {
+	if (isStartup) {
 		startStopButtonDebounce.init(
 				threshold, engineConfiguration->startStopButtonPin, engineConfiguration->startStopButtonMode);
 	} else {

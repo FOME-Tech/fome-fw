@@ -25,7 +25,9 @@ void setBoschVAGETB();
 void setDefaultEtbBiasCurve();
 void setDefaultEtbParameters();
 void setBoschVNH2SP30Curve();
-void onConfigurationChangeElectronicThrottleCallback(engine_configuration_s* previousConfiguration);
+// The "electronic throttle" configuration step (config_steps.cpp): every DC motor follows its function and sensors.
+// After the sensors step, which it checks for the pedal and TPS.
+void startElectronicThrottle(bool isStartup);
 void setProteusHitachiEtbDefaults();
 
 void etbAutocal(size_t throttleIndex);

@@ -46,10 +46,14 @@ MapAverager& getMapAvg(size_t idx);
 
 class MapAveragingModule : public EngineModule {
 public:
-	void onConfigurationChange(engine_configuration_s const* previousConfig) override;
+	void onConfigurationChange() override;
 
 	void onFastCallback() override;
 	void onEnginePhase(float rpm, const EnginePhaseInfo& phase) override;
 
 	void submitSample(float voltsMap1, float voltsMap2);
+
+private:
+	// The running minimum's length last applied, 0 for none: each Engine starts with an empty buffer
+	int m_appliedBufferLength = 0;
 };

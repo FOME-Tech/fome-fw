@@ -123,15 +123,28 @@ static bool stepperPinsSet = false;
 // up once. Its settings take a power cycle to change (requiresPowerCycle in the ini).
 static bool dcStepperSet = false;
 
-static bool stepperPinsChanged(const engine_configuration_s* prev) {
-	return !prev || prev->idle.stepperStepPin != engineConfiguration->idle.stepperStepPin ||
-		   prev->idle.stepperDirectionPin != engineConfiguration->idle.stepperDirectionPin ||
-		   prev->stepperDirectionPinMode != engineConfiguration->stepperDirectionPinMode ||
-		   prev->stepperEnablePin != engineConfiguration->stepperEnablePin ||
-		   prev->stepperEnablePinMode != engineConfiguration->stepperEnablePinMode;
+struct StepperPins {
+	Gpio step;
+	Gpio direction;
+	pin_output_mode_e directionMode;
+	Gpio enable;
+	pin_output_mode_e enableMode;
+
+	bool operator==(const StepperPins&) const = default;
+};
+
+static StepperPins getWantedStepperPins() {
+	return {engineConfiguration->idle.stepperStepPin,
+			engineConfiguration->idle.stepperDirectionPin,
+			engineConfiguration->stepperDirectionPinMode,
+			engineConfiguration->stepperEnablePin,
+			engineConfiguration->stepperEnablePinMode};
 }
 
-void stopIdleHardware(const engine_configuration_s* prev) {
+// The pins iacStepperHw holds, while stepperPinsSet
+static StepperPins appliedStepperPins;
+
+void stopIdleHardware() {
 	solenoidOpenOutput.stopIfUnwanted(isSolenoidOpenWanted());
 	solenoidCloseOutput.stopIfUnwanted(isSolenoidCloseWanted());
 
@@ -147,7 +160,7 @@ void stopIdleHardware(const engine_configuration_s* prev) {
 		iacHbridgeHw.disable();
 	}
 
-	if (stepperPinsSet && (wanted != IdleValve::Stepper || stepperPinsChanged(prev))) {
+	if (stepperPinsSet && (wanted != IdleValve::Stepper || getWantedStepperPins() != appliedStepperPins)) {
 		// Releases the pins without claiming new ones
 		iacStepperHw.initialize(
 				Gpio::Unassigned,
@@ -160,7 +173,7 @@ void stopIdleHardware(const engine_configuration_s* prev) {
 	}
 }
 
-void startIdleHardware(const engine_configuration_s* prev) {
+void startIdleHardware(bool isStartup) {
 	switch (getWantedValve()) {
 		case IdleValve::None:
 			break;
@@ -174,9 +187,9 @@ void startIdleHardware(const engine_configuration_s* prev) {
 
 			// todo: even for double-solenoid mode we can probably use same single SimplePWM
 			solenoidOpenOutput.startIfWanted(
-					prev, isSolenoidOpenWanted(), "Idle Valve Open", &enginePins.idleSolenoidPin, frequency, duty);
+					isStartup, isSolenoidOpenWanted(), "Idle Valve Open", &enginePins.idleSolenoidPin, frequency, duty);
 			solenoidCloseOutput.startIfWanted(
-					prev,
+					isStartup,
 					isSolenoidCloseWanted(),
 					"Idle Valve Close",
 					&enginePins.secondIdleSolenoidPin,
@@ -194,13 +207,15 @@ void startIdleHardware(const engine_configuration_s* prev) {
 		} break;
 		case IdleValve::Stepper:
 			if (!stepperPinsSet) {
+				const auto pins = getWantedStepperPins();
 				iacStepperHw.initialize(
-						engineConfiguration->idle.stepperStepPin,
-						engineConfiguration->idle.stepperDirectionPin,
-						engineConfiguration->stepperDirectionPinMode,
+						pins.step,
+						pins.direction,
+						pins.directionMode,
 						engineConfiguration->idleStepperReactionTime,
-						engineConfiguration->stepperEnablePin,
-						engineConfiguration->stepperEnablePinMode);
+						pins.enable,
+						pins.enableMode);
+				appliedStepperPins = pins;
 				stepperPinsSet = true;
 			} else {
 				iacStepperHw.setReactionTime(engineConfiguration->idleStepperReactionTime);

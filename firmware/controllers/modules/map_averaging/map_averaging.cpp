@@ -206,9 +206,8 @@ static void endAveraging(MapAverager* arg) {
 	mapAveragingPin.setLow();
 }
 
-static void applyMapMinBufferLength() {
-	// check range
-	mapMinBufferLength = std::clamp<int>(engineConfiguration->mapMinBufferLength, 1, MAX_MAP_BUFFER_LENGTH);
+static void applyMapMinBufferLength(int length) {
+	mapMinBufferLength = length;
 	// reset index
 	averagedMapBufIdx = 0;
 	// fill with maximum values
@@ -268,9 +267,12 @@ void MapAveragingModule::onEnginePhase(float /*rpm*/, const EnginePhaseInfo& pha
 	}
 }
 
-void MapAveragingModule::onConfigurationChange(engine_configuration_s const* previousConfig) {
-	if (!previousConfig || engineConfiguration->mapMinBufferLength != previousConfig->mapMinBufferLength) {
-		applyMapMinBufferLength();
+void MapAveragingModule::onConfigurationChange() {
+	int length = std::clamp<int>(engineConfiguration->mapMinBufferLength, 1, MAX_MAP_BUFFER_LENGTH);
+
+	if (length != m_appliedBufferLength) {
+		m_appliedBufferLength = length;
+		applyMapMinBufferLength(length);
 	}
 }
 
@@ -278,6 +280,4 @@ void initMapAveraging() {
 	for (size_t i = 0; i < efi::size(samplers); i++) {
 		samplers[i].cylinderNumber = i;
 	}
-
-	applyMapMinBufferLength();
 }

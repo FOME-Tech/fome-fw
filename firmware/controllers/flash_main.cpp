@@ -178,6 +178,9 @@ void writeToFlashNow() {
 
 static void doResetConfiguration() {
 	resetConfigurationExt(engineConfiguration->engineType);
+
+	// Apply it, like a burn would
+	incrementGlobalConfigurationVersion();
 }
 
 enum class FlashState {
@@ -270,7 +273,6 @@ void readFromFlash() {
 		case FlashState::Ok:
 			// At this point we know that CRC and version number is what we expect. Safe to assume it's a valid
 			// configuration.
-			applyNonPersistentConfiguration();
 			efiPrintf("Read valid configuration from flash!");
 			break;
 	}
@@ -280,8 +282,15 @@ void readFromFlash() {
 	validateConfiguration();
 }
 
+static void readConfigCommand() {
+	readFromFlash();
+
+	// Apply it, like a burn would
+	incrementGlobalConfigurationVersion();
+}
+
 void initFlash() {
-	addConsoleAction("readconfig", readFromFlash);
+	addConsoleAction("readconfig", readConfigCommand);
 	/**
 	 * This would write NOW (you should not be doing this while connected to real engine)
 	 */

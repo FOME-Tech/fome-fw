@@ -9,7 +9,7 @@ void ConfigSequence::boot(BootPhase phase) {
 		const auto& step = m_steps[i];
 
 		if (step.phase == phase && step.start) {
-			step.start(nullptr);
+			step.start(true);
 		}
 	}
 
@@ -17,22 +17,22 @@ void ConfigSequence::boot(BootPhase phase) {
 	m_rebootRequired = false;
 }
 
-void ConfigSequence::beginChange(const engine_configuration_s* prev) {
+void ConfigSequence::beginChange() {
 	for (size_t i = m_count; i-- > 0;) {
 		const auto& step = m_steps[i];
 
 		if (appliesChanges(step) && step.stop) {
-			step.stop(prev);
+			step.stop();
 		}
 	}
 }
 
-void ConfigSequence::finishChange(const engine_configuration_s* prev) {
+void ConfigSequence::finishChange() {
 	for (size_t i = 0; i < m_count; i++) {
 		const auto& step = m_steps[i];
 
 		if (appliesChanges(step) && step.start) {
-			step.start(prev);
+			step.start(false);
 		}
 	}
 

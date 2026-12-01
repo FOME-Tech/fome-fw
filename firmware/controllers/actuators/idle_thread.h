@@ -72,7 +72,6 @@ public:
 	// CLOSED LOOP CORRECTION
 	float getClosedLoop(IIdleController::Phase phase, float rpm, float rpmRate, float targetRpm) override;
 
-	void onConfigurationChange(engine_configuration_s const* previousConfig) override final;
 	void onFastCallback() override final;
 	void onEngineStop() override final;
 
@@ -164,5 +163,5 @@ void setDefaultIdleParameters();
 void startIdleBench();
 void setIdleMode(idle_mode_e value);
 void setTargetIdleRpm(int value);
-void startPedalPins(const engine_configuration_s* prev);
-void stopPedalPins(const engine_configuration_s* prev);
+void startPedalPins(bool isStartup);
+void stopPedalPins();

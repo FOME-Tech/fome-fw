@@ -42,7 +42,6 @@
 #include "boost_control.h"
 #include "fan_control.h"
 #include "launch_control.h"
-#include "speedometer.h"
 #include "gppwm.h"
 #include "date_stamp.h"
 #include "start_stop.h"
@@ -243,7 +242,7 @@ void commonInitEngineController() {
 #endif
 
 	/**
-	 * The configuration sequence: cylinder layout, configured sensors, tachometer, ... (config_steps.cpp).
+	 * The configuration sequence: configured sensors, tachometer, ... (config_steps.cpp).
 	 * A burn restarts these the same way. The output pins they drive start before them, in the
 	 * hardware phase.
 	 */
@@ -304,6 +303,9 @@ void commonInitEngineController() {
 #endif
 
 	engine->rpmCalculator.Register();
+
+	// Module configuration hooks and the like, now that the controllers are set up (config_steps.cpp)
+	configStepsBoot(BootPhase::Late);
 }
 
 // Returns false if there's an obvious problem with the loaded configuration

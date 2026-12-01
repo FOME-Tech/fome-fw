@@ -25,9 +25,9 @@ bool isStartupFinished();
 void configStepsReset();
 #endif
 
-// Burn, see ConfigSequence. prev is the configuration before the burn. Only after startup has finished.
-void configStepsBeginChange(const engine_configuration_s* prev);
-void configStepsFinishChange(const engine_configuration_s* prev);
+// Burn, see ConfigSequence. Only after startup has finished.
+void configStepsBeginChange();
+void configStepsFinishChange();
 
 // Held while the configuration is written or applied: by startup (from before the consoles start until
 // startup has finished), a burn and a TunerStudio write. Burns can come from TunerStudio, the console and

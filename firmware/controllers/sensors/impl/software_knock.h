@@ -1,10 +1,8 @@
 #pragma once
 
-struct engine_configuration_s;
-
 // Configuration sequence step, see config_steps.cpp: the knock filter frequency (from the band or the bore)
 // and the processing thread
-void startSoftwareKnock(const engine_configuration_s* prev);
+void startSoftwareKnock(bool isStartup);
 void knockSamplingCallback(uint8_t cylinderIndex, efitick_t nowNt);
 
 #ifdef STM32H7XX

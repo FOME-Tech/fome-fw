@@ -64,12 +64,6 @@ void AlternatorController::setOutput(expected<percent_t> outputValue) {
 	}
 }
 
-void AlternatorController::onConfigurationChange(engine_configuration_s const* previousConfiguration) {
-	if (!previousConfiguration || !alternatorPid.isSame(&previousConfiguration->alternatorControl)) {
-		alternatorPid.reset();
-	}
-}
-
 static ConfiguredPwm alternatorOutput(alternatorControl);
 
 static bool isAlternatorOutputWanted() {
@@ -77,15 +71,15 @@ static bool isAlternatorOutputWanted() {
 		   engineConfiguration->alternatorPwmFrequency >= 1;
 }
 
-void stopAlternatorOutput(const engine_configuration_s* /*prev*/) {
+void stopAlternatorOutput() {
 	alternatorOutput.stopIfUnwanted(isAlternatorOutputWanted());
 }
 
-void startAlternatorOutput(const engine_configuration_s* prev) {
+void startAlternatorOutput(bool isStartup) {
 	float frequency = engineConfiguration->alternatorPwmFrequency;
 
 	alternatorOutput.startIfWanted(
-			prev, isAlternatorOutputWanted(), "Alternator control", &enginePins.alternatorPin, frequency, 0);
+			isStartup, isAlternatorOutputWanted(), "Alternator control", &enginePins.alternatorPin, frequency, 0);
 
 	if (alternatorOutput.isRunning()) {
 		// Already running: follow a frequency change

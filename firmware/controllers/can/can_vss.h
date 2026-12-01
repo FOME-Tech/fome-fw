@@ -7,11 +7,9 @@
 
 #pragma once
 
-struct engine_configuration_s;
-
 // Configuration sequence step, see config_steps.cpp
-void stopCanVss(const engine_configuration_s* prev);
-void startCanVss(const engine_configuration_s* prev);
+void stopCanVss();
+void startCanVss(bool isStartup);
 
 void setCanVss(int type);
 

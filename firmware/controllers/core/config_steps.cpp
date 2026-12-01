@@ -4,9 +4,8 @@
  * The configuration sequence: what's set up from the configuration, in dependency order. Startup and
  * burn both run through this list, see config_sequence.h.
  *
- * Subsystems not listed here yet are still started by their init functions in initHardware() and
- * commonInitEngineController(), and reconfigured (or not) by the callbacks in
- * incrementGlobalConfigurationVersion() and the modules' onConfigurationChange hooks.
+ * Everything a burn reconfigures is listed here, the engine modules' configuration hooks included (the
+ * "modules" step).
  */
 
 #include "pch.h"
@@ -18,10 +17,7 @@
 #include "can_vss.h"
 #include "can_imu.h"
 #include "software_knock.h"
-#include "tachometer.h"
-#include "speedometer.h"
 #include "alternator_controller.h"
-#include "fan_control.h"
 #include "start_stop.h"
 #include "gppwm.h"
 #include "boost_control.h"
@@ -32,9 +28,21 @@
 #include "clutch_state.h"
 #include "trigger_emulator_algo.h"
 #include "trigger_input.h"
+#include "electronic_throttle.h"
 
-static void startBoard(const engine_configuration_s* /*prev*/) {
+// Weak link a stub so that every board doesn't have to implement this function
+__attribute__((weak)) void boardOnConfigurationChange() {}
+
+static void startBoard(bool /*isStartup*/) {
 	boardOnConfigurationChange();
+}
+
+static void stopModules() {
+	engine->engineModules.apply_all([](auto& m) { m.onConfigurationStop(); });
+}
+
+static void startModules(bool /*isStartup*/) {
+	engine->engineModules.apply_all([](auto& m) { m.onConfigurationChange(); });
 }
 
 static constexpr ConfigStep configSteps[] = {
@@ -58,6 +66,16 @@ static constexpr ConfigStep configSteps[] = {
 		{"pedal switches", BootPhase::Hardware, ApplyWhen::Immediately, stopPedalPins, startPedalPins, nullptr},
 		{"clutch switches", BootPhase::Hardware, ApplyWhen::Immediately, stopClutchPins, startClutchPins, nullptr},
 
+#if EFI_ENGINE_CONTROL
+		// Before the trigger inputs, so the decoder has its shape before the first tooth
+		{"trigger shape and cylinder layout",
+		 BootPhase::Hardware,
+		 ApplyWhen::Immediately,
+		 nullptr,
+		 startEngineLayout,
+		 nullptr},
+#endif // EFI_ENGINE_CONTROL
+
 #if EFI_SHAFT_POSITION_INPUT
 		{"trigger inputs", BootPhase::Hardware, ApplyWhen::Immediately, stopTriggerInputs, startTriggerInputs, nullptr},
 #endif // EFI_SHAFT_POSITION_INPUT
@@ -74,11 +92,7 @@ static constexpr ConfigStep configSteps[] = {
 		{"CAN IMU", BootPhase::Hardware, ApplyWhen::Immediately, stopCanImu, startCanImu, nullptr},
 #endif // EFI_CAN_SUPPORT
 
-// Controller phase: commonInitEngineController()
-#if EFI_ENGINE_CONTROL
-		{"cylinder layout", BootPhase::Controller, ApplyWhen::Immediately, nullptr, startCylinderLayout, nullptr},
-#endif // EFI_ENGINE_CONTROL
-
+		// Controller phase: commonInitEngineController()
 		{"sensors",
 		 BootPhase::Controller,
 		 ApplyWhen::Immediately,
@@ -89,8 +103,6 @@ static constexpr ConfigStep configSteps[] = {
 		{"fast ADC channels", BootPhase::Controller, ApplyWhen::Immediately, nullptr, startFastAdcChannels, nullptr},
 
 		{"GPPWM", BootPhase::Controller, ApplyWhen::Immediately, stopGpPwm, startGpPwm, nullptr},
-		{"tachometer", BootPhase::Controller, ApplyWhen::Immediately, stopTachometer, startTachometer, nullptr},
-		{"speedometer", BootPhase::Controller, ApplyWhen::Immediately, stopSpeedometer, startSpeedometer, nullptr},
 
 #if EFI_ALTERNATOR_CONTROL
 		{"alternator output",
@@ -100,11 +112,6 @@ static constexpr ConfigStep configSteps[] = {
 		 startAlternatorOutput,
 		 nullptr},
 #endif // EFI_ALTERNATOR_CONTROL
-
-// Unit tests give the fan controllers a mock PWM instead
-#if EFI_ENGINE_CONTROL && !EFI_UNIT_TEST
-		{"fan PWM", BootPhase::Controller, ApplyWhen::Immediately, stopFanPwm, startFanPwm, nullptr},
-#endif
 
 #if EFI_ENGINE_CONTROL
 		{"boost control", BootPhase::Controller, ApplyWhen::Immediately, stopBoostControl, startBoostControl, nullptr},
@@ -124,6 +131,17 @@ static constexpr ConfigStep configSteps[] = {
 		// The buttons are set up by their own init() at startup (the start/stop button above, initSensors()); a burn
 		// moves them to their new pins
 		{"button inputs", BootPhase::Controller, ApplyWhen::Immediately, stopButtonInputs, startButtonInputs, nullptr},
+
+// Late phase: the end of commonInitEngineController()
+
+#if EFI_ELECTRONIC_THROTTLE_BODY
+		// After the sensors: a throttle without its pedal or TPS registered releases its motor
+		{"electronic throttle", BootPhase::Late, ApplyWhen::Immediately, nullptr, startElectronicThrottle, nullptr},
+#endif // EFI_ELECTRONIC_THROTTLE_BODY
+
+		// The engine modules' configuration hooks (engine_module.h). Last, so they see everything else set up for
+		// the new configuration, and their stops run first.
+		{"modules", BootPhase::Late, ApplyWhen::Immediately, stopModules, startModules, nullptr},
 };
 
 static ConfigSequence sequence(configSteps);
@@ -170,12 +188,12 @@ void configStepsReset() {
 }
 #endif
 
-void configStepsBeginChange(const engine_configuration_s* prev) {
-	sequence.beginChange(prev);
+void configStepsBeginChange() {
+	sequence.beginChange();
 }
 
-void configStepsFinishChange(const engine_configuration_s* prev) {
-	sequence.finishChange(prev);
+void configStepsFinishChange() {
+	sequence.finishChange();
 
 	if (sequence.isRebootRequired()) {
 		efiPrintf("Some configuration changes need a reboot to take effect");

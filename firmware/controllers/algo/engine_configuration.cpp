@@ -87,20 +87,6 @@
 
 #define TS_DEFAULT_SPEED 115200
 
-/**
- * Current engine configuration. On firmware start we assign empty configuration, then
- * we copy actual configuration after reading settings from flash.
- * This is useful to compare old/current (activeConfiguration) and new/future (engineConfiguration) configurations in
- * order to apply new settings.
- *
- * todo: place this field next to 'engineConfiguration'?
- */
-engine_configuration_s activeConfiguration;
-
-void rememberCurrentConfiguration() {
-	activeConfiguration = *engineConfiguration;
-}
-
 static void wipeString(char* string, int size) {
 	// we have to reset bytes after \0 symbol in order to calculate correct tune CRC from MSQ file
 	for (int i = strlen(string) + 1; i < size; i++) {
@@ -120,9 +106,6 @@ void onBurnRequest() {
 	incrementGlobalConfigurationVersion();
 }
 
-// Weak link a stub so that every board doesn't have to implement this function
-__attribute__((weak)) void boardOnConfigurationChange() {}
-
 /**
  * this is the top-level method which should be called in case of any changes to engine configuration
  * online tuning of most values in the maps does not count as configuration change, but 'Burn' command does
@@ -140,22 +123,9 @@ void incrementGlobalConfigurationVersion() {
 		return;
 	}
 
-	// The configuration sequence (config_steps.cpp) stops what's changing before anything below runs,
-	// and starts again after it
-	configStepsBeginChange(&activeConfiguration);
-
-#if EFI_ELECTRONIC_THROTTLE_BODY
-	onConfigurationChangeElectronicThrottleCallback(&activeConfiguration);
-#endif /* EFI_ELECTRONIC_THROTTLE_BODY */
-
-#if EFI_SHAFT_POSITION_INPUT
-	onConfigurationChangeTriggerCallback();
-#endif /* EFI_SHAFT_POSITION_INPUT */
-
-	configStepsFinishChange(&activeConfiguration);
-
-	engine->engineModules.apply_all([](auto& m) { m.onConfigurationChange(&activeConfiguration); });
-	rememberCurrentConfiguration();
+	// The configuration sequence (config_steps.cpp): stop what's changing, then start everything again
+	configStepsBeginChange();
+	configStepsFinishChange();
 }
 
 /**
@@ -193,7 +163,7 @@ static void initTemperatureCurve(float* bins, float* values, int size, float def
 	}
 }
 
-void prepareVoidConfiguration(engine_configuration_s* cfg) {
+static void prepareVoidConfiguration(engine_configuration_s* cfg) {
 	efiAssertVoid(ObdCode::OBD_PCM_Processor_Fault, cfg != NULL, "ec NULL");
 	efi::clear(cfg);
 
@@ -571,10 +541,6 @@ static void setDefaultEngineConfiguration() {
 #endif
 
 void loadConfiguration() {
-	// Clear the active configuration so that registered output pins (etc) detect the change on startup and init
-	// properly
-	prepareVoidConfiguration(&activeConfiguration);
-
 #if EFI_INTERNAL_FLASH
 	if (IGNORE_FLASH_CONFIGURATION) {
 		engineConfiguration->engineType = engine_type_e::DEFAULT_ENGINE_TYPE;
@@ -820,7 +786,6 @@ void resetConfigurationExt(configuration_callback_t boardCallback, engine_type_e
 		default:
 			firmwareError(ObdCode::CUSTOM_UNEXPECTED_ENGINE_TYPE, "Unexpected engine type: %d", (int)engineType);
 	}
-	applyNonPersistentConfiguration();
 }
 
 void emptyCallbackWithConfiguration(engine_configuration_s*) {}
@@ -848,16 +813,6 @@ void validateConfiguration() {
 	if (engineConfiguration->benchTestCount < 1) {
 		engineConfiguration->benchTestCount = 3;
 	}
-}
-
-void applyNonPersistentConfiguration() {
-#if EFI_PROD_CODE
-	efiPrintf("applyNonPersistentConfiguration()");
-#endif
-
-#if EFI_ENGINE_CONTROL
-	engine->updateTriggerWaveform();
-#endif // EFI_ENGINE_CONTROL
 }
 
 void setCamOperationMode() {

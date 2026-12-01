@@ -16,11 +16,9 @@ class ValueProvider3D;
 
 void initVvtActuators();
 
-struct engine_configuration_s;
-
 // Configuration sequence step, see config_steps.cpp: the solenoid outputs
-void stopVvtOutputs(const engine_configuration_s* prev);
-void startVvtOutputs(const engine_configuration_s* prev);
+void stopVvtOutputs();
+void startVvtOutputs(bool isStartup);
 
 class VvtController : public EngineModule, public ClosedLoopController<angle_t, percent_t>, public vvt_s {
 public:
@@ -31,7 +29,7 @@ public:
 
 	// EngineModule implementation
 	void onFastCallback() override;
-	void onConfigurationChange(engine_configuration_s const* previousConfig) override;
+	void onConfigurationChange() override;
 
 	// ClosedLoopController implementation
 	expected<angle_t> observePlant() const override;

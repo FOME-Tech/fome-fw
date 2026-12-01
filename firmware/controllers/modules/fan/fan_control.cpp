@@ -4,11 +4,6 @@
 #include "bench_test.h"
 #include "gppwm_channel.h"
 
-#if !EFI_UNIT_TEST
-static SimplePwm fan1Pwm("Fan1");
-static SimplePwm fan2Pwm("Fan2");
-#endif
-
 // Fan 1 duty lookup implementations
 float FanControl1::getAcOffDuty(float clt) {
 	auto xAxis = readGppwmChannel(engineConfiguration->fan1PwmXAxis);
@@ -126,7 +121,7 @@ void FanController::onSlowCallback() {
 	bool result = getState(acActive, pin.getLogicValue());
 	m_state = result;
 
-	if (usePwmMode() && m_pwm) {
+	if (m_pwmOutput.isRunning()) {
 		// PWM mode: use on/off logic to determine if fan should run,
 		// then use PWM table to determine speed when on
 
@@ -139,7 +134,7 @@ void FanController::onSlowCallback() {
 
 		fanDuty = duty;
 		m_state = duty > 0;
-		m_pwm->setSimplePwmDutyCycle(PERCENT_TO_DUTY(duty));
+		m_pwm.setSimplePwmDutyCycle(PERCENT_TO_DUTY(duty));
 	} else {
 		// On/off mode
 		pin.setValue(result);
@@ -154,50 +149,22 @@ void FanController::benchTest() {
 	m_benchTestTimer.reset();
 }
 
-#if !EFI_UNIT_TEST
-static ConfiguredPwm fan1Output(fan1Pwm);
-static ConfiguredPwm fan2Output(fan2Pwm);
-
-static bool isFan1PwmWanted() {
-	return engineConfiguration->fan1UsePwmMode && isBrainPinValid(engineConfiguration->fanPin) &&
-		   engineConfiguration->fanPwmFrequency >= 1;
+bool FanController::isPwmWanted() {
+	return usePwmMode() && isBrainPinValid(getPinSetting()) && engineConfiguration->fanPwmFrequency >= 1;
 }
 
-static bool isFan2PwmWanted() {
-	return engineConfiguration->fan2UsePwmMode && isBrainPinValid(engineConfiguration->fan2Pin) &&
-		   engineConfiguration->fanPwmFrequency >= 1;
+void FanController::onConfigurationStop() {
+	// Without a PWM, onSlowCallback() drives the pin on and off itself
+	m_pwmOutput.stopIfUnwanted(isPwmWanted());
 }
 
-void stopFanPwm(const engine_configuration_s* /*prev*/) {
-	fan1Output.stopIfUnwanted(isFan1PwmWanted());
-	fan2Output.stopIfUnwanted(isFan2PwmWanted());
-
-	// Without a PWM, the fan controller drives the relay on/off itself
-	if (!fan1Output.isRunning()) {
-		engine->module<FanControl1>().unmock().m_pwm = nullptr;
-	}
-
-	if (!fan2Output.isRunning()) {
-		engine->module<FanControl2>().unmock().m_pwm = nullptr;
-	}
-}
-
-void startFanPwm(const engine_configuration_s* prev) {
+void FanController::onConfigurationChange() {
 	float frequency = engineConfiguration->fanPwmFrequency;
 
-	fan1Output.startIfWanted(prev, isFan1PwmWanted(), "Fan1", &enginePins.fanRelay, frequency, 0);
-	fan2Output.startIfWanted(prev, isFan2PwmWanted(), "Fan2", &enginePins.fanRelay2, frequency, 0);
+	m_pwmOutput.startIfWanted(isPwmWanted(), getName(), &getPin(), frequency, 0);
 
 	// Already running: follow a frequency change
-	if (fan1Output.isRunning()) {
-		fan1Pwm.setFrequency(frequency);
+	if (m_pwmOutput.isRunning()) {
+		m_pwm.setFrequency(frequency);
 	}
-
-	if (fan2Output.isRunning()) {
-		fan2Pwm.setFrequency(frequency);
-	}
-
-	engine->module<FanControl1>().unmock().m_pwm = fan1Output.isRunning() ? &fan1Pwm : nullptr;
-	engine->module<FanControl2>().unmock().m_pwm = fan2Output.isRunning() ? &fan2Pwm : nullptr;
 }
-#endif // EFI_UNIT_TEST

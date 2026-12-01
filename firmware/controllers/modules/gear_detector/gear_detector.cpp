@@ -51,7 +51,7 @@ GearDetector::~GearDetector() {
 	unregister();
 }
 
-void GearDetector::onConfigurationChange(engine_configuration_s const* /*previousConfig*/) {
+void GearDetector::onConfigurationChange() {
 	// Any of tire size, final drive, gear ratios or VSS may have changed: start the mismatch check over
 	m_steadyRatio = 0;
 	m_steadyLockedSec = 0;

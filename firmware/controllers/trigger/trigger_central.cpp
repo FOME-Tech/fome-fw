@@ -814,48 +814,6 @@ static void resetRunningTriggerCounters() {
 #endif
 }
 
-void onConfigurationChangeTriggerCallback() {
-	static_assert(
-			std::extent<decltype(engine_configuration_s::camInputs)>::value ==
-			std::extent<decltype(engine_configuration_s::vvtOffsets)>::value);
-
-	bool changed = false;
-
-	for (size_t camIndex = 0; camIndex < efi::size(engineConfiguration->camInputs); camIndex++) {
-		changed |= isConfigurationChanged(camInputs[camIndex]);
-		changed |= isConfigurationChanged(vvtOffsets[camIndex]);
-	}
-
-	for (size_t i = 0; i < efi::size(engineConfiguration->triggerGapOverrideFrom); i++) {
-		changed |= isConfigurationChanged(triggerGapOverrideFrom[i]);
-		changed |= isConfigurationChanged(triggerGapOverrideTo[i]);
-	}
-
-	for (size_t i = 0; i < efi::size(engineConfiguration->triggerInputPins); i++) {
-		changed |= isConfigurationChanged(triggerInputPins[i]);
-	}
-
-	for (size_t i = 0; i < efi::size(engineConfiguration->vvtMode); i++) {
-		changed |= isConfigurationChanged(vvtMode[i]);
-	}
-
-	changed |= isConfigurationChanged(trigger.type);
-	changed |= isConfigurationChanged(skippedWheelOnCam);
-	changed |= isConfigurationChanged(twoStroke);
-	changed |= isConfigurationChanged(globalTriggerAngleOffset);
-	changed |= isConfigurationChanged(trigger.customTotalToothCount);
-	changed |= isConfigurationChanged(trigger.customSkippedToothCount);
-	changed |= isConfigurationChanged(overrideTriggerGaps);
-
-	if (changed) {
-#if EFI_ENGINE_CONTROL
-		engine->updateTriggerWaveform();
-#endif
-	}
-	// we do not want to miss two updates in a row
-	getTriggerCentral()->triggerConfigChangedOnLastConfigurationChange |= changed;
-}
-
 static void
 initVvtShape(TriggerWaveform& shape, const TriggerConfiguration& triggerConfig, TriggerDecoderBase& initState) {
 	shape.initializeTriggerWaveform(FOUR_STROKE_CAM_SENSOR, triggerConfig);

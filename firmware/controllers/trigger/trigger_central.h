@@ -209,8 +209,6 @@ void validateTriggerInputs();
 
 void initTriggerCentral();
 
-void onConfigurationChangeTriggerCallback();
-
 #define SYMMETRICAL_CRANK_SENSOR_DIVIDER 4
 #define SYMMETRICAL_THREE_TIMES_CRANK_SENSOR_DIVIDER 6
 #define SYMMETRICAL_FIVE_TIMES_CRANK_SENSOR_DIVIDER 10

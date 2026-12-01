@@ -103,7 +103,12 @@ void rusEfiFunctionalTest(void) {
 		// where the firmware does, before engine control
 		configStepsBoot(BootPhase::Hardware);
 
-		commonInitEngineController();
+		// Like the firmware: don't start engine control on a configuration that's obviously broken, and leave
+		// startup unfinished, so burns are only saved
+		bool configValid = validateConfig();
+		if (configValid) {
+			commonInitEngineController();
+		}
 
 		initTriggerCentral();
 
@@ -130,7 +135,9 @@ void rusEfiFunctionalTest(void) {
 
 		engineConfiguration->enableVerboseCanTx = true;
 
-		configStepsStartupFinished();
+		if (configValid) {
+			configStepsStartupFinished();
+		}
 	}
 
 	// An ordinary burn, now that everything is running
