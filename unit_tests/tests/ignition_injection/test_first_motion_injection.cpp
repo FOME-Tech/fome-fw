@@ -24,11 +24,16 @@ float cycleMultiplier(int cycle) {
 	return 4.5f - 0.5f * cycle;
 }
 
-// A four cylinder engine with a crank-mounted 36-2 wheel and no cam, cranking in batch mode
+// A four cylinder engine cranking in batch mode, with a crank-mounted 36-2 wheel and no cam unless the
+// test says otherwise (any other trigger is cam-mounted)
 struct FirstMotionRig {
-	explicit FirstMotionRig(bool enabled) {
-		setCrankOperationMode();
-		setupSimpleTestEngineWithMaf(&eth, IM_BATCH, trigger_type_e::TT_TOOTHED_WHEEL_36_2);
+	explicit FirstMotionRig(bool enabled, trigger_type_e trigger = trigger_type_e::TT_TOOTHED_WHEEL_36_2) {
+		if (trigger == trigger_type_e::TT_TOOTHED_WHEEL_36_2) {
+			setCrankOperationMode();
+		} else {
+			setCamOperationMode();
+		}
+		setupSimpleTestEngineWithMaf(&eth, IM_BATCH, trigger);
 		engine->tdcMarkEnabled = false;
 
 		engineConfiguration->crankingInjectionMode = IM_BATCH;
@@ -79,9 +84,27 @@ struct FirstMotionRig {
 		return engine->rpmCalculator.getRevolutionCounterSinceStart();
 	}
 
+	// Noise on the crank input with the engine stopped: edges of alternating level, this far apart
+	void crankNoise(int edges, float spacingUs) {
+		for (int i = 0; i < edges; i++) {
+			m_noiseLevel = !m_noiseLevel;
+			hwHandleShaftSignal(0, m_noiseLevel, getTimeNowNt());
+			sim->runSeconds(spacingUs * 1e-6);
+		}
+	}
+
+	// Noise that looks exactly like the engine starting to turn: three teeth' worth of clean edges, at
+	// cranking speed
+	void toothLikeNoise() {
+		crankNoise(2 * FirstMotionInjection::teethBeforePulse, 2000);
+	}
+
 	EngineTestHelper eth{engine_type_e::TEST_ENGINE};
 	OutputRecorder recorder;
 	std::unique_ptr<EngineSim> sim;
+
+private:
+	bool m_noiseLevel = false;
 };
 
 // Fuel mass of the first cranking cycle in the rig: 10mg x 2 x cycle 1's multiplier
@@ -162,6 +185,99 @@ TEST(FirstMotionInjection, FiresAgainAfterEngineStandsStill) {
 	rig.sim->setRpm(crankRpm);
 	rig.sim->runDegrees(60);
 	EXPECT_EQ(2u, rig.allInjectorsOpenTimes().size());
+}
+
+// Trigger noise with the engine stopped that passes for the engine starting to turn injects once, but
+// can't keep adding fuel: there's no other pulse until the engine has really turned
+TEST(FirstMotionInjection, NoiseInjectsOnlyOnce) {
+	FirstMotionRig rig(true);
+
+	rig.toothLikeNoise();
+	ASSERT_EQ(1u, rig.allInjectorsOpenTimes().size());
+
+	for (int i = 0; i < 5; i++) {
+		rig.sim->runSeconds(2);
+		rig.toothLikeNoise();
+	}
+
+	EXPECT_EQ(1u, rig.allInjectorsOpenTimes().size());
+
+	// A real start still works as normal
+	rig.sim->runSeconds(2);
+	rig.sim->setRpm(crankRpm);
+	rig.sim->runRevolutions(4);
+	EXPECT_GT(rig.recorder.pulses(OutputKind::Injector).size(), 4u);
+	EXPECT_EQ(1u, rig.allInjectorsOpenTimes().size());
+}
+
+TEST(FirstMotionInjection, KeyCycleAllowsAnotherPulse) {
+	FirstMotionRig rig(true);
+
+	rig.toothLikeNoise();
+	ASSERT_EQ(1u, rig.allInjectorsOpenTimes().size());
+
+	rig.sim->runSeconds(2);
+	engine->module<FirstMotionInjection>()->onIgnitionStateChanged(false);
+	engine->module<FirstMotionInjection>()->onIgnitionStateChanged(true);
+
+	rig.toothLikeNoise();
+	EXPECT_EQ(2u, rig.allInjectorsOpenTimes().size());
+}
+
+// Ringing, or a spike giving both edges at once: lots of edges, but far too close together to be teeth
+TEST(FirstMotionInjection, RingingDoesNotInject) {
+	FirstMotionRig rig(true);
+
+	for (int i = 0; i < 10; i++) {
+		rig.crankNoise(8, 5);
+		// Bursts close enough together that the engine doesn't count as having stood still between them
+		rig.sim->runSeconds(0.02);
+	}
+
+	EXPECT_EQ(0u, rig.recorder.pulses(OutputKind::Injector).size());
+
+	// Real teeth straight after ringing count from the start
+	rig.crankNoise(3, 5);
+	rig.sim->setRpm(crankRpm);
+	rig.sim->runDegrees(60);
+	EXPECT_EQ(1u, rig.allInjectorsOpenTimes().size());
+}
+
+// A weak battery: the engine hangs at compression, more than long enough to count as standing still, without
+// ever turning far enough for sync. One pulse only, or every hang would add another.
+TEST(FirstMotionInjection, HesitantCrankingInjectsOnce) {
+	FirstMotionRig rig(true);
+
+	for (int i = 0; i < 3; i++) {
+		rig.sim->setRpm(crankRpm);
+		rig.sim->runDegrees(60);
+		rig.sim->setRpm(0);
+		rig.sim->runSeconds(1);
+	}
+
+	ASSERT_EQ(0, Sensor::getOrZero(SensorType::Rpm));
+	EXPECT_EQ(1u, rig.allInjectorsOpenTimes().size());
+}
+
+// A single tooth wheel has trigger sync, and with it RPM, by the second tooth: before the pulse would
+// fire. That start's chance has passed, and can't come back while the engine is turning, even if the
+// reported RPM drops out for a tooth (as it does when a noise pulse makes instant RPM implausible)
+TEST(FirstMotionInjection, NoPulseOnceEngineHasRpm) {
+	FirstMotionRig rig(true, trigger_type_e::TT_ONE);
+
+	rig.sim->setRpm(crankRpm);
+	rig.sim->runCycles(4);
+	ASSERT_GT(Sensor::getOrZero(SensorType::Rpm), 0);
+	ASSERT_EQ(0u, rig.allInjectorsOpenTimes().size());
+
+	for (int i = 0; i < 5; i++) {
+		engine->rpmCalculator.setRpmValue(MAX_ALLOWED_RPM + 1);
+		ASSERT_TRUE(engine->rpmCalculator.isStopped());
+		rig.sim->runCycles(1);
+	}
+
+	EXPECT_GT(Sensor::getOrZero(SensorType::Rpm), 0);
+	EXPECT_EQ(0u, rig.allInjectorsOpenTimes().size());
 }
 
 TEST(FirstMotionInjection, NoPulseDuringFloodClear) {

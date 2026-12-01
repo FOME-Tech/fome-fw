@@ -242,7 +242,7 @@ void Engine::OnTriggerStateProperState(efitick_t nowNt) {
 	rpmCalculator.setSpinningUp(nowNt);
 
 #if EFI_ENGINE_CONTROL
-	module<FirstMotionInjection>()->onTriggerTooth();
+	module<FirstMotionInjection>()->onTriggerTooth(nowNt);
 #endif // EFI_ENGINE_CONTROL
 }
 

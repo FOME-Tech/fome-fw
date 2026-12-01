@@ -12,9 +12,10 @@
 class FirstMotionInjection : public EngineModule {
 public:
 	// Called for every decoded trigger tooth, synchronized or not
-	void onTriggerTooth();
+	void onTriggerTooth(efitick_t nowNt);
 
 	void onFastCallback() override;
+	void onIgnitionStateChanged(bool ignitionOn) override;
 
 	// Added to the cranking cycle counter when looking up the cranking cycle multiplier: 1 if this
 	// start's first cranking cycle was already injected on first motion, otherwise 0
@@ -31,16 +32,29 @@ public:
 	// a nudge doesn't inject
 	static constexpr uint8_t teethBeforePulse = 3;
 
+	// Teeth closer together than this are noise (ringing, or a spike giving both edges at once), not the
+	// engine turning: even a 360 slot wheel cranking at 300 rpm has them over 0.5ms apart. Noise starts
+	// the count of teeth again.
+	static constexpr int minToothIntervalUs = 200;
+
 private:
 	mass_t computeFuelMass() const;
 	void fire();
 
 	// Teeth seen since the engine last stood still
 	uint8_t m_teethSinceStandstill = 0;
-	// The pulse has been tried since the engine last stood still (only once per start)
+	// The pulse has been tried, or the engine reached RPM before it could be, since the engine last stood
+	// still: only once per start
 	bool m_tried = false;
 	// The pulse was injected since the engine last stood still
 	bool m_fired = false;
+	// A pulse was injected and the engine hasn't reached RPM since. Until it does, or the key is cycled,
+	// there's no other pulse: if what looked like the engine moving was really noise on the trigger
+	// input, more noise can't keep adding fuel. A real start that fails gets another pulse on the next
+	// attempt, the same as the scheduled cranking fuel starts again from the first cranking cycle.
+	bool m_waitingForRpm = false;
+
+	Timer m_lastToothTimer;
 
 	mass_t m_fuelMass = 0;
 };

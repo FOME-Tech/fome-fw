@@ -16,13 +16,23 @@
 
 #if EFI_ENGINE_CONTROL
 
-void FirstMotionInjection::onTriggerTooth() {
-	if (!engineConfiguration->crankingFuelOnFirstMotion || m_tried) {
+void FirstMotionInjection::onTriggerTooth(efitick_t nowNt) {
+	if (!engineConfiguration->crankingFuelOnFirstMotion || m_tried || m_waitingForRpm) {
 		return;
 	}
 
-	// Only when starting from a standstill
+	// Only when starting from a standstill. Once there's RPM this start is under way, and it's too late:
+	// RPM can still drop to zero for a moment with the engine turning, and that mustn't count as a start.
 	if (!engine->rpmCalculator.isStopped()) {
+		m_tried = true;
+		return;
+	}
+
+	bool tooSoon = m_lastToothTimer.getElapsedUs(nowNt) < minToothIntervalUs;
+	m_lastToothTimer.reset(nowNt);
+
+	if (tooSoon) {
+		m_teethSinceStandstill = 0;
 		return;
 	}
 
@@ -63,6 +73,7 @@ void FirstMotionInjection::fire() {
 
 	if (getScheduler()->scheduleTogether("first motion inj", actions, efi::size(actions))) {
 		m_fired = true;
+		m_waitingForRpm = true;
 	}
 }
 
@@ -85,6 +96,15 @@ mass_t FirstMotionInjection::computeFuelMass() const {
 }
 
 void FirstMotionInjection::onFastCallback() {
+	if (!engine->rpmCalculator.isStopped()) {
+		// RPM needs trigger sync, which noise doesn't give: the engine really did turn
+		m_waitingForRpm = false;
+
+		// Also caught here in case RPM was lost before the next tooth, as when a slow tooth times out the
+		// trigger sync
+		m_tried = true;
+	}
+
 	// Once the engine has stood still, the next time it moves is a new start
 	if (!engine->triggerCentral.engineMovedRecently()) {
 		m_teethSinceStandstill = 0;
@@ -98,6 +118,13 @@ void FirstMotionInjection::onFastCallback() {
 	}
 
 	engine->outputChannels.crankingFirstMotionPulse = m_fired;
+}
+
+void FirstMotionInjection::onIgnitionStateChanged(bool ignitionOn) {
+	// A new key cycle is a new start
+	if (ignitionOn) {
+		m_waitingForRpm = false;
+	}
 }
 
 #endif // EFI_ENGINE_CONTROL
