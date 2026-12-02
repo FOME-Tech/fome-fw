@@ -92,12 +92,14 @@ struct output_channels_s {
 	// Air: MAF airmass limited
 	// offset 0 bit 24
 	bool mafAirmassLimited : 1 {};
+	// Fuel: First motion pulse
+	// The first cranking cycle was injected when the engine started to turn
+	// offset 0 bit 25
+	bool crankingFirstMotionPulse : 1 {};
 	// Reboot required
 	// A setting burned since the ECU started only takes effect after it restarts
-	// offset 0 bit 25
-	bool rebootRequired : 1 {};
 	// offset 0 bit 26
-	bool unusedBit_0_26 : 1 {};
+	bool rebootRequired : 1 {};
 	// offset 0 bit 27
 	bool unusedBit_0_27 : 1 {};
 	// offset 0 bit 28
