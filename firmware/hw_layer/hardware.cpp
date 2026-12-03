@@ -67,8 +67,6 @@ static void initSpiModules() {
 #endif
 
 #if HAL_USE_ADC
-
-#ifdef MODULE_MAP_AVERAGING
 // What the fast ADC samples for MAP averaging, and where to find it. The fast ADC callback reads these, so
 // they're only changed with the system locked, see setFastMapChannels().
 static adc_channel_e fastMapChannel = EFI_ADC_NONE;
@@ -76,7 +74,6 @@ static adc_channel_e fastMapChannel2 = EFI_ADC_NONE;
 // Until the configuration sequence sets them: the fast ADC callback runs from early in startup on some chips
 static FastAdcToken fastMapSampleIndex = InvalidFastAdcToken;
 static FastAdcToken fastMapSampleIndex2 = InvalidFastAdcToken;
-#endif
 
 /**
  * This method is not in the adc* lower-level file because it is more business logic then hardware.
@@ -85,17 +82,13 @@ void onFastAdcComplete(adcsample_t*) {
 	// this callback is executed 10 000 times a second, it needs to be as fast as possible!
 	ScopePerf perf(PE::AdcCallbackFast);
 
-#ifdef MODULE_MAP_AVERAGING
 	// The channels actually sampled, not the configured ones: TunerStudio writes a new MAP input before
 	// the burn that moves sampling to it
 	engine->module<MapAveragingModule>()->submitSample(
 			getFastAdc(fastMapSampleIndex) * getAnalogInputDividerCoefficient(fastMapChannel),
 			getFastAdc(fastMapSampleIndex2) * getAnalogInputDividerCoefficient(fastMapChannel2));
-#endif // MODULE_MAP_AVERAGING
 }
-#endif /* HAL_USE_ADC */
 
-#ifdef MODULE_MAP_AVERAGING
 // Rebuild the fast ADC list from scratch: enableFastAdcChannel() only ever adds a channel
 static void setFastMapChannels(adc_channel_e channel, adc_channel_e channel2) {
 	chibios_rt::CriticalSectionLocker csl;
@@ -107,10 +100,10 @@ static void setFastMapChannels(adc_channel_e channel, adc_channel_e channel2) {
 	fastMapChannel = channel;
 	fastMapChannel2 = channel2;
 }
-#endif /* MODULE_MAP_AVERAGING */
+#endif /* HAL_USE_ADC */
 
 void startFastAdcChannels(bool isStartup) {
-#ifdef MODULE_MAP_AVERAGING
+#if HAL_USE_ADC
 	auto channel = engineConfiguration->map.sensor.hwChannel;
 	auto channel2 = engineConfiguration->map2HwChannel;
 
@@ -120,7 +113,7 @@ void startFastAdcChannels(bool isStartup) {
 	}
 #else
 	(void)isStartup;
-#endif /* MODULE_MAP_AVERAGING */
+#endif /* HAL_USE_ADC */
 }
 
 // Weak link a stub so that every board doesn't have to implement this function

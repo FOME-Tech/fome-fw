@@ -294,10 +294,6 @@ void commonInitEngineController() {
 	initElectronicThrottle();
 #endif /* EFI_ELECTRONIC_THROTTLE_BODY */
 
-#ifdef MODULE_MAP_AVERAGING
-	initMapAveraging();
-#endif /* MODULE_MAP_AVERAGING */
-
 #if EFI_LAUNCH_CONTROL
 	initLaunchControl();
 #endif

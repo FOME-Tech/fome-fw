@@ -93,7 +93,7 @@ or
  - General SD card logging performance and reliabilty improvements
  - Fix conflict between aux temp 2 and oil temperature sensor configuration
  - DC wastegate control now disables the motor bridge when position feedback or the requested output is invalid, instead of trying to drive the motor with an invalid value.
- - MAP cylinder balancing no longer corrupts the MAP reading above 255 kPa. Engines running more than ~22 psi of boost could see reported MAP jump anywhere between 60 and 440 kPa while actual manifold pressure was steady, throwing fuel and ignition off badly at high load.
+ - MAP cylinder balancing no longer throws the MAP reading off. Above 255 kPa (~22 psi of boost), reported MAP could jump anywhere between 60 and 440 kPa while actual manifold pressure was steady, throwing fuel and ignition off badly at high load. On a fast tip-in above "MAP cylinder balance min RPM", MAP could read 15-20 kPa high (above atmospheric on a naturally aspirated engine) for a few cycles, because the rising pressure was mistaken for a difference between cylinders.
  - Fix updating wideband O2 sensor modules with older firmware
  - DFCO "After cut timing ramp-in time" is now actually respected, rather than ignored and using 0.5s. #819
  - Fix an issue where STM32H7-based ECUs can freeze while applying an engine preset #834

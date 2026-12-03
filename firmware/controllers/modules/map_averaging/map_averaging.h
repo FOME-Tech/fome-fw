@@ -8,8 +8,7 @@
 #pragma once
 
 #include "sensor_converter_func.h"
-
-void initMapAveraging();
+#include "map_cylinder_balance.h"
 
 // allow smoothing up to number of cylinders
 #define MAX_MAP_BUFFER_LENGTH (MAX_CYLINDER_COUNT)
@@ -53,7 +52,13 @@ public:
 
 	void submitSample(float voltsMap1, float voltsMap2);
 
+	MapCylinderBalance& cylinderBalance() {
+		return m_cylinderBalance;
+	}
+
 private:
+	MapCylinderBalance m_cylinderBalance;
+
 	// The running minimum's length last applied, 0 for none: each Engine starts with an empty buffer
 	int m_appliedBufferLength = 0;
 };
