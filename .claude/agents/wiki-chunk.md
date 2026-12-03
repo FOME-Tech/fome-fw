@@ -31,8 +31,10 @@ the code outwards only as far as the feature goes.
 
 - **fill:** the page is a stub. Write it from the code.
 - **revise:** the page has content. Check every claim against the code, fix anything wrong or stale, and
-  fill the gaps. Keep correct material and the author's voice. Restructure towards the conventions only
-  where that clearly helps.
+  fill the gaps. Then bring it to the conventions' structure and the example page's density. Many older
+  pages are wordy, so cut padding, repetition, hedging and theory that a Fundamentals page already
+  covers (link it instead). Keep every correct technical point, and any hard-won practical advice
+  (tuning procedure, symptoms, real-world gotchas), even when you shorten it.
 - **new:** there's no page yet. Create it at the path you were given.
 
 ## How to verify
@@ -43,7 +45,18 @@ the code outwards only as far as the feature goes.
 - Write an "If it fails" section only where the ECU does something defensive. When you do, grep for
   every consumer of the sensor or output (e.g. `SensorType::Xxx`), read what each one does when the
   value is invalid, and only list behaviour you've read.
-- Fields shown or hidden per board (`@@if_ts_show_...@@`), and board-specific defaults, are worth one
+- **Board-fixed settings.** Most users run a commercial board, mainly Proteus and Atlas. Those boards fix
+  hardware settings such as ADC channels, divider ratios and onboard chip pins. The board forces them in
+  `setBoardConfigOverrides()` (`firmware/config/boards/<board>/board_configuration.cpp`, re-applied on
+  every burn) and usually hides them in TS (`#define ts_show_... false` in the board's `prepend.txt`,
+  used as `@@if_ts_show_...@@` in the ini). For every hardware field your page covers, check what
+  Proteus and Atlas do with it.
+  - Don't write setup steps, tables or troubleshooting for a setting those boards force. One sentence
+    saying the board sets it is enough.
+  - If a page or section would only be about such settings, don't write it. Report that it should be
+    cut.
+  - Report any board that forces a value but still shows the field in TS. That's an ini gap to fix.
+- Other per-board differences (board-specific defaults, fields shown on some boards) are worth one
   sentence. Don't list values per board.
 - If you can't confirm something, leave it off the page and report it as an open question.
 

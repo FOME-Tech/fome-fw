@@ -254,7 +254,7 @@ struct pid_s
 end_struct
 
 struct cranking_parameters_s
-uint16_t autoscale baseFuel;Base mass of the per-cylinder fuel injected during cranking. This is then modified by the multipliers for CLT, IAT, TPS ect, to give the final cranking pulse width.\nA reasonable starting point is 60mg per liter per cylinder.\nex: 2 liter 4 cyl = 500cc/cyl, so 30mg cranking fuel.;"mg", 0.1, 0, 0, 500, 1
+uint16_t autoscale baseFuel;Fuel mass per cylinder per engine cycle while cranking, before the cranking CLT, duration and TPS multipliers. A reasonable start is 60 mg per litre of cylinder displacement, e.g. 30 mg for a 2 litre four cylinder.;"mg", 0.1, 0, 0, 500, 1
 int16_t rpm;This sets the RPM limit below which the ECU will use cranking fuel and ignition logic, typically this is around 350-450rpm.;"RPM", 1, 0, 0, 3000, 0
 end_struct
 
@@ -394,9 +394,9 @@ uint8_t cylContributionWindow;;"deg", 1, 0, 45, 180, 0
 uint8_t cylContributionPhase;;"deg", 1, 0, 0, 250, 0
 
 struct injector_s
-	float flow;This is your injector flow at the fuel pressure used in the vehicle.;"", 1, 0, 0, 99999, 2
-	uint16_t[VBAT_INJECTOR_CURVE_SIZE] autoscale battLagCorrBins;;"volts", 0.01, 0, 0, 20, 2
-	uint16_t[VBAT_INJECTOR_CURVE_SIZE] autoscale battLagCorr;ms delay between injector open and close dead times;"ms", 0.01, 0, 0, 50, 2
+	float flow;Injector flow rate at the 'Injector reference pressure'. Units are set by 'Injector flow units'.;"", 1, 0, 0, 99999, 2
+	uint16_t[VBAT_INJECTOR_CURVE_SIZE] autoscale battLagCorrBins;Battery voltage breakpoints for the injector dead time curve.;"volts", 0.01, 0, 0, 20, 2
+	uint16_t[VBAT_INJECTOR_CURVE_SIZE] autoscale battLagCorr;Injector dead time at each battery voltage. Added to every injection pulse.;"ms", 0.01, 0, 0, 50, 2
 end_struct
 
 injector_s injector
@@ -415,13 +415,13 @@ bit fan2UsePwmMode,"PWM","On/Off";Use PWM mode for fan 2 instead of on/off.
 bit enableTrailingSparks;Enable secondary spark outputs that fire after the primary (rotaries, twin plug engines).
 bit etb_use_two_wires;Two-wire mode: both direction pins carry the PWM, one to open and one to close, and the control pin is an on/off enable. TLE7209 uses two-wire mode. TLE9201 and VNH2SP30 do not.
 bit isDoubleSolenoidIdle;Subaru/BMW style where default valve position is somewhere in the middle. First solenoid opens it more while second can close it more than default position.
-bit enableStagedInjection
+bit enableStagedInjection;Use a second injector per cylinder. Each cylinder's fuel is shared between the two according to the 'Staged injection %' table.
 bit useTLE8888_cranking_hack;
 bit useSeparateIdleTablesForCrankingTaper;Treat the after-cranking taper as idle as well (see afterCrankingIACtaperDuration): the idle ignition table, idle VE table and the closed loop fuel idle region are used during the taper, not only once idling.
 bit launchControlEnabled;
 bit doNotFilterTriggerEdgeNoise,"without filter","with filter";"Detect double trigger edges"
 bit antiLagEnabled;
-bit useRunningMathForCranking,"Fuel Map","Fixed";For cranking either use the specified fixed base fuel mass, or use the normal running math (VE table).
+bit useRunningMathForCranking,"Fuel Map","Fixed";'Fixed' uses 'Base fuel mass', 'Fuel Map' uses the base fuel from the running fuel calculation. The cranking multipliers apply to either.
 bit useTLE8888_stepper
 bit usescriptTableForCanSniffingFiltering
 bit verboseCan,"Print all","Do not print";Print incoming and outgoing first bus CAN messages in FOME console
@@ -434,7 +434,7 @@ bit is_enabled_spi_6
 bit max31855enable
 bit enableTorqueModel
 bit enableTractionControl
-bit crankingFuelOnFirstMotion;Start cranking fuel as soon as the engine starts to turn, instead of waiting for trigger sync. The first cranking cycle's fuel (the first value of the cranking duration multiplier) is injected on all injectors at once a few trigger teeth after the engine starts moving. The cranking injections after trigger sync then use the following values of the cranking duration multiplier. To stop trigger noise from flooding the engine, there's no second pulse until the engine has reached RPM or the key has been cycled.
+bit crankingFuelOnFirstMotion;Inject the first cranking cycle's fuel on all injectors at once a few trigger teeth after the engine starts to turn, instead of waiting for trigger sync. Cranking injections after sync then carry on from the second cranking cycle.
 
 int16_t tpsMin;Closed throttle, 1 volt = 200 units;"ADC", 1, 0, 0, 1023, 0
 int16_t tpsMax;Full throttle, 1 volt = 200 units;"ADC", 1, 0, 0, 1023, 0
@@ -453,7 +453,7 @@ MAP_sensor_config_s map
 	ThermistorConf iat;
 	
 	int launchTimingRetard;;"deg", 1, 0, -180, 180, 2
-	float knockBandCustom;Knock filter center frequency override. By default, this is calculated from your cylinder bore. Set this to non-zero to override.;"kHz", 1, 0, 0, 20, 2
+	float knockBandCustom;Centre frequency of the knock band-pass filter. Leave at 0 to calculate it from 'Cylinder bore'.;"kHz", 1, 0, 0, 20, 2
 
 uint16_t autoscale displacement;Total engine displacement in litres, for all cylinders combined. Scales the air mass calculation, so changing it shifts fueling.;"L", 0.001, 0, 0, 65, 3
 
@@ -465,7 +465,7 @@ firing_order_e firingOrder;Order in which the cylinders fire. The cylinder count
 int8_t vvtBumpAmount;Degrees added to the cam target for 2 seconds when a 'VVT target bump' button is pressed. For testing and PID tuning. Use a negative value to move the target the other way, for example for exhaust cams that retard.;"deg", 1, 0, -30, 30, 0
 uint16_t autoscale benchTestOnTime;Duration of each test pulse;"ms", 0.01, 0, 0, 500, 2
 
-float cylinderBore;Cylinder diameter in mm.;"mm", 1, 0, 0, 20000, 2
+float cylinderBore;Cylinder diameter in mm. Used to calculate the knock filter frequency when 'Override knock filter frequency' is 0.;"mm", 1, 0, 0, 20000, 2
 
 #define engine_load_mode_e_enum "Speed Density", "MAF Air Charge", "Alpha-N", "Lua"
 
@@ -475,18 +475,18 @@ engine_load_mode_e fuelAlgorithm;This setting controls which fuel quantity contr
 uint8_t ALSMaxTPS;;"%", 1, 0, 0, 10, 0
 
 custom injection_mode_e 1 bits, U08, @OFFSET@, [0:1], "Simultaneous", "Sequential", "Batch", "Single Point"
-injection_mode_e crankingInjectionMode;This is the injection strategy during engine start. See Fuel/Injection settings for more detail. It is suggested to use "Simultaneous".
+injection_mode_e crankingInjectionMode;Injection mode used while cranking. 'Simultaneous' is a good starting point.
 
-injection_mode_e injectionMode;This is where the fuel injection type is defined: "Simultaneous" means all injectors will fire together at once. "Sequential" fires the injectors on a per cylinder basis, which requires individually wired injectors. "Batched" will fire the injectors in groups. If your injectors are individually wired you will also need to enable "Two wire batch emulation".
+injection_mode_e injectionMode;How the injectors fire once the engine is running: 'Sequential' (each once per cycle, needs engine phase from a cam sensor), 'Batch' (each twice per cycle, together with the injector 360 degrees away), 'Simultaneous' (all together on every cylinder's event) or 'Single Point' (injector 1 only).
 
-uint16_t boostControlMinRpm; Minimum RPM to enable boost control. Use this to avoid solenoid noise at idle, and help spool in some cases.;"", 1, 0, 0, 25000, 0
-uint8_t boostControlMinTps; Minimum TPS to enable boost control. Use this to avoid solenoid noise at idle, and help spool in some cases.;"", 1, 0, 0, 100, 0
-uint8_t boostControlMinMap; Minimum MAP to enable boost control. Use this to avoid solenoid noise at idle, and help spool in some cases.;"", 1, 0, 0, 250, 0
+uint16_t boostControlMinRpm;At or below this RPM, boost control is inactive and the output is held at 'Safe duty cycle'. Useful to keep the solenoid quiet at idle.;"", 1, 0, 0, 25000, 0
+uint8_t boostControlMinTps;Below this throttle position (%), boost control is inactive and the output is held at 'Safe duty cycle'. Uses the throttle position sensor, not the pedal.;"", 1, 0, 0, 100, 0
+uint8_t boostControlMinMap;Below this MAP (kPa absolute), boost control is inactive and the output is held at 'Safe duty cycle'.;"", 1, 0, 0, 250, 0
 
-gppwm_channel_e boostOpenLoopXAxis;Select the parameter to use for the X axis of the open loop boost table.
-gppwm_channel_e boostOpenLoopYAxis;Select the parameter to use for the Y axis of the open loop boost table.
-gppwm_channel_e boostClosedLoopXAxis;Select the parameter to use for the X axis of the closed loop boost table.
-gppwm_channel_e boostClosedLoopYAxis;Select the parameter to use for the Y axis of the closed loop boost table.
+gppwm_channel_e boostOpenLoopXAxis;Select the parameter to use for the X axis of the open loop boost table. 'TPS' uses the accelerator pedal if one is configured.
+gppwm_channel_e boostOpenLoopYAxis;Select the parameter to use for the Y axis of the open loop boost table. 'TPS' uses the accelerator pedal if one is configured.
+gppwm_channel_e boostClosedLoopXAxis;Select the parameter to use for the X axis of the closed loop boost target table. 'TPS' uses the accelerator pedal if one is configured.
+gppwm_channel_e boostClosedLoopYAxis;Select the parameter to use for the Y axis of the closed loop boost target table. 'TPS' uses the accelerator pedal if one is configured.
 
 custom timing_mode_e 1 bits, U08, @OFFSET@, [0:0], "dynamic", "fixed"
 timing_mode_e timingMode;'dynamic' uses the ignition table and corrections. 'fixed' holds the timing at 'Fixed Timing' once the engine is running, for checking base timing with a timing light.
@@ -552,7 +552,7 @@ adc_channel_e fuelLevelSensor;Analog input the fuel level sender is wired to. Mo
 	trigger_config_s trigger;
 
 custom spi_device_e 1 bits, U08, @OFFSET@, [0:2], "Off", "SPI1", "SPI2", "SPI3", "SPI4", "SPI5", "SPI6"
-	uint8_t boostControlSafeDutyCycle;Duty cycle to use in case of a sensor failure. This duty cycle should produce the minimum possible amount of boost. This duty is also used in case any of the minimum RPM/TPS/MAP conditions are not met.;"%", 1, 0, 0, 100, 0
+	uint8_t boostControlSafeDutyCycle;Output used while boost control is inactive (engine stopped or below a 'No boost control below' limit) or a sensor it needs has failed. Set it to give the least boost.;"%", 1, 0, 0, 100, 0
 
 adc_channel_e throttlePedalPositionAdcChannel;Analog input for the primary accelerator pedal sensor. Leave as 'NONE' if the car has no pedal sensor.
 	pin_output_mode_e tle6240_csPinMode;
@@ -600,10 +600,10 @@ end_struct
 
 	float manIdlePosition;Base idle valve position, 0 to 100%. This is typically set to provide an idle speed slightly above the target RPM when the engine is fully warmed up.;"%", 1, 0, 0, 100, 0
 
-uint8_t autoscale knockRetardAggression;Ignition timing to remove when a knock event occurs. Advice: 5% (mild), 10% (turbo/high comp.), 15% (high knock, e.g. GDI), 20% (spicy lump),;"%", 0.1, 0, 0, 20, 1
-uint8_t autoscale knockRetardReapplyRate;After a knock event, reapply timing at this rate.;"deg/s", 0.1, 0, 0, 10, 1
+uint8_t autoscale knockRetardAggression;Timing to remove on each knock event, as a percentage of the cylinder's current advance plus 20 degrees. Around 5% is mild, 15% is aggressive.;"%", 0.1, 0, 0, 20, 1
+uint8_t autoscale knockRetardReapplyRate;Rate at which knock retard is removed again, in degrees of timing per second.;"deg/s", 0.1, 0, 0, 10, 1
 int8_t knockNoiseThreshold;Knock sensor signal level below which the sensor is considered broken or disconnected. Typical working sensors read -50 to -20 dBv.;"dBv", 1, 0, -100, 0, 0
-uint8_t knockNoiseTimeout;Duration the knock sensor signal must be too low before a fault is reported.;"seconds", 1, 0, 0, 30, 0
+uint8_t knockNoiseTimeout;Duration the knock sensor signal must be too low before a fault is reported. Set to 0 to disable the check.;"seconds", 1, 0, 0, 30, 0
 
 #define engineSyncCam_enum "Intake First Bank", "Exhaust First Bank", "Intake Second Bank", "Exhaust Second Bank"
 custom engineSyncCam_e 1 bits, S08, @OFFSET@, [0:1], @@engineSyncCam_enum@@
@@ -621,11 +621,11 @@ engineSyncCam_e engineSyncCam;Select which cam is used for engine sync. Other ca
 
 	output_pin_e o2heaterPin;On-off O2 sensor heater control. 'ON' if engine is running, 'OFF' if stopped or cranking.
 
-	output_pin_e[MAX_CYLINDER_COUNT iterate] injectionPins;
-	output_pin_e[MAX_CYLINDER_COUNT iterate] injectionPinsStage2;
+	output_pin_e[MAX_CYLINDER_COUNT iterate] injectionPins;Output driving this cylinder's injector.
+	output_pin_e[MAX_CYLINDER_COUNT iterate] injectionPinsStage2;Output driving this cylinder's secondary (stage 2) injector.
 	output_pin_e[MAX_CYLINDER_COUNT iterate] ignitionPins;
 
-	pin_output_mode_e injectionPinMode;
+	pin_output_mode_e injectionPinMode;Output mode for all injector outputs, including stage 2. Leave at 'default' unless your injector drivers need an inverted or open collector signal.
 	pin_output_mode_e ignitionPinMode;
 
 	output_pin_e fuelPumpPin;Output that drives the fuel pump relay. Leave unassigned if the pump is not controlled by the ECU.
@@ -667,8 +667,8 @@ switch_input_pin_e clutchDownPin;Some cars have a switch to indicate that clutch
 
 	pin_output_mode_e mainRelayPinMode;Output polarity and drive type for the main relay.
 
-	uint16_t wastegatePositionMin;Voltage when the wastegate is closed.\nYou probably don't have one of these!;"mv", 1, 0, 0, 5000, 0
-	uint16_t wastegatePositionMax;Voltage when the wastegate is fully open.\nYou probably don't have one of these!\n1 volt = 1000 units;"mv", 1, 0, 0, 5000, 0
+	uint16_t wastegatePositionMin;Electric wastegate position sensor voltage, in mV, that reads as 0 %. Normally the fully closed position.;"mv", 1, 0, 0, 5000, 0
+	uint16_t wastegatePositionMax;Electric wastegate position sensor voltage, in mV, that reads as 100 %. Normally the fully open position.;"mv", 1, 0, 0, 5000, 0
 
 	output_pin_e secondSolenoidPin;Some Subaru and some Mazda use double-solenoid idle air valve
 
@@ -678,7 +678,7 @@ switch_input_pin_e clutchDownPin;Some cars have a switch to indicate that clutch
 
 	Gpio[TRIGGER_SIMULATOR_PIN_COUNT iterate] triggerSimulatorPins;Generate a synthetic trigger signal for an external ECU
 
-	uint16_t autoscale fordInjectorSmallPulseSlope;;"", 0.001, 0, 0, 65, 3
+	uint16_t autoscale fordInjectorSmallPulseSlope;Injector flow rate for pulses below the 'Small pulse breakpoint' (Ford ALOSL), in g/s.;"", 0.001, 0, 0, 65, 3
 
 	uint8_t autoscale lambdaProtectionMinRpm;;"RPM", 100, 0, 0, 25000, 0
 	uint8_t autoscale lambdaProtectionMinLoad;;"%", 10, 0, 0, 1000, 0
@@ -708,13 +708,13 @@ bit is_enabled_spi_2
 	bit pauseEtbControl;Never drive the electronic throttle motors, for testing the throttle position sensors without the throttle moving. Doesn't affect an electric wastegate. Auto calibrate still moves the throttle.
 	bit alignEngineSnifferAtTDC
 	bit useTableForDfcoMap,"Table","Fixed";Fixed: MAP threshold cut fuel when conditions are met\nTable: Use a curve to vary the MAP threshold based on engine RPM
-	bit postCrankingFuelUseTable,"Table","Basic";Basic: Add a fixed percent of added fuel and taper over time\nTable: Use a 3d map to set the added fuel multiplier by CLT and Runtime
+	bit postCrankingFuelUseTable,"Table","Basic";'Basic' tapers a single multiplier to 1 over a set time. 'Table' sets the multiplier by coolant temperature and time since cranking ended.
 
 	! 536870911 = 2^29-1, the maximum valid extended ID
 	uint32_t verboseCanBaseAddress;The ECU base CAN address (ID).\n\nValue is specified as a decimal number e.g. 512 is 0x200 in HEX.;"dec", 1, 0, 0, 536870911, 0
 
 	uint8_t mc33_hvolt;Boost Voltage;"v", 1, 0, 40, 70, 0
-	uint8_t minimumBoostClosedLoopMap;Minimum MAP before closed loop boost is enabled. Use to prevent misbehavior upon entering boost.;"kPa", 1, 0, 0, 255, 0
+	uint8_t minimumBoostClosedLoopMap;Below this MAP, the closed loop boost correction is off and its PID is reset, so only the open loop table acts.;"kPa", 1, 0, 0, 255, 0
 
 output_pin_e acFanPin;Optional Radiator Fan used with A/C
 	pin_output_mode_e acFanPinMode;
@@ -722,14 +722,14 @@ output_pin_e acFanPin;Optional Radiator Fan used with A/C
 	uint16_t vehicleWeight;For reference, not used by the ECU.;"kg", 1, 0, 0, 10000, 0
 	int16_t idlePidRpmUpperLimit;How far above the idle target RPM the engine must drop to before it counts as idling. Off throttle, it counts as coasting above 1.5 times this above the target.\nFor example, with a target of 800 and 200 here, idle starts below 1000 RPM and coasting above 1100 RPM.;"RPM", 1, 0, 0, 500, 0
 
-	uint16_t autoscale applyNonlinearBelowPulse;Apply nonlinearity correction below a pulse of this duration. Pulses longer than this duration will receive no adjustment.;"ms", {1/1000}, 0, 0, 30, 3
+	uint16_t autoscale applyNonlinearBelowPulse;Small pulse correction applies only to pulses shorter than this, measured before dead time is added. At 0 no correction is applied.;"ms", {1/1000}, 0, 0, 30, 3
 	Gpio lps25BaroSensorScl
 	Gpio lps25BaroSensorSda
 
 	brain_input_pin_e vehicleSpeedSensorInputPin;
 	switch_input_pin_e clutchUpPin;Some vehicles have a switch to indicate that clutch pedal is all the way up
 	custom InjectorNonlinearMode 1 bits, U08, @OFFSET@, [0:1], "None", "Polynomial", "Ford (dual slope)", "Adder Table"
-	InjectorNonlinearMode injectorNonlinearMode
+	InjectorNonlinearMode injectorNonlinearMode;Correction for injectors that don't flow in proportion to pulse width at very short pulses. 'None' uses the flow rate and dead time alone.
 	pin_input_mode_e clutchUpPinMode;Input pull resistor for the clutch up switch. Use 'PULLUP' for a switch that connects to ground when pressed.
 
 	Gpio[EGT_CHANNEL_COUNT iterate] max31855_cs;
@@ -809,22 +809,22 @@ output_pin_e acFanPin;Optional Radiator Fan used with A/C
 	bit enableCanVss;Read VSS from OEM CAN bus according to selected CAN vehicle configuration.
 	bit enableOilPressureProtect
 	bit stftIgnoreErrorMagnitude;If enabled, the trim adds or removes fuel at a constant rate (10% of fuel per 'Time const'), depending only on whether lambda is lean or rich of target, instead of at a rate proportional to the lambda error. More tolerant of sensor noise, but never settles completely.
-	bit enableSoftwareKnock
+	bit enableSoftwareKnock;Listen to the knock sensor after each spark, and retard timing when knock is detected.
 	bit verboseVVTDecoding;Print each cam/VVT sync gap check to the console, with the measured and expected gap. Only active below 'Engine Sniffer Threshold' RPM.
 	bit invertCamVVTSignal;Use the opposite edge of the signal from all cam sensors. VR sensor with a MAX9924 or MAX9926 conditioner: off. Hall sensor: depends on the sensor, check the Trigger Logger. Recheck the VVT offsets after changing this.
 	bit alphaNUseIat;In Alpha-N mode, compensate for air temperature.
-	bit knockBankCyl1,"Channel 2","Channel 1"
-	bit knockBankCyl2,"Channel 2","Channel 1"
-	bit knockBankCyl3,"Channel 2","Channel 1"
-	bit knockBankCyl4,"Channel 2","Channel 1"
-	bit knockBankCyl5,"Channel 2","Channel 1"
-	bit knockBankCyl6,"Channel 2","Channel 1"
-	bit knockBankCyl7,"Channel 2","Channel 1"
-	bit knockBankCyl8,"Channel 2","Channel 1"
-	bit knockBankCyl9,"Channel 2","Channel 1"
-	bit knockBankCyl10,"Channel 2","Channel 1"
-	bit knockBankCyl11,"Channel 2","Channel 1"
-	bit knockBankCyl12,"Channel 2","Channel 1"
+	bit knockBankCyl1,"Channel 2","Channel 1";Knock sensor input to listen on for this cylinder. Pick the sensor mounted closest to it.
+	bit knockBankCyl2,"Channel 2","Channel 1";Knock sensor input to listen on for this cylinder. Pick the sensor mounted closest to it.
+	bit knockBankCyl3,"Channel 2","Channel 1";Knock sensor input to listen on for this cylinder. Pick the sensor mounted closest to it.
+	bit knockBankCyl4,"Channel 2","Channel 1";Knock sensor input to listen on for this cylinder. Pick the sensor mounted closest to it.
+	bit knockBankCyl5,"Channel 2","Channel 1";Knock sensor input to listen on for this cylinder. Pick the sensor mounted closest to it.
+	bit knockBankCyl6,"Channel 2","Channel 1";Knock sensor input to listen on for this cylinder. Pick the sensor mounted closest to it.
+	bit knockBankCyl7,"Channel 2","Channel 1";Knock sensor input to listen on for this cylinder. Pick the sensor mounted closest to it.
+	bit knockBankCyl8,"Channel 2","Channel 1";Knock sensor input to listen on for this cylinder. Pick the sensor mounted closest to it.
+	bit knockBankCyl9,"Channel 2","Channel 1";Knock sensor input to listen on for this cylinder. Pick the sensor mounted closest to it.
+	bit knockBankCyl10,"Channel 2","Channel 1";Knock sensor input to listen on for this cylinder. Pick the sensor mounted closest to it.
+	bit knockBankCyl11,"Channel 2","Channel 1";Knock sensor input to listen on for this cylinder. Pick the sensor mounted closest to it.
+	bit knockBankCyl12,"Channel 2","Channel 1";Knock sensor input to listen on for this cylinder. Pick the sensor mounted closest to it.
 	bit tcuEnabled
 	bit brakePedalPinInverted;Reverses the brake switch logic. Tick this if the switch pulls the input to ground when the brake is pressed.
 canBroadcast_e canBroadcastUseChannelTwo;
@@ -835,17 +835,17 @@ bit verboseCan2,"Print all","Do not print";Print incoming and outgoing second bu
 	dc_io[ETB_COUNT iterate] etbIo
 
 
-    output_pin_e boostControlPin;Wastegate control Solenoid;
-	pin_output_mode_e boostControlPinMode;
+    output_pin_e boostControlPin;Output pin for the boost control solenoid. Not needed for an electric wastegate.;
+	pin_output_mode_e boostControlPinMode;Output mode for the boost control solenoid pin.
 
 	custom boostType_e 1 bits, U08, @OFFSET@, [0:0], "Open Loop", "Open + Closed Loop"
-	boostType_e boostType;
+	boostType_e boostType;'Open Loop' uses only the open loop duty table. 'Open + Closed Loop' adds a PID correction that steers MAP towards the boost target table.
 
 	switch_input_pin_e ALSActivatePin;
 	switch_input_pin_e launchActivatePin;
 
 	pid_s boostPid;
-	uint16_t boostPwmFrequency;;"Hz", 1, 0, 0, 3000, 0
+	uint16_t boostPwmFrequency;PWM frequency of the boost control solenoid output. Below 1 Hz the output isn't driven.;"Hz", 1, 0, 0, 3000, 0
 
 	#define launchActivationMode_e_enum "Launch Button", "Clutch pressed", "Always Active(Disabled By Speed)"
     custom launchActivationMode_e  1 bits, S08, @OFFSET@, [0:1], @@launchActivationMode_e_enum@@
@@ -930,9 +930,9 @@ bit skippedWheelOnCam,"On camshaft","On crankshaft";Whether the primary trigger 
 	switch_input_pin_e acPressureSwitch;A/C pressure switch input;
 	adc_channel_e vRefAdcChannel;
 
-	bit isInjectionEnabled
+	bit isInjectionEnabled;Enable fuel injection. When off, fuel is cut and no injectors fire.
 	bit isIgnitionEnabled
-	bit isCylinderCleanupEnabled;When enabled if TPS is held above 95% no fuel is injected while cranking to clear excess fuel from the cylinders.
+	bit isCylinderCleanupEnabled;Flood clear: no fuel is injected while the engine is not running and the pedal (or TPS without a pedal sensor) is above 90%. Hold the pedal down while cranking to clear a flooded engine.
 	bit complexWallModel,"Advanced (tables)","Basic (constants)";Should we use tables to vary tau/beta based on CLT/MAP, or just with fixed values?
 	bit alwaysInstantRpm;Instant RPM is measured from the time between nearby trigger teeth instead of a whole engine cycle, which responds much faster to changes in engine speed.\nIt is used automatically on triggers with 24 or more teeth per engine cycle (a 12 tooth crank wheel or better). Enable this to also use it on triggers with fewer teeth, where it will be less accurate.
 	bit isMapAveragingEnabled;Enable the crank-angle MAP sampling that produces the fast MAP value. When off, only the slow MAP value is available.
@@ -949,9 +949,9 @@ bit skippedWheelOnCam,"On camshaft","On crankshaft";Whether the primary trigger 
 bit useFixedBaroCorrFromMap;At power-up, read MAP once and use it as the barometric pressure until the next restart. Only applies if the reading is between 60 and 110 kPa. Overrides any baro sensor.
 bit useSeparateAdvanceForCranking,"Table","Fixed (auto taper)";In 'Fixed (auto taper)' mode, timing is held at 'Fixed cranking advance' up to half the cranking RPM, then tapered to running timing at the cranking RPM.\nIn 'Table' mode, the 'Cranking ignition advance' curve is used directly.
 bit useAdvanceCorrectionsForCranking;This enables the various ignition corrections during cranking (IAT, CLT, FSIO and PID idle).\nYou probably don't need this.
-bit flexCranking;Enable a second cranking table to use for E100 flex fuel, interpolating between the two based on flex fuel sensor.
+bit flexCranking;Use a second cranking CLT multiplier curve for E85, blending between the two by the ethanol content from the flex fuel sensor.
 bit torqueReductionEnabled;Enable the torque-reduction controller (spark retard + cylinder cut). It maps a torque-reduction request to ignition retard and cut. No producer (e.g. traction control) is wired up yet, so on its own this currently has no effect.
-bit isBoostControlEnabled
+bit isBoostControlEnabled;Turns boost control on. When off, the boost output is 0 %, which is also the position target sent to an electric wastegate.
 bit launchSmoothRetard;Interpolates the Ignition Retard from 0 to 100% within the RPM Range
 bit isPhaseSyncRequiredForIgnition;If enabled, no fuel or spark happens until the cam/VVT sensor has resolved engine phase, so the engine always starts in fully sequential mode. Don't enable it without a working cam sensor.\nIf disabled, the engine begins firing wasted spark and batch fuel as soon as the crank syncs, then switches to sequential once the cam syncs. This starts sooner, but a few engines don't like running that way.\nEngines with a symmetrical crank wheel (where cam sync is required to know engine phase at all) always wait for cam sync regardless of this setting.
 bit useCltBasedRpmLimit,"yes","no";If enabled, use a curve for RPM limit (based on coolant temperature) instead of a constant value.
@@ -1043,7 +1043,7 @@ int16_t tps2Max;Second throttle body, full throttle, 1 volt = 200 units;"ADC", 1
 	uint8_t totalGearsCount;Number of forward gears in the transmission. Set to match how many gear ratios you fill in.;"", 1, 0, 1, @@GEARS_COUNT@@, 0
 
 	custom InjectionTimingMode 1 bits, U08, @OFFSET@, [0:1], "End of injection", "Start of injection", "Center of injection"
-	InjectionTimingMode injectionTimingMode;Sets what part of injection's is controlled by the injection phase table.
+	InjectionTimingMode injectionTimingMode;Which part of each injection pulse the 'Injection phase' table positions: its end, its start or its centre.
 
 	uint8_t fan1ExtraIdle;Additional idle % when fan #1 is active;"%", 1, 0, 0, 100, 0
 
@@ -1073,7 +1073,7 @@ int16_t tps2Max;Second throttle body, full throttle, 1 volt = 200 units;"ADC", 1
 	bit stepperDcInvertedPins;Enable if DC-motor driver (H-bridge) inverts the signals (eg. RZ7899 on Hellen boards). Applies to the electronic throttle H-bridges as well as the idle stepper.
 	bit canOpenBLT; Allow OpenBLT on Primary CAN
 	bit can2OpenBLT; Allow OpenBLT on Secondary CAN
-	bit injectorFlowAsMassFlow,"mass flow","volumetric flow";Select whether to configure injector flow in volumetric flow (default, cc/min) or mass flow (g/s).
+	bit injectorFlowAsMassFlow,"mass flow","volumetric flow";Units for injector flow: volumetric (cc/min) or mass (g/s). Volumetric flow is converted assuming a fuel density of 0.72 g/cc.
 	uint8_t autoscale benchTestOffTime;Time between bench test pulses;"ms", 5, 0, 0, 2000, 0
 
 	uint8_t lambdaProtectionRestoreTps;;"%", 1, 0, 0, 100, 0
@@ -1083,7 +1083,7 @@ int16_t tps2Max;Second throttle body, full throttle, 1 volt = 200 units;"ADC", 1
 	Gpio can2TxPin;set_can2_tx_pin X
 	Gpio can2RxPin;set_can2_rx_pin X
 	pin_output_mode_e starterControlPinMode;
-	adc_channel_e wastegatePositionSensor;
+	adc_channel_e wastegatePositionSensor;Analog input for an electric wastegate's position sensor.
 	load_override_e ignOverrideMode;Override the Y axis (load) value used for the ignition table.\nAdvanced users only: If you aren't sure you need this, you probably don't need this.
 
 
@@ -1126,7 +1126,7 @@ int16_t tps2Max;Second throttle body, full throttle, 1 volt = 200 units;"ADC", 1
 
 	vvt_mode_e[CAMS_PER_BANK iterate] vvtMode;Pattern of the cam sensor wheel, shared by both banks. 'Inactive' if there is no cam sensor on this cam.
 	uint8_t fan2ExtraIdle;Additional idle % when fan #2 is active;"%", 1, 0, 0, 100, 0
-	uint8_t autoscale primingDelay;Delay to allow fuel pressure to build before firing the priming pulse.;"sec", 0.01, 0, 0, 1, 2
+	uint8_t autoscale primingDelay;Time after the ignition is switched on before the priming pulse, to let the fuel pump build pressure.;"sec", 0.01, 0, 0, 1, 2
 ! todo: rename to luaAnalogInputs
 	adc_channel_e[LUA_ANALOG_INPUT_COUNT iterate] auxAnalogInputs;
 
@@ -1136,12 +1136,12 @@ tle8888_mode_e tle8888mode;
 
 	pin_output_mode_e LIS302DLCsPinMode;
 
-	float fuelReferencePressure;This is the pressure at which your injector flow is known.\nFor example if your injectors flow 400cc/min at 3.5 bar, enter 350kpa here.;"kPa", 1, 0, 50, 700000, 0
-	float postCrankingFactor;Fuel multiplier (enrichment) immediately after engine start;"mult", 1, 0, 1, 3, 2
-	float postCrankingDurationSec;Time over which to taper out after start enrichment;"seconds", 1, 0, 0, 30, 0
+	float fuelReferencePressure;Pressure across the injector at which 'Injector flow' is rated, e.g. 350 kPa for 400 cc/min at 3.5 bar. With 'Fixed rail pressure' this must also be the regulated rail pressure above atmosphere.;"kPa", 1, 0, 50, 700000, 0
+	float postCrankingFactor;Fuel multiplier at the moment cranking ends, tapering in a straight line to 1 over 'Duration'. 1 disables it.;"mult", 1, 0, 1, 3, 2
+	float postCrankingDurationSec;Time after cranking ends for the after-start enrichment to taper to nothing.;"seconds", 1, 0, 0, 30, 0
 	ThermistorConf auxTempSensor1
 	ThermistorConf auxTempSensor2
-	int16_t knockSamplingDuration;;"Deg", 1, 0, 0, 720, 0
+	int16_t knockSamplingDuration;How long to listen for knock after each spark, in crank degrees.;"Deg", 1, 0, 0, 720, 0
 	int16_t etbFreq;PWM frequency of the electronic throttle H-bridges, also used by an idle stepper driven from H-bridges. Values below 100 Hz are raised to 100 Hz.;"Hz", 1, 0, 0, @@ETB_HW_MAX_FREQUENCY@@, 0
 	pid_s etbWastegatePid;
 
@@ -1183,8 +1183,8 @@ tChargeMode_e tChargeMode;
 
 	// This is actually VVT PID, but changing the name will break users.
 	pid_s[CAMS_PER_BANK iterate] auxPid
-	float[8 iterate] injectorCorrectionPolynomial;;"", 1, 0, -1000, 1000, 4
-	int8_t[8] autotemp primeBins;;"C", 1, 0, -40, 120, 0
+	float[8 iterate] injectorCorrectionPolynomial;Coefficients of the small pulse polynomial. The result, in ms, is added to the base pulse width in ms before dead time.;"", 1, 0, -1000, 1000, 4
+	int8_t[8] autotemp primeBins;Coolant temperature points for the priming pulse curve.;"C", 1, 0, -40, 120, 0
 
 	linear_sensor_s oilPressure;
 
@@ -1261,7 +1261,7 @@ float tChargeAirDecrLimit;Maximum allowed rate of decrease allowed for the estim
 
 	uint8_t[MAX_CYLINDER_COUNT iterate] cylinderBankSelect;Select which fuel correction bank this cylinder belongs to. Group cylinders that share the same O2 sensor;"", 1, 1, 1, 4, 0
 
-	uint8_t[8] autoscale primeValues;;"mg", 5, 0, 0, 1250, 0
+	uint8_t[8] autoscale primeValues;Priming pulse fuel mass per injector, by coolant temperature. 0 means no priming pulse.;"mg", 5, 0, 0, 1250, 0
 
 	gppwm_channel[GPPWM_CHANNELS iterate] gppwm;
 
@@ -1287,7 +1287,7 @@ float tChargeAirDecrLimit;Maximum allowed rate of decrease allowed for the estim
 	pin_input_mode_e acSwitchMode
 	pin_input_mode_e acPressureSwitchMode
 
-	uint16_t autoscale fordInjectorSmallPulseBreakPoint;;"mg", 0.001, 0, 0, 65, 3
+	uint16_t autoscale fordInjectorSmallPulseBreakPoint;Fuel mass per pulse below which the 'Small pulse slope' is used (Ford FUEL_BKPT).;"mg", 0.001, 0, 0, 65, 3
 
 	uint8_t etbJamDetectThreshold;Position error (target vs. actual) above which the jam timer runs. If it runs for the jam detection timeout period, the throttle motors are turned off, fuel is cut above 1500 RPM and P2119 is set, until the ECU restarts. A jammed DC wastegate only turns off the wastegate motor and sets P0244. 0 disables jam detection.;"%", 1, 0, 0, 50, 0
 
@@ -1531,8 +1531,8 @@ engine_configuration_s engineConfiguration;
 
 	uint16_t[BARO_CORR_SIZE x BARO_CORR_SIZE] autoscale baroCorrTable;Fuel multiplier for the current barometric pressure and RPM. 1.00 means no correction.;"ratio", 0.001, 0, 0, 2, 3
 
-	float[CRANKING_CURVE_SIZE] crankingTpsCoef;Cranking fuel correction coefficient based on TPS;"Ratio", 1, 0, 0, 700, 2
-	float[CRANKING_CURVE_SIZE] crankingTpsBins;;"%", 1, 0, 0, 100, 2
+	float[CRANKING_CURVE_SIZE] crankingTpsCoef;Cranking fuel multiplier by pedal position, or TPS if there is no pedal sensor.;"Ratio", 1, 0, 0, 700, 2
+	float[CRANKING_CURVE_SIZE] crankingTpsBins;Pedal or throttle position points for the cranking TPS multiplier.;"%", 1, 0, 0, 100, 2
 
 uint16_t[CRANKING_ADVANCE_CURVE_SIZE] crankingAdvanceBins;Cranking ignition advance by RPM. Only used when 'Timing Advance mode' is 'Table';"RPM", 1, 0, 0, 25000, 0
 int16_t[CRANKING_ADVANCE_CURVE_SIZE] autoscale crankingAdvance;Cranking ignition advance by RPM. Only used when 'Timing Advance mode' is 'Table';"deg", 0.01, 0, -20, 90, 2
@@ -1588,11 +1588,11 @@ float[CLT_CURVE_SIZE] cltFuelCorr;Fuel multiplier applied while running at each 
 float[IAT_CURVE_SIZE] autotemp iatFuelCorrBins;Intake air temperature axis of the 'IAT multiplier' curve.;"C", 1, 0, -100, 250, 2
 float[IAT_CURVE_SIZE] iatFuelCorr;Fuel multiplier applied while running at each intake air temperature. 1.00 means no correction. Stacks on top of any air density correction already made by the fuel algorithm.;"ratio", 1, 0, 0, 5, 2
 
-	float[CRANKING_CURVE_SIZE] crankingFuelCoef;;"ratio", 1, 0, 0, 50, 2
-	float[CRANKING_CURVE_SIZE] autotemp crankingFuelBins;;"C", 1, 0, -80, 170, 2
+	float[CRANKING_CURVE_SIZE] crankingFuelCoef;Cranking fuel multiplier by coolant temperature.;"ratio", 1, 0, 0, 50, 2
+	float[CRANKING_CURVE_SIZE] autotemp crankingFuelBins;Coolant temperature points for the cranking CLT multiplier, shared with the E85 curve.;"C", 1, 0, -80, 170, 2
 
-	float[CRANKING_CURVE_SIZE] crankingCycleCoef;;"ratio", 1, 0, 0, 5, 2
-	float[CRANKING_CURVE_SIZE] crankingCycleBins;;"counter", 1, 0, -80, 170, 0
+	float[CRANKING_CURVE_SIZE] crankingCycleCoef;Cranking fuel multiplier by number of engine cycles since cranking began.;"ratio", 1, 0, 0, 5, 2
+	float[CRANKING_CURVE_SIZE] crankingCycleBins;Engine cycle points for the cranking duration multiplier, counting from 1 at trigger sync.;"counter", 1, 0, -80, 170, 0
 
 float[CLT_CURVE_SIZE] autotemp cltIdleCorrBins;CLT-based open loop idle position multiplier;"C", 1, 0, -100, 250, 2
 float[CLT_CURVE_SIZE] cltIdleCorr;    CLT-based open loop idle position multiplier;"ratio", 1, 0, 0, 10, 2
@@ -1604,7 +1604,7 @@ int8_t[8 x 8] autoscale ignitionIatCorrTable;;"deg", 0.1, 0, -25, 25, 1
 int8_t[8] autotemp ignitionIatCorrTempBins;;"C", 1, 0, -40, 120, 0
 uint8_t[8] autoscale ignitionIatCorrLoadBins;;"Load", 5, 0, 0, 1000, 0
 
-int16_t[IGN_RPM_COUNT x IGN_LOAD_COUNT] injectionPhase;;"deg", 1, 0, -720, 720, 0
+int16_t[IGN_RPM_COUNT x IGN_LOAD_COUNT] injectionPhase;Injection angle in degrees after the cylinder's firing TDC. 'Injection phase control mode' sets whether this is the end, start or centre of the pulse.;"deg", 1, 0, -720, 720, 0
 uint16_t[FUEL_LOAD_COUNT] injPhaseLoadBins;;"Load", 1, 0, 0, 1000, 0
 uint16_t[FUEL_RPM_COUNT] injPhaseRpmBins;;"RPM",	   1, 0, 0, 18000, 0
 
@@ -1686,13 +1686,13 @@ uint16_t[TRIM_SIZE] fuelTrimLoadBins;;"", 1, 0, 0, 1000, 0
 uint16_t[TRIM_SIZE] fuelTrimRpmBins;;"rpm", 1, 0, 0, 20000, 0
 cyl_trim_s[12 iterate] fuelTrims
 
-uint16_t[CRANKING_CURVE_SIZE] autoscale crankingFuelCoefE100;;"ratio", 0.01, 0, 0, 50, 2
+uint16_t[CRANKING_CURVE_SIZE] autoscale crankingFuelCoefE100;Cranking fuel multiplier by coolant temperature at 85% ethanol, used with 'Use Flex Fuel cranking table'.;"ratio", 0.01, 0, 0, 50, 2
 
 int8_t[6 x 6] autoscale throttle2TrimTable;;"%", 0.1, 0, -10, 10, 1
 uint8_t[6] throttle2TrimTpsBins;;"%", 1, 0, 0, 120, 0
 uint8_t[6] autoscale throttle2TrimRpmBins;;"RPM", 100, 0, 0, 25000, 0
 
-uint8_t[6 x 6] autoscale maxKnockRetardTable;;"deg", 0.25, 0, 0, 30, 2
+uint8_t[6 x 6] autoscale maxKnockRetardTable;Most timing that knock retard may remove at this operating point.;"deg", 0.25, 0, 0, 30, 2
 uint8_t[6] maxKnockRetardLoadBins;;"%", 1, 0, 0, 250, 0
 uint8_t[6] autoscale maxKnockRetardRpmBins;;"RPM", 100, 0, 0, 25000, 0
 
@@ -1733,7 +1733,7 @@ uint8_t[4 x 4] autoscale lambdaMaxDeviationTable;;"lambda", 0.01, 0, 0, 1, 2
 uint16_t[4] lambdaMaxDeviationLoadBins;;"", 1, 0, 0, 1000, 0
 uint16_t[4] lambdaMaxDeviationRpmBins;;"RPM",  1, 0, 0, 18000, 0
 
-uint8_t[6 x 6] injectorStagingTable;;"%", 1, 0, 0, 90, 0
+uint8_t[6 x 6] injectorStagingTable;Share of each cylinder's fuel delivered by the secondary injectors.;"%", 1, 0, 0, 90, 0
 uint16_t[6] injectorStagingLoadBins;;"", 1, 0, 0, 1000, 0
 uint16_t[6] injectorStagingRpmBins;;"RPM",  1, 0, 0, 18000, 0
 
@@ -1758,8 +1758,8 @@ int8_t[HPFP_COMPENSATION_SIZE x HPFP_COMPENSATION_SIZE] hpfpCompensation;;"%", 1
 uint16_t[HPFP_COMPENSATION_SIZE] autoscale hpfpCompensationLoadBins;;"cc/lobe", 0.001, 0, 0, 65, 3
 uint8_t[HPFP_COMPENSATION_SIZE] autoscale hpfpCompensationRpmBins;;"RPM", 50, 0, 0, 12500, 0
 
-uint16_t[ENGINE_NOISE_CURVE_SIZE] knockNoiseRpmBins;;"RPM", 1, 0, 0, 30000, 0
-int8_t[ENGINE_NOISE_CURVE_SIZE] autoscale knockBaseNoise;Knock sensor output knock detection threshold depending on current RPM.;"dBv", 0.5, 0, -60, 10, 1
+uint16_t[ENGINE_NOISE_CURVE_SIZE] knockNoiseRpmBins;Engine speed of each point on the knock threshold curve.;"RPM", 1, 0, 0, 30000, 0
+int8_t[ENGINE_NOISE_CURVE_SIZE] autoscale knockBaseNoise;Knock level above which a firing counts as knock, at this engine speed.;"dBv", 0.5, 0, -60, 10, 1
 
 uint8_t[TPS_TPS_ACCEL_CLT_CORR_TABLE] autoscale tpsTspCorrValuesBins;;"RPM", 50, 0, 0, 17500, 0
 uint8_t[TPS_TPS_ACCEL_CLT_CORR_TABLE] autoscale tpsTspCorrValues;Multiplier applied to the output of the TPS/TPS Acceleration Extra Fuel table. In general, engines may need more acceleration enrichment at lower engine speeds than higher engine speeds. A value of 2.0 multiplies the additional acceleration enrichment pulsewidth by 200%, a value of 1.0 does not modify the output.;"multiplier", 0.02, 0, 0, 5, 2
@@ -1773,8 +1773,8 @@ uint8_t[FUEL_LEVEL_TABLE_COUNT] fuelLevelValues;Fuel level in percent at each se
 uint8_t[DWELL_CURVE_SIZE] autoscale dwellVoltageCorrVoltBins;;"volts", 0.1, 0, 0, 20, 1
 uint8_t[DWELL_CURVE_SIZE] autoscale dwellVoltageCorrValues;;"multiplier", 0.02, 0, 0, 5, 2
 
-uint16_t[16] autoscale smallPulseAdderBins;;"ms", 0.001, 0, 0, 20, 3
-int16_t[16] autoscale smallPulseAdderValues;;"ms", 0.001, 0, -20, 20, 3
+uint16_t[16] autoscale smallPulseAdderBins;Base pulse width breakpoints, before dead time, for the small pulse adder.;"ms", 0.001, 0, 0, 20, 3
+int16_t[16] autoscale smallPulseAdderValues;Time added to pulses of this base width.;"ms", 0.001, 0, -20, 20, 3
 
 uint8_t[8] autoscale minimumOilPressureBins;;"RPM", 100, 0, 0, 25000, 0
 uint8_t[8] autoscale minimumOilPressureValues;;"kPa", 10, 0, 0, 1000, 0
@@ -1782,9 +1782,9 @@ uint8_t[8] autoscale minimumOilPressureValues;;"kPa", 10, 0, 0, 1000, 0
 uint8_t[DFCO_RPM_MAP_TABLE] autoscale dfcoMapRpmValuesBins;;"RPM", 100, 0, 0, 17500, 0
 uint8_t[DFCO_RPM_MAP_TABLE] dfcoMapRpmValues;DFCO will activate when operating below this curve. Used to allow a higher threshold at low RPM where less vaccuum is generated;"MAP", 1, 0, 0, 50, 0
 
-uint8_t[8 x 8] autoscale postCrankingEnrichTable;;"ratio", 0.02, 0, 1, 5, 2
-int8_t[8] autotemp postCrankingEnrichTempBins;;"C", 1, 0, -40, 120, 0
-uint8_t[8] postCrankingEnrichRuntimeBins;;"sec", 1, 0, 0, 180, 0 
+uint8_t[8 x 8] autoscale postCrankingEnrichTable;After-start fuel multiplier by coolant temperature and time since cranking ended.;"ratio", 0.02, 0, 1, 5, 2
+int8_t[8] autotemp postCrankingEnrichTempBins;Coolant temperature points for the after-start enrichment table.;"C", 1, 0, -40, 120, 0
+uint8_t[8] postCrankingEnrichRuntimeBins;Time since cranking ended points for the after-start enrichment table.;"sec", 1, 0, 0, 180, 0 
 
 	struct vr_threshold_s
 		uint8_t[6] autoscale rpmBins;Engine speed of each point on the threshold curve.;"rpm", 50, 0, 0, 12000, 0
@@ -1810,7 +1810,7 @@ uint8_t[8] postCrankingEnrichRuntimeBins;;"sec", 1, 0, 0, 180, 0
 	uint8_t[6] autoscale knockGainRpmBins;;"RPM", 100, 0, 0, 25000, 0
 
 	struct KnockGain
-		int8_t[6 x 6] table;;"dB", 1, 0, -80, 80, 0
+		int8_t[6 x 6] table;Added to this cylinder's knock level before it is compared with the threshold.;"dB", 1, 0, -80, 80, 0
 	end_struct
 
 	KnockGain[MAX_CYLINDER_COUNT iterate] knockGains
