@@ -1259,7 +1259,7 @@ float tChargeAirDecrLimit;Maximum allowed rate of decrease allowed for the estim
 
 	float etbIdleThrottleRange;Throttle opening added at 100% idle position, scaled down in proportion at lower idle positions. Not used with the torque model.;"%", 1, 0, 0, 30, 0
 
-	uint8_t[MAX_CYLINDER_COUNT iterate] cylinderBankSelect;Select which fuel correction bank this cylinder belongs to. Group cylinders that share the same O2 sensor;"", 1, 1, 1, 4, 0
+	uint8_t[MAX_CYLINDER_COUNT iterate] cylinderBankSelect;Closed loop fuel correction bank for this cylinder. Bank N is corrected from lambda sensor N, so put every cylinder in bank 1 if you have a single sensor.;"", 1, 1, 1, 4, 0
 
 	uint8_t[8] autoscale primeValues;Priming pulse fuel mass per injector, by coolant temperature. 0 means no priming pulse.;"mg", 5, 0, 0, 1250, 0
 
