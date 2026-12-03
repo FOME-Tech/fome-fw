@@ -5,7 +5,7 @@
 # USB) apart from a plain test failure, and points at the code.
 #
 # - halted already: "target halted due to breakpoint" is a fault handler's BKPT, since OpenOCD leaves
-#   DHCSR.C_DEBUGEN set after flashing (hw_ci_plan.md, gotchas)
+#   DHCSR.C_DEBUGEN set after flashing (README.md, gotchas)
 # - CFSR/HFSR non-zero: a fault, with MMFAR/BFAR the faulting address where valid
 # - ICSR VECTACTIVE: the exception being handled (0 = thread mode)
 # - otherwise PC/LR show what it's stuck in, and the words at MSP/PSP hold a stacked exception frame
