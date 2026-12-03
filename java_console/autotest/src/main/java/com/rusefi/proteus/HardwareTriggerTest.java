@@ -24,9 +24,9 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 
 /**
- * The real trigger input path (hw_ci_plan.md T7): the stimulator drives Ign 11 (crank, channel 1) and Ign 12 (channel 2)
+ * The real trigger input path: the stimulator drives Ign 11 (crank, channel 1) and Ign 12 (channel 2)
  * in external mode, jumpered into Digital 1 and Digital 2, and the ECU decodes them like a real engine. Burns while
- * running must not cost a trigger error. Port of the Discovery's scheduleBurnDoesNotAffectTriggerIssue2839. Also T8:
+ * running must not cost a trigger error. Port of the Discovery's scheduleBurnDoesNotAffectTriggerIssue2839. Also covers
  * moving the crank input and stimulator output by burn while running.
  */
 public class HardwareTriggerTest extends RusefiTestBase {
@@ -90,7 +90,7 @@ public class HardwareTriggerTest extends RusefiTestBase {
     }
 
     /**
-     * T8: the crank input and the stimulator output move to the other loop together, in one burn while running, and
+     * The crank input and the stimulator output move to the other loop together, in one burn while running, and
      * back. Sync comes back on the new pins, the old ones are released, and once it has, no more trigger errors. The
      * burn itself may cost a few: the decoder restarts on a new input, and releasing a pin makes an edge.
      */

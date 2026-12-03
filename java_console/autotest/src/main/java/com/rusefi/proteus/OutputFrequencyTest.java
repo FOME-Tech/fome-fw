@@ -12,7 +12,7 @@ import org.junit.Test;
 import static com.rusefi.functional_tests.EcuTestHelper.assertSensorSettles;
 
 /**
- * PWM outputs start, follow their frequency, move and stop on a burn, with no reboot (hw_ci_plan.md T5). Each output
+ * PWM outputs start, follow their frequency, move and stop on a burn, with no reboot. Each output
  * goes on Ign 9, read back as a frequency by aux speed 1 on Digital 3 (loop A); aux speed 2 on Digital 4 reads Ign 8
  * (loop B). Aux speed reads its input frequency in Hz.
  */

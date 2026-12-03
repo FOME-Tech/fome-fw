@@ -21,7 +21,7 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.fail;
 
 /**
- * A button input (ButtonDebounce) follows its pin on a burn, stopped and running (hw_ci_plan.md T19). Loop A's
+ * A button input (ButtonDebounce) follows its pin on a burn, stopped and running. Loop A's
  * source, Ign 9, is held high and loop B's, Ign 8, low, both by GPPWM in on/off mode, so the A/C switch reads on on
  * Digital 3 and off on Digital 4.
  * <p>

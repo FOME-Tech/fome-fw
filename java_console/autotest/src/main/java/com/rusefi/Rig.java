@@ -1,7 +1,7 @@
 package com.rusefi;
 
 /**
- * Connector roles on the HW CI loopback rig, by their TunerStudio pin names (see hw_ci_plan.md, "Wiring").
+ * Connector roles on the HW CI loopback rig, by their TunerStudio pin names (see .github/workflows/hw-ci/README.md, "Wiring").
  *
  * Proteus and Atlas share these names on purpose: Atlas is made to drop in where a Proteus goes, hardware and
  * tune compatible. So one set of roles serves both, and each board's generated Fields map the names to its pins.

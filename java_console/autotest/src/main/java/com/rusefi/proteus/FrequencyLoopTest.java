@@ -14,7 +14,7 @@ import static com.rusefi.proteus.FrequencyLoops.LOOP_A_HZ;
 import static com.rusefi.proteus.FrequencyLoops.LOOP_B_HZ;
 
 /**
- * Frequency inputs keep working across burns (hw_ci_plan.md T6). GPPWM drives both frequency loops: Ign 9 -> Digital 3
+ * Frequency inputs keep working across burns. GPPWM drives both frequency loops: Ign 9 -> Digital 3
  * (loop A) and Ign 8 -> Digital 4 (loop B), at different frequencies so a moved input shows. VSS starts on loop A and
  * aux speed 1 on loop B.
  */
@@ -72,7 +72,7 @@ public class FrequencyLoopTest extends RusefiTestBase {
 
     /**
      * Swap the two inputs' pins in one burn: each has to let go of its pin before the other claims it. Stopped, then
-     * back again while running (audit 2.4: sensor changes apply on a running burn too).
+     * back again while running (sensor changes apply on a running burn too).
      */
     @Test
     public void testSwapPins() {

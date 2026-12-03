@@ -14,7 +14,7 @@ import static com.rusefi.proteus.FrequencyLoops.LOOP_A_HZ;
 import static com.rusefi.proteus.FrequencyLoops.LOOP_B_HZ;
 
 /**
- * Flex fuel sensor faked by GPPWM on the frequency loops (hw_ci_plan.md T6): ethanol % = Hz - 50, fuel temperature
+ * Flex fuel sensor faked by GPPWM on the frequency loops: ethanol % = Hz - 50, fuel temperature
  * from the low time of each pulse (1 ms = -40 C, 5 ms = 125 C). Starts on loop A.
  */
 public class FlexLoopTest extends RusefiTestBase {
