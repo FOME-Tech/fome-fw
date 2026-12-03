@@ -172,3 +172,18 @@ TEST(PWM, stopAndRestartManyTimes) {
 		EXPECT_EQ(0, pwm.dbgNestingLevel) << "after stopping, cycle " << i;
 	}
 }
+
+TEST(PWM, startNamesThePwm) {
+	OutputPin pin;
+	// Constructed without a name, as most PWMs are
+	SimplePwm pwm;
+	TestExecutor executor;
+
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engine->scheduler.setMockExecutor(&executor);
+
+	startSimplePwm(&pwm, "Tachometer", &pin, 1000 /* frequency */, 0.5 /* duty cycle */);
+
+	// Warnings about this PWM name the output it drives, not "[noname]"
+	EXPECT_STREQ("Tachometer", pwm.m_name);
+}

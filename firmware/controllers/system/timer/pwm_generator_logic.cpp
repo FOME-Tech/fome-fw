@@ -316,6 +316,9 @@ void PwmConfig::weComplexInit(
 void startSimplePwm(SimplePwm* state, const char* msg, OutputPin* output, float frequency, float dutyCycle) {
 	efiAssertVoid(ObdCode::CUSTOM_ERR_PWM_STATE_ASSERT, state != NULL, "state");
 	efiAssertVoid(ObdCode::CUSTOM_ERR_PWM_DUTY_ASSERT, dutyCycle >= 0 && dutyCycle <= 1, "dutyCycle");
+
+	state->m_name = msg;
+
 	if (frequency < 1) {
 		warning(ObdCode::OBD_PCM_Processor_Fault, "low frequency %.2f %s", frequency, msg);
 		return;
@@ -351,6 +354,7 @@ void startSimplePwmHard(
 
 	if (hardPwm) {
 		state->hardPwm = hardPwm;
+		state->m_name = msg;
 	} else {
 #endif
 		startSimplePwmExt(state, msg, brainPin, output, frequency, dutyCycle);
