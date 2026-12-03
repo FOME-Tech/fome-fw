@@ -64,8 +64,6 @@ static void setupVbatt() {
 	engineConfiguration->vbattDividerCoeff = (49.0f / 10.0f) * engineConfiguration->analogInputDividerCoefficient;
 	// PC1, pin #1 input +12 from Main Relay. Main Relay controlled by TLE8888
 	engineConfiguration->vbattAdcChannel = EFI_ADC_11;
-
-	engineConfiguration->adcVcc = 3.3f;
 }
 
 static void setupTle8888() {

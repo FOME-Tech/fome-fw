@@ -267,7 +267,7 @@ struct Stm32AdcV4Provider final : public Stm32AdcProviderBase {
 	float get(size_t idx) const override {
 		auto sample = getSample(idx);
 
-		return engineConfiguration->adcVcc / ADC_MAX_VALUE * sample;
+		return ADC_VCC / ADC_MAX_VALUE * sample;
 	}
 };
 
@@ -293,7 +293,7 @@ float getFastAdc(FastAdcToken token) {
 		return 0;
 	}
 
-	return engineConfiguration->adcVcc / ADC_MAX_VALUE * getSample(token - EFI_ADC_0);
+	return ADC_VCC / ADC_MAX_VALUE * getSample(token - EFI_ADC_0);
 }
 
 #ifdef EFI_SOFTWARE_KNOCK

@@ -561,7 +561,6 @@ adc_channel_e throttlePedalPositionAdcChannel;Analog input for the primary accel
 
 float globalFuelCorrection;;"coef", 1, 0, 0, 1000, 2
 
-	float adcVcc;;"volts", 1, 0, 0, 6, 3
 	float mapCamDetectionAnglePosition;For 'VTwin by MAP' only. Engine angle within each crank revolution at which MAP is compared with the previous revolution to find engine phase while cranking.;"Deg", 1, 0, 0, 360, 0
 	brain_input_pin_e[CAM_INPUTS_COUNT iterate] camInputs;Input pin for this cam sensor. A cam input can find engine phase, measure cam position for VVT, or both.
 	

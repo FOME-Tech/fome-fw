@@ -62,6 +62,11 @@ float getMCUInternalTemperature();
 #define GPT_PERIOD_FAST 10	 /* PWM period (in PWM ticks).    */
 #endif						 /* GPT_FREQ_FAST GPT_PERIOD_FAST */
 
+// ADC reference voltage. A board with a different reference overrides this.
+#ifndef ADC_VCC
+#define ADC_VCC 3.3f
+#endif
+
 /* Depth of the conversion buffer, channels are sampled X times each.*/
 #ifndef ADC_BUF_DEPTH_FAST
 #define ADC_BUF_DEPTH_FAST 4

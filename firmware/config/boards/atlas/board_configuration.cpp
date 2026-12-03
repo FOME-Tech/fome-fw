@@ -83,8 +83,6 @@ static void setupVbatt() {
 
 	// Battery sense on PC5
 	engineConfiguration->vbattAdcChannel = EFI_ADC_15;
-
-	engineConfiguration->adcVcc = 3.3f;
 }
 
 static void setupEtb() {

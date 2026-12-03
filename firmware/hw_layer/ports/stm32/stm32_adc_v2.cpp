@@ -107,7 +107,7 @@ float getMcuTemperature() {
 	}
 
 	float volts = (float)sum / (4095 * oversample);
-	volts *= engineConfiguration->adcVcc;
+	volts *= ADC_VCC;
 
 	volts -= 0.760f;				 // Subtract the reference voltage at 25 deg C
 	float degrees = volts / 0.0025f; // Divide by slope 2.5mV
@@ -224,7 +224,7 @@ struct Stm32AdcV2Provider final : public Stm32AdcProviderBase {
 	float get(size_t idx) const override {
 		auto sample = convertedAdcSamples[idx];
 
-		return engineConfiguration->adcVcc / ADC_MAX_VALUE * sample;
+		return ADC_VCC / ADC_MAX_VALUE * sample;
 	}
 };
 
@@ -321,7 +321,7 @@ float getFastAdc(FastAdcToken token) {
 		return 0;
 	}
 
-	return engineConfiguration->adcVcc / ADC_MAX_VALUE * fastAdcSampleBuf[token];
+	return ADC_VCC / ADC_MAX_VALUE * fastAdcSampleBuf[token];
 }
 
 auto& ADC_FAST_DEVICE = ADCD2;

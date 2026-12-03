@@ -156,7 +156,7 @@ static void processLastKnockEvent() {
 
 	float sumSq = 0;
 
-	float vcc = engineConfiguration->adcVcc;
+	float vcc = ADC_VCC;
 
 	// Ratio in units of volts per ADC count
 	float ratio = vcc / ADC_MAX_VALUE;
