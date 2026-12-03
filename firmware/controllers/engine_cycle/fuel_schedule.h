@@ -40,11 +40,6 @@ private:
 	// Whether injectionStartAngle has been worked out since the schedule was last invalidated
 	bool m_hasStartAngle = false;
 
-	/**
-	 * This is a performance optimization for IM_SIMULTANEOUS fuel strategy.
-	 * It's more efficient to handle all injectors together if that's the case
-	 */
-	bool isSimultaneous = false;
 	uint8_t ownIndex = 0;
 	uint8_t cylinderNumber = 0;
 	injection_mode_e m_injectionMode = IM_SEQUENTIAL;

@@ -246,6 +246,44 @@ TEST(InjectionOutputs, SinglePoint) {
 	}
 }
 
+// How many stage 2 pulses each injector gave after enabling staged injection with half the fuel on stage 2
+static std::vector<size_t> stage2PulsesWithStaging(injection_mode_e mode) {
+	InjectionRig rig(mode);
+
+	engineConfiguration->enableStagedInjection = true;
+	setTable(config->injectorStagingTable, 50);
+
+	// Let the staging fraction take effect
+	rig.run(2);
+	auto from = rig.run(5);
+
+	std::vector<size_t> counts;
+	for (int cyl = 0; cyl < 4; cyl++) {
+		size_t count = 0;
+		for (const auto& pulse : rig.recorder.pulses(OutputKind::InjectorStage2, cyl)) {
+			if (pulse.startUs >= from) {
+				count++;
+			}
+		}
+		counts.push_back(count);
+	}
+
+	return counts;
+}
+
+TEST(InjectionOutputs, StagedInjectionInSequential) {
+	for (size_t count : stage2PulsesWithStaging(IM_SEQUENTIAL)) {
+		EXPECT_GT(count, 0u);
+	}
+}
+
+// Staging is off in simultaneous mode: only the primary injectors fire
+TEST(InjectionOutputs, NoStagedInjectionInSimultaneous) {
+	for (size_t count : stage2PulsesWithStaging(IM_SIMULTANEOUS)) {
+		EXPECT_EQ(0u, count);
+	}
+}
+
 // However the fuel is divided up in to pulses, each cylinder gets the same amount per cycle
 TEST(InjectionOutputs, SameFuelInEveryMode) {
 	const int cycles = 5;

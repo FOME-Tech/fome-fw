@@ -117,6 +117,8 @@ void InjectionEvent::onTriggerTooth(const EnginePhaseInfo& phase) {
 		return;
 	}
 
+	bool isSimultaneous = m_injectionMode == IM_SIMULTANEOUS;
+
 	// don't allow split inj in simultaneous mode
 	bool doSplitInjection = engine->engineState.doSplitInjection && !isSimultaneous;
 

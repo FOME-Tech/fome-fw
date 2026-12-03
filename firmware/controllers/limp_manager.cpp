@@ -5,8 +5,6 @@
 #include "main_trigger_callback.h"
 #include "gppwm_channel.h"
 
-#define CLEANUP_MODE_TPS 90
-
 static bool noFiringUntilVvtSync(vvt_mode_e vvtMode) {
 	auto operationMode = getEngineRotationState()->getOperationMode();
 

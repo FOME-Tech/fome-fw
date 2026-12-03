@@ -64,6 +64,30 @@ TEST(priming, duration) {
 	EXPECT_EQ(0, engine->module<PrimeController>()->getPrimeDuration());
 }
 
+// Holding the pedal down at key-on selects flood clear, which skips the prime. This goes by the pedal,
+// not the throttle, the same as the flood clear fuel cut.
+TEST(priming, skippedForFloodClearByPedal) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->isCylinderCleanupEnabled = true;
+
+	Sensor::setMockValue(SensorType::Tps1, 0);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 95);
+
+	engine->module<PrimeController>()->onIgnitionStateChanged(true);
+	EXPECT_EQ(0, engine->scheduler.size());
+}
+
+TEST(priming, notSkippedForOpenThrottleWithPedalUp) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->isCylinderCleanupEnabled = true;
+
+	Sensor::setMockValue(SensorType::Tps1, 95);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 0);
+
+	engine->module<PrimeController>()->onIgnitionStateChanged(true);
+	EXPECT_EQ(1, engine->scheduler.size());
+}
+
 static void setupPrimeTest(MockInjectorModel2& injectorModel) {
 	engine->module<InjectorModelPrimary>().set(&injectorModel);
 	EXPECT_CALL(injectorModel, getInjectionDuration(::testing::_)).WillRepeatedly(Return(20.0f));

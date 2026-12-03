@@ -31,8 +31,9 @@ static bool isPrimeInjectionPulseSkipped() {
 		return true;
 	}
 
-	// Skip if cylinder cleanup is active
-	return engineConfiguration->isCylinderCleanupEnabled && (Sensor::getOrZero(SensorType::Tps1) > CLEANUP_MODE_TPS);
+	// Skip if flood clear is active
+	return engineConfiguration->isCylinderCleanupEnabled &&
+		   (Sensor::getOrZero(SensorType::DriverThrottleIntent) > CLEANUP_MODE_TPS);
 }
 
 void PrimeController::onIgnitionStateChanged(bool ignitionOn) {
