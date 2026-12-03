@@ -270,6 +270,21 @@ static void stm32_gpio_init(void) {
  *          else.
  */
 void __early_init(void) {
+	// OpenBLT starts the firmware by jumping to it, not by a reset, so we inherit whatever interrupt
+	// sources the bootloader left running. A bootloader built with a periodic SysTick (all of them
+	// before the switch to tickless) leaves SysTick firing at 1kHz: this firmware has no SysTick
+	// handler, so the first tick after interrupts are enabled hangs it in the unhandled exception
+	// loop. Start from a clean slate, as if from reset.
+	SysTick->CTRL = 0;
+	SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk;
+
+	for (size_t i = 0; i < sizeof(NVIC->ICER) / sizeof(NVIC->ICER[0]); i++) {
+		NVIC->ICER[i] = 0xFFFFFFFF;
+		NVIC->ICPR[i] = 0xFFFFFFFF;
+	}
+
+	__DSB();
+	__ISB();
 
 	stm32_gpio_init();
 
