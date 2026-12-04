@@ -345,10 +345,17 @@ void hwHandleVvtCamSignal(bool isRising, efitick_t nowNt, int index) {
 			// Wrap to +-180 deg
 			vvtPosition = wrapVvt(vvtPosition, 360);
 
+			// The window reaches further in the direction the cam moves from rest: advance (positive)
+			// normally, retard (negative) for a cam whose control direction is inverted, like most
+			// exhaust cams.
+			bool movesNegative = (camIndex == 0) ? engineConfiguration->invertVvtControlIntake
+												 : engineConfiguration->invertVvtControlExhaust;
+
 			// Check whether the position is
 			// - within range (no resync, just report VVT position)
 			// - within range but 360 deg out (engine needs resync)
-			bool inRange = vvtPosition > -37 && vvtPosition < 80;
+			bool inRange =
+					movesNegative ? (vvtPosition > -80 && vvtPosition < 37) : (vvtPosition > -37 && vvtPosition < 80);
 
 			if (!inRange) {
 				return;

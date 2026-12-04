@@ -140,3 +140,68 @@ TEST(Toyota3ToothCam, TestThirdToothInPhase) {
 TEST(Toyota3ToothCam, TestThirdToothOutOfPhase) {
 	test3tooth(1, 9, false, 0);
 }
+
+// Fires one cam tooth on the given cam that reads `reading` degrees, and returns the VVT position
+// that cam reports afterwards, if any. The tooth must be accepted to sync, so no position means it
+// was outside the plausibility window.
+static expected<angle_t> fireToothReading(int camIndex, bool movesNegative, float reading) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->vvtMode[camIndex] = VVT_TOYOTA_3_TOOTH;
+	engineConfiguration->engineSyncCam = camIndex;
+	engineConfiguration->invertVvtControlIntake = camIndex == 0 && movesNegative;
+	engineConfiguration->invertVvtControlExhaust = camIndex == 1 && movesNegative;
+	engineConfiguration->skippedWheelOnCam = false;
+	engineConfiguration->trigger.customTotalToothCount = 12;
+	engineConfiguration->trigger.customSkippedToothCount = 1;
+	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL);
+
+	// The cam tooth arrives at engine phase 30, so this offset gives the requested reading
+	engineConfiguration->vvtOffsets[camIndex] = reading + 30;
+
+	// Get the crank sync'd, then move one tooth past the sync point
+	for (int i = 0; i < 4; i++) {
+		eth.fireFall(1);
+		eth.fireRise(9);
+	}
+	eth.fireFall(1);
+	eth.fireRise(19);
+	eth.fireFall(1);
+	eth.fireRise(9);
+	EXPECT_EQ(30, getTriggerCentral()->currentEngineDecodedPhase);
+
+	hwHandleVvtCamSignal(true, getTimeNowNt(), camIndex);
+
+	return getTriggerCentral()->getVVTPosition(0, camIndex);
+}
+
+static void expectAccepted(int camIndex, bool movesNegative, float reading) {
+	auto pos = fireToothReading(camIndex, movesNegative, reading);
+	ASSERT_TRUE(pos.Valid) << "reading " << reading;
+	EXPECT_NEAR(reading, pos.Value, 0.1);
+}
+
+static void expectRejected(int camIndex, bool movesNegative, float reading) {
+	EXPECT_FALSE(fireToothReading(camIndex, movesNegative, reading).Valid) << "reading " << reading;
+}
+
+// A cam that advances from rest: the window is -37 to +80
+TEST(Toyota3ToothCam, WindowAdvancingCam) {
+	for (int camIndex : {0, 1}) {
+		expectAccepted(camIndex, false, 75);
+		expectAccepted(camIndex, false, -30);
+		expectRejected(camIndex, false, 85);
+		expectRejected(camIndex, false, -40);
+	}
+}
+
+// A cam with its control direction inverted (most exhaust cams) retards from rest: the window is
+// mirrored to -80 to +37, so a cam retarded 40 degrees is still tracked
+TEST(Toyota3ToothCam, WindowRetardingCam) {
+	for (int camIndex : {0, 1}) {
+		expectAccepted(camIndex, true, -40);
+		expectAccepted(camIndex, true, -75);
+		expectAccepted(camIndex, true, 30);
+		expectRejected(camIndex, true, -85);
+		expectRejected(camIndex, true, 40);
+	}
+}
