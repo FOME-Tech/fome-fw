@@ -50,6 +50,12 @@ static void scheduleTriggerEvents(
 		for (size_t i = 0; i < shape->getSize(); i++) {
 			float angle = vvtOffset + shape->getAngle(totalIndex);
 
+			if (angle < 0) {
+				// Before the start of the test: a real engine can't deliver an edge before time zero
+				totalIndex++;
+				continue;
+			}
+
 			std::shared_ptr<TriggerCallback> param = std::make_shared<TriggerCallback>();
 			ptrs.push_back(param);
 
@@ -79,7 +85,7 @@ TEST(nissan, vq_vvt) {
 	int cyclesCount = 48;
 
 	{
-		static TriggerWaveform crank;
+		static PrimaryTriggerWaveform crank;
 		initializeNissanVQ35crank(&crank);
 
 		scheduleTriggerEvents(
@@ -96,7 +102,7 @@ TEST(nissan, vq_vvt) {
 	angle_t testVvtOffset = 13;
 
 	{
-		static TriggerWaveform vvt;
+		static PrimaryTriggerWaveform vvt;
 		initializeNissanVQvvt(&vvt);
 
 		scheduleTriggerEvents(
@@ -110,7 +116,7 @@ TEST(nissan, vq_vvt) {
 	}
 
 	{
-		static TriggerWaveform vvt;
+		static PrimaryTriggerWaveform vvt;
 		initializeNissanVQvvt(&vvt);
 
 		scheduleTriggerEvents(

@@ -16,7 +16,6 @@ static FunctionalSensor slowMapSensor2(SensorType::MapSlow2, MS2NT(50));
 static FunctionalSensor compressorDischargePress(SensorType::CompressorDischargePressure, MS2NT(50));
 static FunctionalSensor throttleInletPress(SensorType::ThrottleInletPressure, MS2NT(50));
 
-#ifdef MODULE_MAP_AVERAGING
 // lowest reasonable idle is maybe 600 rpm
 // one sample per cycle (1 cylinder, or "sample one cyl" mode) gives a period of 100ms
 // add some margin -> 200ms timeout for fast MAP sampling
@@ -26,7 +25,6 @@ MapAverager fastMapSensor2(SensorType::MapFast2, MS2NT(200));
 MapAverager& getMapAvg(size_t idx) {
 	return idx == 0 ? fastMapSensor : fastMapSensor2;
 }
-#endif // MODULE_MAP_AVERAGING
 
 // Combine MAP sensors: prefer fast sensor, but use slow if fast is unavailable.
 static FallbackSensor mapCombiner(SensorType::Map, SensorType::MapFast, SensorType::MapSlow);
@@ -40,8 +38,8 @@ struct MapCfg {
 	float map2;
 };
 
-static MapCfg getMapCfg(air_pressure_sensor_type_e sensorType) {
-	switch (sensorType) {
+static MapCfg getMapCfg(const air_pressure_sensor_config_s& sensorConfig) {
+	switch (sensorConfig.type) {
 		case MT_DENSO183:
 			return {0, -6.64, 5, 182.78};
 		case MT_MPX4100:
@@ -71,21 +69,19 @@ static MapCfg getMapCfg(air_pressure_sensor_type_e sensorType) {
 		case MT_MPXH6400:
 			return {0.2, 20, 4.8, 400};
 		default:
-			firmwareError(ObdCode::CUSTOM_ERR_MAP_TYPE, "Unknown MAP type: decoder %d", sensorType);
+			firmwareError(ObdCode::CUSTOM_ERR_MAP_TYPE, "Unknown MAP type: decoder %d", sensorConfig.type);
 			// falls through to custom
 			return {};
-		case MT_CUSTOM: {
-			auto& mapConfig = engineConfiguration->map.sensor;
+		case MT_CUSTOM:
 			return {engineConfiguration->mapLowValueVoltage,
-					mapConfig.lowValue,
+					sensorConfig.lowValue,
 					engineConfiguration->mapHighValueVoltage,
-					mapConfig.highValue};
-		}
+					sensorConfig.highValue};
 	}
 }
 
-void configureMapFunction(LinearFunc& converter, air_pressure_sensor_type_e sensorType) {
-	auto cfg = getMapCfg(sensorType);
+void configureMapFunction(LinearFunc& converter, const air_pressure_sensor_config_s& sensorConfig) {
+	auto cfg = getMapCfg(sensorConfig);
 
 	converter.configure(
 			cfg.v1,
@@ -98,23 +94,19 @@ void configureMapFunction(LinearFunc& converter, air_pressure_sensor_type_e sens
 
 void initMap() {
 	// Set up the conversion function
-	configureMapFunction(mapConverter, engineConfiguration->map.sensor.type);
+	configureMapFunction(mapConverter, engineConfiguration->map.sensor);
 
 	slowMapSensor.setFunction(mapConverter);
 	slowMapSensor2.setFunction(mapConverter);
-#ifdef MODULE_MAP_AVERAGING
 	fastMapSensor.setFunction(mapConverter);
 	fastMapSensor2.setFunction(mapConverter);
-#endif // MODULE_MAP_AVERAGING
 	compressorDischargePress.setFunction(mapConverter);
 	throttleInletPress.setFunction(mapConverter);
 
 	auto mapChannel = engineConfiguration->map.sensor.hwChannel;
 	if (isAdcChannelValid(mapChannel)) {
 		slowMapSensor.Register();
-#ifdef MODULE_MAP_AVERAGING
 		fastMapSensor.Register();
-#endif // MODULE_MAP_AVERAGING
 		mapCombiner.Register();
 
 		// Configure slow MAP as a normal analog sensor
@@ -123,22 +115,28 @@ void initMap() {
 		auto map2Channel = engineConfiguration->map2HwChannel;
 		if (isAdcChannelValid(map2Channel)) {
 			slowMapSensor2.Register();
-#ifdef MODULE_MAP_AVERAGING
 			fastMapSensor2.Register();
-#endif // MODULE_MAP_AVERAGING
 			mapCombiner2.Register();
 
 			AdcSubscription::SubscribeSensor(slowMapSensor2, map2Channel, 100);
 		}
 	}
 
-	AdcSubscription::SubscribeSensor(throttleInletPress, engineConfiguration->throttleInletPressureChannel, 100);
-	AdcSubscription::SubscribeSensor(
-			compressorDischargePress, engineConfiguration->compressorDischargePressureChannel, 100);
+	auto tipChannel = engineConfiguration->throttleInletPressureChannel;
+	if (isAdcChannelValid(tipChannel)) {
+		throttleInletPress.Register();
+		AdcSubscription::SubscribeSensor(throttleInletPress, tipChannel, 100);
+	}
+
+	auto cdpChannel = engineConfiguration->compressorDischargePressureChannel;
+	if (isAdcChannelValid(cdpChannel)) {
+		compressorDischargePress.Register();
+		AdcSubscription::SubscribeSensor(compressorDischargePress, cdpChannel, 100);
+	}
 
 	auto baroChannel = engineConfiguration->baroSensor.hwChannel;
 	if (isAdcChannelValid(baroChannel)) {
-		configureMapFunction(baroConverter, engineConfiguration->baroSensor.type);
+		configureMapFunction(baroConverter, engineConfiguration->baroSensor);
 
 		baroSensor.setFunction(baroConverter);
 		baroSensor.Register();
@@ -148,7 +146,26 @@ void initMap() {
 }
 
 void deinitMap() {
-	AdcSubscription::UnsubscribeSensor(slowMapSensor, engineConfiguration->map.sensor.hwChannel);
+	auto mapChannel = engineConfiguration->map.sensor.hwChannel;
+	bool hasMap = isAdcChannelValid(mapChannel);
+	// MAP2 only exists alongside MAP1, see initMap()
+	auto map2Channel = hasMap ? engineConfiguration->map2HwChannel : EFI_ADC_NONE;
+
+	AdcSubscription::UnsubscribeSensor(slowMapSensor, mapChannel);
+	AdcSubscription::UnsubscribeSensor(slowMapSensor2, map2Channel);
+
+	// The fast sensors and combiners aren't ADC subscriptions: without an input they go too, as if
+	// started without one
+	if (!hasMap) {
+		fastMapSensor.unregister();
+		mapCombiner.unregister();
+	}
+
+	if (!isAdcChannelValid(map2Channel)) {
+		fastMapSensor2.unregister();
+		mapCombiner2.unregister();
+	}
+
 	AdcSubscription::UnsubscribeSensor(baroSensor, engineConfiguration->baroSensor.hwChannel);
 	AdcSubscription::UnsubscribeSensor(throttleInletPress, engineConfiguration->throttleInletPressureChannel);
 	AdcSubscription::UnsubscribeSensor(

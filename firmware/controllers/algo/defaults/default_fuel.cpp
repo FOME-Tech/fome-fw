@@ -48,6 +48,14 @@ static void setDefaultVETable() {
 	setRpmTableBin(config->baroCorrRpmBins);
 	setLinearCurve(config->baroCorrPressureBins, 75, 105, 1);
 
+	setTable(config->mafTrimTable, 100);
+	setRpmTableBin(config->mafTrimRpmBins);
+	setLinearCurve(config->mafTrimLoadBins, 0, 140);
+
+	// Default MAF airmass limit is high enough to never apply, even on a boosted engine
+	setRpmTableBin(config->mafMaxLoadRpmBins);
+	setArrayValues(config->mafMaxLoad, 500);
+
 	// Default baro table is all 1.0, we can't recommend a reasonable default here
 	setTable(config->baroCorrTable, 1);
 
@@ -90,18 +98,14 @@ static void setDefaultStftSettings() {
 	// 60 second startup delay - some O2 sensors are slow to warm up.
 	cfg.startupDelay = 60;
 
-	// Only correct in [12.0, 17.0]
-	cfg.minAfr = 12;
-	cfg.maxAfr = 17;
+	// Only correct in [0.7, 1.2]
+	cfg.minLambda = 0.7f;
+	cfg.maxLambda = 1.2f;
 
 	// Above 60 deg C
 	cfg.minClt = 60;
 
-	// 0.5% deadband
-	cfg.deadband = 0.5f;
-
 	// Sensible region defaults
-	cfg.maxIdleRegionRpm = 1000;
 	cfg.maxOverrunLoad = 35;
 	cfg.minPowerLoad = 85;
 

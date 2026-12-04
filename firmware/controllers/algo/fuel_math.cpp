@@ -171,7 +171,7 @@ static float getBaseFuelMass(float rpm) {
 	auto model = getAirmassModel(engineConfiguration->fuelAlgorithm);
 	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, model != nullptr, "Invalid airmass mode", 0.0f);
 
-	auto airmass = model->getAirmass(rpm, true);
+	auto airmass = model->getAirmass(rpm, true).value_or(AirmassResult{});
 
 	// Plop some state for others to read
 	float normalizedCylinderFilling = 100 * airmass.CylinderAirmass / getStandardAirCharge();
@@ -186,7 +186,6 @@ static float getBaseFuelMass(float rpm) {
 
 	// convert g/s -> kg/h
 	engine->engineState.airflowEstimate = gramPerMs * 3600000 /* milliseconds per hour */ / 1000 /* grams per kg */;
-	;
 
 	float baseFuelMass = engine->fuelComputer.getCycleFuel(airmass.CylinderAirmass, rpm, airmass.EngineLoadPercent);
 
@@ -407,7 +406,11 @@ percent_t getFuelALSCorrection(float rpm) {
  * @return Duration of fuel injection while craning
  */
 float getCrankingFuel(float baseFuel) {
-	return getCrankingFuel3(baseFuel, engine->rpmCalculator.getRevolutionCounterSinceStart());
+	// If the first cranking cycle was already injected when the engine started to move, carry on from the next one
+	uint32_t cycle = engine->rpmCalculator.getRevolutionCounterSinceStart() +
+					 engine->module<FirstMotionInjection>()->getCrankingCycleOffset();
+
+	return getCrankingFuel3(baseFuel, cycle);
 }
 
 /**
@@ -424,9 +427,9 @@ float getStandardAirCharge() {
 	return idealGasLaw(cylDisplacement, 101.325f, 273.15f + 20.0f);
 }
 
-float getCylinderFuelTrim(size_t cylinderNumber, float rpm, float fuelLoad) {
-	auto trimPercent = interpolate3d(
-			config->fuelTrims[cylinderNumber].table, config->fuelTrimLoadBins, fuelLoad, config->fuelTrimRpmBins, rpm);
+float getCylinderFuelTrim(
+		size_t cylinderNumber, const PreparedTable3DInterpolation<TRIM_SIZE, TRIM_SIZE>& interpolation) {
+	auto trimPercent = interpolation.getValue(config->fuelTrims[cylinderNumber].table);
 
 	// Convert from percent +- to multiplier
 	// 5% -> 1.05

@@ -24,7 +24,7 @@ void StepperMotorBase::setTargetPosition(float targetPositionSteps) {
 }
 
 void StepperMotorBase::initialize(StepperHw* hardware, int totalSteps) {
-	m_totalSteps = maxI(3, totalSteps);
+	m_totalSteps = std::max(3, totalSteps);
 
 	m_hw = hardware;
 }
@@ -55,7 +55,7 @@ void StepperMotorBase::changeCurrentPosition(bool positive) {
 	}
 }
 
-void StepperMotorBase::setInitialPosition() {
+void StepperMotorBase::setInitialPosition(StepperHw* hw) {
 	// try to get saved stepper position (-1 for no data)
 	m_currentPosition = loadStepperPos();
 
@@ -97,7 +97,7 @@ void StepperMotorBase::setInitialPosition() {
 		int numParkingSteps = (int)efiRound(
 				(1.0f + (float)engineConfiguration->stepperParkingExtraSteps / PERCENT_MULT) * m_totalSteps, 1.0f);
 		for (int i = 0; i < numParkingSteps; i++) {
-			if (!m_hw->step(false)) {
+			if (!hw->step(false)) {
 				initialPositionSet = false;
 				return;
 			}
@@ -118,23 +118,32 @@ void StepperMotorBase::setInitialPosition() {
 }
 
 void StepperMotorBase::doIteration() {
+	// A burn can take the hardware away (the idle valve isn't a stepper any more) while this thread sleeps
+	// inside a step: use one copy for the whole iteration
+	StepperHw* hw = m_hw;
+
+	if (!hw) {
+		chThdSleepMilliseconds(20);
+		return;
+	}
+
 	int targetPosition = efiRound(getTargetPosition(), 1);
 	int currentPosition = m_currentPosition;
 
 	// the stepper does not work if the main relay is turned off (it requires +12V)
 	if (!engine->isMainRelayEnabled() ||
 		Sensor::getOrZero(SensorType::BatteryVoltage) < engineConfiguration->minStepperVoltage) {
-		m_hw->pause();
+		hw->pause();
 		return;
 	}
 
 	if (!initialPositionSet) {
-		setInitialPosition();
+		setInitialPosition(hw);
 		return;
 	}
 
 	if (targetPosition == currentPosition) {
-		m_hw->sleep();
+		hw->sleep();
 		m_isBusy = false;
 		return;
 	}
@@ -143,7 +152,7 @@ void StepperMotorBase::doIteration() {
 
 	bool isIncrementing = targetPosition > currentPosition;
 
-	if (m_hw->step(isIncrementing)) {
+	if (hw->step(isIncrementing)) {
 		changeCurrentPosition(isIncrementing);
 	}
 
@@ -192,7 +201,7 @@ void StepperHw::sleep() {
 
 void StepperHw::pause(int divisor) const {
 	// currently we can't sleep less than 1ms (see #3214)
-	chThdSleepMicroseconds(maxI(MS2US(1), (int)(MS2US(m_reactionTime)) / divisor));
+	chThdSleepMicroseconds(std::max(MS2US(1), (int)(MS2US(m_reactionTime)) / divisor));
 }
 
 void StepperHw::setReactionTime(float ms) {

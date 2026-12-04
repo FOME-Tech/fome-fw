@@ -34,12 +34,6 @@ void BoostController::resetLua() {
 	luaOpenLoopAdd = 0;
 }
 
-void BoostController::onConfigurationChange(engine_configuration_s const* previousConfig) {
-	if (!previousConfig || !m_pid.isSame(&previousConfig->boostPid)) {
-		m_shouldResetPid = true;
-	}
-}
-
 expected<float> BoostController::observePlant() const {
 	return Sensor::get(SensorType::Map);
 }
@@ -54,6 +48,12 @@ static SensorResult getAxisValue(gppwm_channel_e channel) {
 }
 
 expected<float> BoostController::getSetpoint() {
+	m_lastTarget = getSetpointImpl();
+	boostControlTarget = m_lastTarget.value_or(0);
+	return m_lastTarget;
+}
+
+expected<float> BoostController::getSetpointImpl() {
 	// If we're in open loop only mode, disregard any target computation.
 	// Open loop needs to work even in case of invalid closed loop config
 	if (engineConfiguration->boostType != CLOSED_LOOP) {
@@ -126,7 +126,7 @@ expected<percent_t> BoostController::getOpenLoop(float target) {
 		openLoop += result.Value;
 	}
 
-	openLoop = clampF(0, openLoop, 100);
+	openLoop = std::clamp<float>(openLoop, 0, 100);
 
 	openLoopPart = openLoop;
 	return openLoop;
@@ -136,12 +136,6 @@ percent_t BoostController::getClosedLoopImpl(float target, float manifoldPressur
 	// If we're in open loop only mode, make no closed loop correction.
 	if (engineConfiguration->boostType != CLOSED_LOOP) {
 		return 0;
-	}
-
-	// Reset PID if requested
-	if (m_shouldResetPid) {
-		m_pid.reset();
-		m_shouldResetPid = false;
 	}
 
 	// If the engine isn't running, don't correct.
@@ -165,8 +159,6 @@ expected<percent_t> BoostController::getClosedLoop(float target, float manifoldP
 	boostControllerClosedLoopPart = getClosedLoopImpl(target, manifoldPressure);
 
 	m_pid.postState(engine->outputChannels.boostStatus);
-
-	boostControlTarget = target;
 
 	return (float)boostControllerClosedLoopPart;
 }
@@ -203,6 +195,9 @@ void BoostController::onFastCallback() {
 	mapTooLow = Sensor::getOrZero(SensorType::Map) < engineConfiguration->boostControlMinMap;
 
 	if (rpmTooLow || tpsTooLow || mapTooLow) {
+		// Keep the target current for anything that reads it while we're inactive
+		getSetpoint();
+
 		// Passing unexpected will use the safe duty cycle configured by the user
 		setOutput(unexpected);
 	} else {
@@ -240,47 +235,54 @@ void setDefaultBoostParameters() {
 	engineConfiguration->etbWastegatePid.maxValue = 60;
 }
 
-void startBoostPin() {
-#if !EFI_UNIT_TEST
-	// Only init if a pin is set, no need to start PWM without a pin
-	if (!engineConfiguration->isBoostControlEnabled || !isBrainPinValid(engineConfiguration->boostControlPin)) {
-		return;
-	}
+static ConfiguredPwm boostOutput(boostPwmControl);
 
-	startSimplePwm(&boostPwmControl, "Boost", &enginePins.boostPin, engineConfiguration->boostPwmFrequency, 0);
-#endif /* EFI_UNIT_TEST */
+static bool isBoostPwmWanted() {
+	return engineConfiguration->isBoostControlEnabled && isBrainPinValid(engineConfiguration->boostControlPin) &&
+		   engineConfiguration->boostPwmFrequency >= 1;
 }
 
-void initBoostCtrl() {
+static bool hasEtbWastegate() {
+	for (size_t i = 0; i < efi::size(engineConfiguration->etbFunctions); i++) {
+		if (engineConfiguration->etbFunctions[i] == DC_Wastegate) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void stopBoostControl() {
+	boostOutput.stopIfUnwanted(isBoostPwmWanted());
+}
+
+void startBoostControl(bool isStartup) {
+	float frequency = engineConfiguration->boostPwmFrequency;
+
+	boostOutput.startIfWanted(isStartup, isBoostPwmWanted(), "Boost", &enginePins.boostPin, frequency, 0);
+
+	if (boostOutput.isRunning()) {
+		// Already running: follow a frequency change
+		boostPwmControl.setFrequency(frequency);
+	}
+
 	// todo: why do we have 'isBoostControlEnabled' setting exactly?
 	// 'initVvtActuators' is an example of a subsystem without explicit enable
-	if (!engineConfiguration->isBoostControlEnabled) {
-		return;
+	bool controllerWanted = engineConfiguration->isBoostControlEnabled &&
+							(isBrainPinValid(engineConfiguration->boostControlPin) || hasEtbWastegate());
+
+	auto& controller = engine->module<BoostController>().unmock();
+
+	// The first time it's wanted. What it's given never changes, and it reads the enable on every update
+	// (zero output when off), so after that there's nothing to redo.
+	if (controllerWanted && !controller.hasInit()) {
+		// Set up open & closed loop tables
+		boostMapOpen.init(config->boostTableOpenLoop, config->boostTpsBins, config->boostRpmBins);
+		boostMapClosed.init(
+				config->boostTableClosedLoop, config->boostClosedLoopYAxisBins, config->boostClosedLoopXAxisBins);
+
+		controller.init(&boostPwmControl, &boostMapOpen, &boostMapClosed, &engineConfiguration->boostPid);
 	}
-
-	bool hasAnyEtbWastegate = false;
-
-	for (size_t i = 0; i < efi::size(engineConfiguration->etbFunctions); i++) {
-		hasAnyEtbWastegate |= engineConfiguration->etbFunctions[i] == DC_Wastegate;
-	}
-
-	// If we have neither a boost PWM pin nor ETB wastegate, nothing more to do
-	if (!isBrainPinValid(engineConfiguration->boostControlPin) && !hasAnyEtbWastegate) {
-		return;
-	}
-
-	// Set up open & closed loop tables
-	boostMapOpen.init(config->boostTableOpenLoop, config->boostTpsBins, config->boostRpmBins);
-	boostMapClosed.init(
-			config->boostTableClosedLoop, config->boostClosedLoopYAxisBins, config->boostClosedLoopXAxisBins);
-
-	// Set up boost controller instance
-	engine->module<BoostController>().unmock().init(
-			&boostPwmControl, &boostMapOpen, &boostMapClosed, &engineConfiguration->boostPid);
-
-#if !EFI_UNIT_TEST
-	startBoostPin();
-#endif
 }
 
 #endif // EFI_ENGINE_CONTROL

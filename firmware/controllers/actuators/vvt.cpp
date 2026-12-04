@@ -40,12 +40,13 @@ void VvtController::onFastCallback() {
 		return;
 	}
 
-	m_isRpmHighEnough = Sensor::getOrZero(SensorType::Rpm) > engineConfiguration->vvtControlMinRpm;
+	m_isRpmHighEnough = engine->rpmCalculator.isRunning() &&
+						Sensor::getOrZero(SensorType::Rpm) > engineConfiguration->vvtControlMinRpm;
 	m_isCltWarmEnough = Sensor::getOrZero(SensorType::Clt) > engineConfiguration->vvtControlMinClt;
 
 	auto nowNt = getTimeNowNt();
 	m_engineRunningLongEnough = engine->rpmCalculator.getSecondsSinceEngineStart(nowNt) >
-								engineConfiguration->vvtActivationDelayMs / MS_PER_SECOND;
+								(float)engineConfiguration->vvtActivationDelayMs / MS_PER_SECOND;
 	if (!m_engineRunningLongEnough) {
 		m_timeSinceEnabled.reset();
 	}
@@ -53,25 +54,20 @@ void VvtController::onFastCallback() {
 	update();
 }
 
-void VvtController::onConfigurationChange(engine_configuration_s const* previousConfig) {
+void VvtController::onConfigurationChange() {
 	m_pid.iTermMin = engineConfiguration->vvtItermMin[m_cam];
 	m_pid.iTermMax = engineConfiguration->vvtItermMax[m_cam];
-
-	if (!previousConfig || !m_pid.isSame(&previousConfig->auxPid[m_cam])) {
-		m_pid.reset();
-	}
 }
 
 static bool shouldInvertVvt(int camIndex) {
 	// grumble grumble, can't do an array of bits in c++
 	switch (camIndex) {
+		default:
 		case 0:
 			return engineConfiguration->invertVvtControlIntake;
 		case 1:
 			return engineConfiguration->invertVvtControlExhaust;
 	}
-
-	return false;
 }
 
 expected<angle_t> VvtController::observePlant() const {
@@ -171,11 +167,12 @@ void VvtController::setOutput(expected<percent_t> outputValue) {
 
 		// Compensate for battery voltage so that the % output is actually % solenoid current normalized
 		// to a 14v supply (boost duty when battery is low, etc)
-		float voltageRatio = 14 / clampF(10, Sensor::get(SensorType::BatteryVoltage).value_or(14), 24);
+		float voltageRatio = 14 / std::clamp<float>(Sensor::get(SensorType::BatteryVoltage).value_or(14), 10, 24);
 		vvtPct *= voltageRatio;
 
 		// Clamp final output min/max
-		vvtPct = clampF(engineConfiguration->vvtOutputMin[m_cam], vvtPct, engineConfiguration->vvtOutputMax[m_cam]);
+		vvtPct = std::clamp<float>(
+				vvtPct, engineConfiguration->vvtOutputMin[m_cam], engineConfiguration->vvtOutputMax[m_cam]);
 
 		vvtOutput = vvtPct;
 
@@ -206,40 +203,41 @@ static const char* vvtOutputNames[CAM_INPUTS_COUNT] = {
 #endif
 };
 
-static OutputPin vvtPins[CAM_INPUTS_COUNT];
 static SimplePwm vvtPwms[CAM_INPUTS_COUNT] = {"VVT1", "VVT2", "VVT3", "VVT4"};
 
-static void turnVvtPidOn(int index) {
-	if (!isBrainPinValid(engineConfiguration->vvtPins[index])) {
-		return;
-	}
+// The pins themselves are EnginePins RegisteredOutputPins, claimed and moved by every burn
+static ConfiguredPwm vvtOutputs[CAM_INPUTS_COUNT] = {
+		ConfiguredPwm{vvtPwms[0]},
+		ConfiguredPwm{vvtPwms[1]},
+		ConfiguredPwm{vvtPwms[2]},
+		ConfiguredPwm{vvtPwms[3]},
+};
 
-	startSimplePwmExt(
-			&vvtPwms[index],
-			vvtOutputNames[index],
-			engineConfiguration->vvtPins[index],
-			&vvtPins[index],
-			engineConfiguration->vvtOutputFrequency,
-			0);
+static bool isVvtOutputWanted(size_t index) {
+	return isBrainPinValid(engineConfiguration->vvtPins[index]) && engineConfiguration->vvtOutputFrequency >= 1;
 }
 
-void startVvtControlPins() {
-	for (int i = 0; i < CAM_INPUTS_COUNT; i++) {
-		turnVvtPidOn(i);
+void stopVvtOutputs() {
+	for (size_t i = 0; i < efi::size(vvtOutputs); i++) {
+		vvtOutputs[i].stopIfUnwanted(isVvtOutputWanted(i));
 	}
 }
 
-void stopVvtControlPins() {
-	for (int i = 0; i < CAM_INPUTS_COUNT; i++) {
-		vvtPins[i].deInit();
+void startVvtOutputs(bool isStartup) {
+	float frequency = engineConfiguration->vvtOutputFrequency;
+
+	for (size_t i = 0; i < efi::size(vvtOutputs); i++) {
+		vvtOutputs[i].startIfWanted(
+				isStartup, isVvtOutputWanted(i), vvtOutputNames[i], &enginePins.vvtPins[i], frequency, 0);
+
+		if (vvtOutputs[i].isRunning()) {
+			// Already running: follow a frequency change
+			vvtPwms[i].setFrequency(frequency);
+		}
 	}
 }
 
 void initVvtActuators() {
-	if (engineConfiguration->vvtControlMinRpm < engineConfiguration->cranking.rpm) {
-		engineConfiguration->vvtControlMinRpm = engineConfiguration->cranking.rpm;
-	}
-
 	vvtTable1.init(config->vvtTable1, config->vvtTable1LoadBins, config->vvtTable1RpmBins);
 	vvtTable2.init(config->vvtTable2, config->vvtTable2LoadBins, config->vvtTable2RpmBins);
 
@@ -247,8 +245,6 @@ void initVvtActuators() {
 	engine->module<VvtController2>()->init(&vvtTable2, &vvtPwms[1]);
 	engine->module<VvtController3>()->init(&vvtTable1, &vvtPwms[2]);
 	engine->module<VvtController4>()->init(&vvtTable2, &vvtPwms[3]);
-
-	startVvtControlPins();
 }
 
 #endif

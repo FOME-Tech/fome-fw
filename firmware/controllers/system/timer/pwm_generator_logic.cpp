@@ -150,7 +150,7 @@ void PwmConfig::handleCycleStart() {
 	// means we can't do any more than 2^23 / 10000 cycles = 838 iterations before a reset
 	uint32_t iterationLimitFloat = 838;
 
-	uint32_t iterationLimit = minI(iterationLimitInt32, iterationLimitFloat);
+	uint32_t iterationLimit = std::min(iterationLimitInt32, iterationLimitFloat);
 
 	efiAssertVoid(ObdCode::CUSTOM_ERR_6580, periodNt != 0, "period not initialized");
 	efiAssertVoid(ObdCode::CUSTOM_ERR_6580, iterationLimit > 0, "iterationLimit invalid");
@@ -260,6 +260,7 @@ static void timerCallback(PwmConfig* state) {
 	efitick_t switchTimeNt = state->togglePwmState();
 	if (switchTimeNt == 0) {
 		// we are here when PWM gets stopped
+		state->dbgNestingLevel--;
 		return;
 	}
 
@@ -315,6 +316,9 @@ void PwmConfig::weComplexInit(
 void startSimplePwm(SimplePwm* state, const char* msg, OutputPin* output, float frequency, float dutyCycle) {
 	efiAssertVoid(ObdCode::CUSTOM_ERR_PWM_STATE_ASSERT, state != NULL, "state");
 	efiAssertVoid(ObdCode::CUSTOM_ERR_PWM_DUTY_ASSERT, dutyCycle >= 0 && dutyCycle <= 1, "dutyCycle");
+
+	state->m_name = msg;
+
 	if (frequency < 1) {
 		warning(ObdCode::OBD_PCM_Processor_Fault, "low frequency %.2f %s", frequency, msg);
 		return;
@@ -350,6 +354,7 @@ void startSimplePwmHard(
 
 	if (hardPwm) {
 		state->hardPwm = hardPwm;
+		state->m_name = msg;
 	} else {
 #endif
 		startSimplePwmExt(state, msg, brainPin, output, frequency, dutyCycle);
@@ -382,4 +387,36 @@ void applyPinState(int stateIndex, PwmConfig* state) /* pwm_gen_callback */ {
 		bool value = state->multiChannelStateSequence->getChannelState(channelIndex, stateIndex);
 		output->setValue(value);
 	}
+}
+
+void ConfiguredPwm::stopIfUnwanted(bool wanted) {
+	if (m_running && !wanted) {
+		m_pwm.stop();
+		m_running = false;
+
+		// A stopped PWM leaves its output wherever the last edge put it, and ignores duty changes: a solenoid
+		// could stay energized. Safe from here: the PWM's timer callback writes nothing once stop is requested.
+		m_output->setValue(0);
+	}
+}
+
+void ConfiguredPwm::startIfWanted(
+		bool isStartup, bool wanted, const char* msg, OutputPin* output, float frequency, float dutyCycle) {
+	if (isStartup) {
+		m_running = false;
+	}
+
+	startIfWanted(wanted, msg, output, frequency, dutyCycle);
+}
+
+void ConfiguredPwm::startIfWanted(bool wanted, const char* msg, OutputPin* output, float frequency, float dutyCycle) {
+	if (m_running || !wanted) {
+		return;
+	}
+
+	startSimplePwm(&m_pwm, msg, output, frequency, dutyCycle);
+
+	// startSimplePwm refuses a frequency below 1 Hz (with a warning). NAN is fine: it starts paused.
+	m_running = !(frequency < 1);
+	m_output = output;
 }

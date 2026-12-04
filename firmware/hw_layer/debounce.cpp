@@ -50,6 +50,19 @@ void ButtonDebounce::startConfigurationList() {
 	}
 }
 
+void stopButtonInputs() {
+	ButtonDebounce::stopConfigurationList();
+}
+
+void startButtonInputs(bool isStartup) {
+	// At startup each button is set up by its own init(), after this
+	if (isStartup) {
+		return;
+	}
+
+	ButtonDebounce::startConfigurationList();
+}
+
 void ButtonDebounce::stopConfiguration() {
 	// If the configuration has changed
 	if (*m_pin != active_pin || *m_mode != active_mode) {

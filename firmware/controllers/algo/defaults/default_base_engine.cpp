@@ -87,6 +87,13 @@ void setDefaultBaseEngine() {
 	// CLT RPM limit table - just the X axis
 	copyArray(config->cltRevLimitRpmBins, {-20, 0, 40, 80});
 
+	engineConfiguration->revLimitUseTable = false;
+	config->revLimitXAxis = GPPWM_OilTemp;
+	config->revLimitYAxis = GPPWM_Zero;
+	copyArray(config->revLimitXBins, {-20, 0, 60, 100});
+	setLinearCurve(config->revLimitYBins, 0, 100, 1);
+	setTable(config->revLimitTable, 7000);
+
 	engineConfiguration->ALSMinRPM = 400;
 	engineConfiguration->ALSMaxRPM = 3200;
 	engineConfiguration->ALSMaxDuration = 3.5;
@@ -155,6 +162,13 @@ void setDefaultBaseEngine() {
 	engineConfiguration->minimumOilPressureTimeout = 0.5f;
 	engineConfiguration->oilPressureProtectionStartDelay = 2.0f;
 	setLinearCurve(config->minimumOilPressureBins, 0, 7000);
+
+	// Boost cut table, only used if boostCutUseTable is set
+	engineConfiguration->boostCutXAxis = GPPWM_Zero;
+	engineConfiguration->boostCutYAxis = GPPWM_Zero;
+	setLinearCurve(config->boostCutXBins, 0, 100, 1);
+	setLinearCurve(config->boostCutYBins, 0, 100, 1);
+	setTable(config->boostCutTable, 300);
 }
 
 void setPPSInputs(adc_channel_e pps1, adc_channel_e pps2) {

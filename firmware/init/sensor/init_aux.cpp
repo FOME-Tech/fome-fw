@@ -21,6 +21,12 @@ static FunctionalSensor auxSensors[] = {
 StoredValueSensor luaGauges[] = {
 		{SensorType::LuaGauge1, MS2NT(5000)},
 		{SensorType::LuaGauge2, MS2NT(5000)},
+		{SensorType::LuaGauge3, MS2NT(5000)},
+		{SensorType::LuaGauge4, MS2NT(5000)},
+		{SensorType::LuaGauge5, MS2NT(5000)},
+		{SensorType::LuaGauge6, MS2NT(5000)},
+		{SensorType::LuaGauge7, MS2NT(5000)},
+		{SensorType::LuaGauge8, MS2NT(5000)},
 };
 
 static_assert(efi::size(auxSensors) == LUA_ANALOG_INPUT_COUNT);
@@ -50,7 +56,14 @@ void initAuxSensors() {
 
 void deinitAuxSensors() {
 	for (size_t i = 0; i < efi::size(engineConfiguration->auxAnalogInputs); i++) {
-		AdcSubscription::UnsubscribeSensor(auxSensors[i]);
-		auxSensors[i].unregister();
+		auto channel = engineConfiguration->auxAnalogInputs[i];
+
+		// Releases it only if the channel changed
+		AdcSubscription::UnsubscribeSensor(auxSensors[i], channel);
+
+		if (!isAdcChannelValid(channel)) {
+			AdcSubscription::UnsubscribeSensor(auxSensors[i]);
+			auxSensors[i].unregister();
+		}
 	}
 }

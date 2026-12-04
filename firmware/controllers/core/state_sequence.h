@@ -27,11 +27,9 @@ enum class TriggerEvent {
  * Looks like 252 is explained by 60 tooth * 2 (number of fronts) * 2 (number of crank rotations within engine cycle)
  */
 #ifndef PWM_PHASE_MAX_COUNT
-// as of April 2020, trigger which requires most array length is REMIX_66_2_2_2
-// we can probably reduce RAM usage if we have more custom logic of triggers with large number of tooth while
-// pretty easy logic. like we do not need to REALLY have an array to remember the shape of evenly spaces 360 or 60/2
-// trigger :) todo https://github.com/rusefi/rusefi/issues/3003
-#define PWM_PHASE_MAX_COUNT 280
+// Maximum events in one revolution of a trigger wheel. The largest built-in pattern is 60-2 at 116
+// events, and a custom toothed wheel tops out at 60 teeth (120 events).
+#define PWM_PHASE_MAX_COUNT 128
 #endif /* PWM_PHASE_MAX_COUNT */
 #define PWM_PHASE_MAX_WAVE_PER_PWM 2
 
@@ -62,6 +60,42 @@ public:
 
 	uint16_t phaseCount = 0; // Number of timestamps
 	uint16_t waveCount = 0;	 // Number of waveforms
+};
+
+/**
+ * A sequence whose arrays belong to someone else, so that sequences of different capacities can share
+ * one type. The owner provides the arrays and is responsible for the bounds.
+ */
+class ExternalMultiChannelStateSequence : public MultiChannelStateSequence {
+public:
+	ExternalMultiChannelStateSequence(float* switchTimes, uint8_t* waveForm)
+		: m_switchTimes(switchTimes)
+		, m_waveForm(waveForm) {}
+
+	float getSwitchTime(int phaseIndex) const override {
+		return m_switchTimes[phaseIndex];
+	}
+
+	bool getChannelState(int channelIndex, int phaseIndex) const override {
+		return (m_waveForm[phaseIndex] >> channelIndex) & 1;
+	}
+
+	void reset() {
+		waveCount = 0;
+	}
+
+	void setSwitchTime(const int phaseIndex, const float value) {
+		m_switchTimes[phaseIndex] = value;
+	}
+
+	void setChannelState(const int channelIndex, const int phaseIndex, bool state) {
+		uint8_t& ref = m_waveForm[phaseIndex];
+		ref = (ref & ~(1U << channelIndex)) | ((state ? 1 : 0) << channelIndex);
+	}
+
+private:
+	float* const m_switchTimes;
+	uint8_t* const m_waveForm;
 };
 
 template <unsigned max_phase>

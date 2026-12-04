@@ -62,8 +62,6 @@ static void setupVbatt() {
 	engineConfiguration->vbattDividerCoeff = (33 + 6.8) / 6.8; // 5.835
 
 	engineConfiguration->vbattAdcChannel = H144_IN_VBATT;
-
-	engineConfiguration->adcVcc = 3.3f;
 }
 
 static void setupDefaultSensorInputs() {
@@ -94,11 +92,9 @@ static void setupDefaultSensorInputs() {
 void boardInitHardware() {
 	alphaEn.initPin("a-EN", H144_OUT_IO3);
 	alphaEn.setValue(1);
-
-	boardOnConfigurationChange(nullptr);
 }
 
-void boardOnConfigurationChange(engine_configuration_s* /*previousConfiguration*/) {}
+void boardOnConfigurationChange() {}
 
 #include "hellen_leds_144.cpp"
 

@@ -41,8 +41,6 @@
 #include "sensor_type.h"
 #include <rusefi/expected.h>
 
-#include <cstddef>
-
 using SensorResult = expected<float>;
 
 // Fwd declare - nobody outside of Sensor.cpp needs to see inside this type
@@ -117,8 +115,9 @@ public:
 	static void resetAllMocks();
 
 	/*
-	 * Inhibit sensor timeouts. Used if you're doing something that will block sensor updates, such as
-	 * erasing flash memory (which stalls the CPU on some MCUs)
+	 * Inhibit sensor timeouts. Used around something that blocks sensor updates, such as erasing flash memory
+	 * (which stalls the CPU on some MCUs): the time in between doesn't count towards the age of a reading
+	 * taken before it.
 	 */
 	static void inhibitTimeouts(bool inhibit);
 
@@ -170,7 +169,10 @@ protected:
 	explicit Sensor(SensorType type)
 		: m_type(type) {}
 
-	static bool s_inhibitSensorTimeouts;
+	// The latest stall (inhibitTimeouts()): when it began, and ended (stallOngoing until it does)
+	static constexpr efitick_t stallOngoing = INT64_MAX;
+	static efitick_t s_stallStartNt;
+	static efitick_t s_stallEndNt;
 
 private:
 	const SensorType m_type;

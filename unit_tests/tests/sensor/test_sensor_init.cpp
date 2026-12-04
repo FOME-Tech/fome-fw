@@ -26,6 +26,7 @@ static void postToFuncSensor(Sensor* s, float value) {
 TEST(SensorInit, Tps) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 	engineConfiguration->tpsMin = 200; // 1 volt
 	engineConfiguration->tpsMax = 800; // 4 volts
 
@@ -51,6 +52,7 @@ TEST(SensorInit, Tps) {
 
 TEST(SensorInit, TpsValuesTooClose) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	// Should fail, 0.49 volts apart
 	engineConfiguration->tpsMin = 200; // 1.00 volt
@@ -98,6 +100,7 @@ TEST(SensorInit, TpsValuesTooClose) {
 
 TEST(SensorInit, TpsBadCalibrationRawStillAvailable) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	// Calibration values too close together (bad calibration)
 	engineConfiguration->tpsMin = 200; // 1.00 volt
@@ -123,6 +126,7 @@ TEST(SensorInit, TpsBadCalibrationRawStillAvailable) {
 
 TEST(SensorInit, TpsRedundantWithBothSensors) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	// Configure both primary and secondary TPS
 	engineConfiguration->tpsMin = 200; // 1 volt
@@ -152,6 +156,7 @@ TEST(SensorInit, TpsRedundantWithBothSensors) {
 
 TEST(SensorInit, TpsPrimaryOnlyNoSecondary) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	// Only primary configured (secondary channel left as EFI_ADC_NONE)
 	engineConfiguration->tpsMin = 200; // 1 volt
@@ -176,6 +181,7 @@ TEST(SensorInit, TpsPrimaryOnlyNoSecondary) {
 
 TEST(SensorInit, TpsIdenticalSensorsRejected) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	// Configure both primary and secondary with identical calibration
 	engineConfiguration->tpsMin = 200;
@@ -192,6 +198,7 @@ TEST(SensorInit, TpsIdenticalSensorsRejected) {
 
 TEST(SensorInit, TpsDeinitReinit) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	engineConfiguration->tpsMin = 200;
 	engineConfiguration->tpsMax = 800;
@@ -202,13 +209,24 @@ TEST(SensorInit, TpsDeinitReinit) {
 	ASSERT_NE(nullptr, Sensor::getSensorOfType(SensorType::Tps1Primary));
 	ASSERT_TRUE(Sensor::hasSensor(SensorType::Tps1));
 
-	deinitTps();
+	auto tps1Primary = Sensor::getSensorOfType(SensorType::Tps1Primary);
 
-	// After deinit, sensors should be gone
+	// Nothing changed: the sensors stay as they are
+	deinitTps();
+	EXPECT_EQ(tps1Primary, Sensor::getSensorOfType(SensorType::Tps1Primary));
+	EXPECT_TRUE(Sensor::hasSensor(SensorType::Tps1));
+	initTps();
+	EXPECT_EQ(tps1Primary, Sensor::getSensorOfType(SensorType::Tps1Primary));
+
+	// Unassigned: the sensors are released
+	auto channel = engineConfiguration->tps1_1AdcChannel;
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_NONE;
+	deinitTps();
 	EXPECT_EQ(nullptr, Sensor::getSensorOfType(SensorType::Tps1Primary));
 	EXPECT_FALSE(Sensor::hasSensor(SensorType::Tps1));
 
-	// Reinit should work
+	// Assigned again: reinit should work
+	engineConfiguration->tps1_1AdcChannel = channel;
 	initTps();
 	ASSERT_NE(nullptr, Sensor::getSensorOfType(SensorType::Tps1Primary));
 	ASSERT_TRUE(Sensor::hasSensor(SensorType::Tps1));
@@ -245,8 +263,57 @@ TEST(SensorInit, Pedal) {
 	EXPECT_NEAR(50.0f, Sensor::get(SensorType::AcceleratorPedal).value_or(-1), EPS2D);
 }
 
+TEST(SensorInit, ClutchPosition) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	engineConfiguration->clutchPositionSensor = EFI_ADC_0;
+	engineConfiguration->clutchPositionUpVoltage = 1;
+	engineConfiguration->clutchPositionDownVoltage = 4;
+
+	initTps();
+
+	auto s = const_cast<Sensor*>(Sensor::getSensorOfType(SensorType::ClutchPosition));
+	ASSERT_NE(nullptr, s);
+
+	// In range
+	EXPECT_POINT_VALID(s, 1.0f, 0.0f);	 // released
+	EXPECT_POINT_VALID(s, 2.5f, 50.0f);	 // half
+	EXPECT_POINT_VALID(s, 4.0f, 100.0f); // on the floor
+
+	// Just inside the fault limits
+	EXPECT_POINT_VALID(s, 0.71f, -9.666f);
+	EXPECT_POINT_VALID(s, 4.29f, 109.666f);
+
+	// Beyond -10% / +110%
+	EXPECT_POINT_INVALID(s, 0.69f);
+	EXPECT_POINT_INVALID(s, 4.31f);
+
+	// Raw voltage still reported
+	EXPECT_NEAR(4.31f, Sensor::getRaw(SensorType::ClutchPosition), EPS4D);
+}
+
+TEST(SensorInit, ClutchPositionInverted) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	// Voltage falls as the pedal is pressed
+	engineConfiguration->clutchPositionSensor = EFI_ADC_0;
+	engineConfiguration->clutchPositionUpVoltage = 4;
+	engineConfiguration->clutchPositionDownVoltage = 1;
+
+	initTps();
+
+	auto s = const_cast<Sensor*>(Sensor::getSensorOfType(SensorType::ClutchPosition));
+	ASSERT_NE(nullptr, s);
+
+	EXPECT_POINT_VALID(s, 4.0f, 0.0f);
+	EXPECT_POINT_VALID(s, 1.0f, 100.0f);
+	EXPECT_POINT_INVALID(s, 4.31f);
+	EXPECT_POINT_INVALID(s, 0.69f);
+}
+
 TEST(SensorInit, DriverIntentNoPedal) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	// We have no pedal - so we should get the TPS
 	engineConfiguration->throttlePedalPositionAdcChannel = EFI_ADC_NONE;
@@ -267,6 +334,7 @@ TEST(SensorInit, DriverIntentNoPedal) {
 
 TEST(SensorInit, DriverIntentWithPedal) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tps1_1AdcChannel = EFI_ADC_2;
 
 	// We have a pedal, so we should get it
 	engineConfiguration->throttlePedalPositionAdcChannel = EFI_ADC_0;
@@ -371,4 +439,92 @@ TEST(SensorInit, Map) {
 	// But when that fails, should return slow MAP
 	Sensor::resetMockValue(SensorType::MapFast);
 	EXPECT_FLOAT_EQ(75, Sensor::getOrZero(SensorType::Map));
+}
+
+// Removing the MAP input by burn leaves the same sensors as starting without it, for MAP2 as well
+TEST(SensorInit, MapRemoved) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->map.sensor.hwChannel = EFI_ADC_4;
+	engineConfiguration->map2HwChannel = EFI_ADC_5;
+	initMap();
+	ASSERT_NE(nullptr, Sensor::getSensorOfType(SensorType::Map));
+	ASSERT_NE(nullptr, Sensor::getSensorOfType(SensorType::Map2));
+
+	// Unchanged: nothing goes
+	deinitMap();
+	EXPECT_NE(nullptr, Sensor::getSensorOfType(SensorType::Map));
+	EXPECT_NE(nullptr, Sensor::getSensorOfType(SensorType::Map2));
+	initMap();
+
+	// MAP1 removed takes MAP2 with it, even though its input is still set
+	engineConfiguration->map.sensor.hwChannel = EFI_ADC_NONE;
+	deinitMap();
+	initMap();
+
+	for (auto type :
+		 {SensorType::Map,
+		  SensorType::MapSlow,
+		  SensorType::MapFast,
+		  SensorType::Map2,
+		  SensorType::MapSlow2,
+		  SensorType::MapFast2}) {
+		EXPECT_EQ(nullptr, Sensor::getSensorOfType(type)) << Sensor::getSensorName(type);
+	}
+
+	// And back
+	engineConfiguration->map.sensor.hwChannel = EFI_ADC_4;
+	deinitMap();
+	initMap();
+	EXPECT_NE(nullptr, Sensor::getSensorOfType(SensorType::Map));
+	EXPECT_NE(nullptr, Sensor::getSensorOfType(SensorType::Map2));
+}
+
+TEST(SensorInit, CustomBaroUsesBaroCalibration) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	engineConfiguration->mapLowValueVoltage = 0.5f;
+	engineConfiguration->mapHighValueVoltage = 4.5f;
+
+	// Use distinct MAP values to catch accidental use of the MAP calibration.
+	engineConfiguration->map.sensor.lowValue = 10;
+	engineConfiguration->map.sensor.highValue = 300;
+
+	engineConfiguration->baroSensor.hwChannel = EFI_ADC_5;
+	engineConfiguration->baroSensor.type = MT_CUSTOM;
+	engineConfiguration->baroSensor.lowValue = 80;
+	engineConfiguration->baroSensor.highValue = 120;
+
+	initMap();
+
+	auto sensor = const_cast<Sensor*>(Sensor::getSensorOfType(SensorType::BarometricPressure));
+	ASSERT_NE(nullptr, sensor);
+
+	EXPECT_POINT_VALID(sensor, 0.5f, 80.0f);
+	EXPECT_POINT_VALID(sensor, 2.5f, 100.0f);
+	EXPECT_POINT_VALID(sensor, 4.5f, 120.0f);
+}
+
+// Throttle inlet and compressor discharge pressure register with their inputs, and go without them
+TEST(SensorInit, BoostPressuresRegistered) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	EXPECT_FALSE(Sensor::hasSensor(SensorType::ThrottleInletPressure));
+	EXPECT_FALSE(Sensor::hasSensor(SensorType::CompressorDischargePressure));
+
+	engineConfiguration->throttleInletPressureChannel = EFI_ADC_6;
+	engineConfiguration->compressorDischargePressureChannel = EFI_ADC_7;
+	incrementGlobalConfigurationVersion();
+	EXPECT_TRUE(Sensor::hasSensor(SensorType::ThrottleInletPressure));
+	EXPECT_TRUE(Sensor::hasSensor(SensorType::CompressorDischargePressure));
+
+	// Unrelated burn: still there, no duplicate registration
+	engineConfiguration->tachPulsePerRev = 3;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(hasFirmwareError());
+	EXPECT_TRUE(Sensor::hasSensor(SensorType::ThrottleInletPressure));
+
+	engineConfiguration->throttleInletPressureChannel = EFI_ADC_NONE;
+	engineConfiguration->compressorDischargePressureChannel = EFI_ADC_NONE;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(Sensor::hasSensor(SensorType::ThrottleInletPressure));
+	EXPECT_FALSE(Sensor::hasSensor(SensorType::CompressorDischargePressure));
 }

@@ -53,6 +53,7 @@ protected:
 } blinky;
 
 extern "C" blt_bool FileIsFirmwareUpdateRequestedHook();
+void markBootInitDone();
 
 class : public chibios_rt::BaseStaticThread<1024> {
 	void main() override {
@@ -71,6 +72,9 @@ class : public chibios_rt::BaseStaticThread<1024> {
 
 		// Init openblt itself
 		BootInit();
+
+		// From here on, starting the firmware goes through a reset (see CpuStartUserProgram)
+		markBootInitDone();
 
 #if (BOOT_FILE_SYS_ENABLE > 0)
 		// Always attempt an SD firmware update (get you unstuck from corrupt firmware)

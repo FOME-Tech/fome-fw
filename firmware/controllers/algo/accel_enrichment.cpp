@@ -114,7 +114,7 @@ void TpsAccelEnrichment::onEngineCycleTps() {
 }
 
 int TpsAccelEnrichment::getMaxDeltaIndex() {
-	int len = minI(cb.getSize(), cb.getCount());
+	int len = std::min(cb.getSize(), cb.getCount());
 	tooShort = len < 2;
 	if (tooShort) {
 		return 0;
@@ -182,7 +182,7 @@ TpsAccelEnrichment::TpsAccelEnrichment() {
 	cb.setSize(4);
 }
 
-void TpsAccelEnrichment::onConfigurationChange(engine_configuration_s const* /*previousConfig*/) {
+void TpsAccelEnrichment::onConfigurationChange() {
 	constexpr float slowCallbackPeriodSecond = SLOW_CALLBACK_PERIOD_MS / 1000.0f;
 	int length = engineConfiguration->tpsAccelLookback / slowCallbackPeriodSecond;
 
@@ -195,6 +195,4 @@ void TpsAccelEnrichment::onConfigurationChange(engine_configuration_s const* /*p
 
 void initAccelEnrichment() {
 	tpsTpsMap.init(config->tpsTpsAccelTable, config->tpsTpsAccelFromRpmBins, config->tpsTpsAccelToRpmBins);
-
-	engine->module<TpsAccelEnrichment>()->onConfigurationChange(nullptr);
 }

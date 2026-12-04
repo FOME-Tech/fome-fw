@@ -16,6 +16,17 @@ public enum Sensor {
     // RPM, vss
     RPMValue(GAUGE_NAME_RPM, FieldType.UINT16, TsOutputs.RPMVALUE, 1, "RPM"),
     vehicleSpeedKph("Vehicle Speed", FieldType.UINT8, TsOutputs.VEHICLESPEEDKPH, 1, "kph"),
+    wheelSpeedLf("Wheel Speed LF", FieldType.UINT8, TsOutputs.WHEELSPEEDLF, 1, "kph"),
+    wheelSpeedRf("Wheel Speed RF", FieldType.UINT8, TsOutputs.WHEELSPEEDRF, 1, "kph"),
+    wheelSpeedLr("Wheel Speed LR", FieldType.UINT8, TsOutputs.WHEELSPEEDLR, 1, "kph"),
+    wheelSpeedRr("Wheel Speed RR", FieldType.UINT8, TsOutputs.WHEELSPEEDRR, 1, "kph"),
+    // Frequency, Hz
+    auxSpeed1("Aux Speed 1", FieldType.UINT16, TsOutputs.AUXSPEED1, 1, "Hz"),
+    auxSpeed2("Aux Speed 2", FieldType.UINT16, TsOutputs.AUXSPEED2, 1, "Hz"),
+
+    // Flex fuel sensor
+    flexPercent("Flex Ethanol", FieldType.UINT8, TsOutputs.FLEXPERCENT, 0.5, "%"),
+    fuelTemp("Fuel Temperature", FieldType.INT16, TsOutputs.FUELTEMP, 1.0 / TsOutputs.PACK_MULT_TEMPERATURE, "C"),
 
     // Temperatures
     INT_TEMP(GAUGE_NAME_ECU_TEMPERATURE, FieldType.INT8, TsOutputs.INTERNALMCUTEMPERATURE, 1, "C"),
@@ -25,8 +36,11 @@ public enum Sensor {
     // air flow/mass measurement
     MAF(GAUGE_NAME_MAF, FieldType.UINT16, TsOutputs.MAFMEASURED, 1.0 / PACK_MULT_MASS_FLOW, "Volts"),
     MAP(GAUGE_NAME_MAP, FieldType.UINT16, TsOutputs.MAPVALUE, 1.0 / PACK_MULT_PRESSURE, "kPa"),
+    BARO("Baro", FieldType.UINT16, TsOutputs.BAROPRESSURE, 1.0 / PACK_MULT_PRESSURE, "kPa"),
 
     VBATT(GAUGE_NAME_VBAT, FieldType.UINT16, TsOutputs.VBATT, 1.0 / PACK_MULT_VOLTAGE, "Volts"),
+    SENSOR_SUPPLY("Sensor 5V supply", FieldType.UINT16, TsOutputs.SENSORSUPPLYVOLTAGE, 1.0 / PACK_MULT_VOLTAGE, "Volts"),
+    VBOOST("Vboost", FieldType.UINT16, TsOutputs.VBOOSTVOLTAGE, 1.0 / PACK_MULT_VOLTAGE, "Volts"),
     // Mode, firmware, protocol, run time
     TIME_SECONDS(GAUGE_NAME_TIME, FieldType.INT, TsOutputs.SECONDS, 1, ""),
 

@@ -4,8 +4,23 @@
 #include "gppwm_channel.h"
 
 #include "ac_control.h"
+#include "boost_control.h"
 #include "table_helper.h"
 #include <rusefi/expected.h>
+#include <atomic>
+
+static expected<float> readBoostTarget() {
+#if EFI_ENGINE_CONTROL
+	// Only closed loop boost control has a target
+	if (!engineConfiguration->isBoostControlEnabled || engineConfiguration->boostType != CLOSED_LOOP) {
+		return unexpected;
+	}
+
+	return engine->module<BoostController>()->getLastTarget();
+#else
+	return unexpected;
+#endif
+}
 
 expected<float> readGppwmChannel(gppwm_channel_e channel) {
 	switch (channel) {
@@ -25,6 +40,18 @@ expected<float> readGppwmChannel(gppwm_channel_e channel) {
 			return Sensor::get(SensorType::LuaGauge1);
 		case GPPWM_LuaGauge2:
 			return Sensor::get(SensorType::LuaGauge2);
+		case GPPWM_LuaGauge3:
+			return Sensor::get(SensorType::LuaGauge3);
+		case GPPWM_LuaGauge4:
+			return Sensor::get(SensorType::LuaGauge4);
+		case GPPWM_LuaGauge5:
+			return Sensor::get(SensorType::LuaGauge5);
+		case GPPWM_LuaGauge6:
+			return Sensor::get(SensorType::LuaGauge6);
+		case GPPWM_LuaGauge7:
+			return Sensor::get(SensorType::LuaGauge7);
+		case GPPWM_LuaGauge8:
+			return Sensor::get(SensorType::LuaGauge8);
 		case GPPWM_FuelLoad:
 			return getFuelingLoad();
 		case GPPWM_IgnLoad:
@@ -87,6 +114,45 @@ expected<float> readGppwmChannel(gppwm_channel_e channel) {
 			return Sensor::get(SensorType::OilTemperature);
 		case GPPWM_AcState:
 			return 100.0f * engine->module<AcController>()->acCompressorState;
+		case GPPWM_ClutchPosition:
+			return Sensor::get(SensorType::ClutchPosition);
+		case GPPWM_FuelTemp:
+			return Sensor::get(SensorType::FuelTemperature);
+		case GPPWM_FuelLevel:
+			return Sensor::get(SensorType::FuelLevel);
+		case GPPWM_EcuTemp:
+			return Sensor::get(SensorType::EcuInternalTemperature);
+		case GPPWM_AuxSpeed1:
+			return Sensor::get(SensorType::AuxSpeed1);
+		case GPPWM_AuxSpeed2:
+			return Sensor::get(SensorType::AuxSpeed2);
+		case GPPWM_AccelLat:
+			return Sensor::get(SensorType::AccelLat);
+		case GPPWM_AccelLon:
+			return Sensor::get(SensorType::AccelLon);
+		case GPPWM_BoostTarget:
+			return readBoostTarget();
+		case GPPWM_BoostError: {
+			// Positive when below target, same sign as the boost PID error
+			auto target = readBoostTarget();
+			auto map = Sensor::get(SensorType::Map);
+			if (!target || !map) {
+				return unexpected;
+			}
+
+			return target.Value - map.Value;
+		}
+		case GPPWM_FuelPressure:
+			return Sensor::get(SensorType::FuelPressureLow);
+		case GPPWM_TurboSpeed: {
+			// In thousands of RPM, raw RPM would overflow the axis bins
+			auto rpm = Sensor::get(SensorType::TurbochargerSpeed);
+			if (!rpm) {
+				return unexpected;
+			}
+
+			return rpm.Value / 1000.0f;
+		}
 	}
 
 	return unexpected;
@@ -100,7 +166,7 @@ float GppwmChannel::setOutput(float result) {
 
 	if (m_usePwm) {
 		efiAssert(ObdCode::OBD_PCM_Processor_Fault, m_usePwm, "m_usePwm null", 0);
-		m_pwm->setSimplePwmDutyCycle(clampF(0, result / 100.0f, 1));
+		m_pwm->setSimplePwmDutyCycle(std::clamp<float>(result * 0.01f, 0, 1));
 
 		return result;
 	} else {
@@ -128,11 +194,20 @@ float GppwmChannel::setOutput(float result) {
 
 void GppwmChannel::init(
 		bool usePwm, IPwm* pwm, OutputPin* outputPin, const ValueProvider3D* table, const gppwm_channel* cfg) {
+	// update() runs on a higher priority thread and only uses the rest once m_config is set, so set that
+	// last. The fence keeps the compiler from moving the other stores after it.
 	m_usePwm = usePwm;
 	m_pwm = pwm;
 	m_output = outputPin;
 	m_table = table;
+	std::atomic_signal_fence(std::memory_order_release);
 	m_config = cfg;
+}
+
+void GppwmChannel::detach() {
+	m_config = nullptr;
+	// Before whatever the caller changes next
+	std::atomic_signal_fence(std::memory_order_seq_cst);
 }
 
 GppwmResult GppwmChannel::getOutput() const {

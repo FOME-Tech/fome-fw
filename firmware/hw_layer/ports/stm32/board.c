@@ -21,6 +21,7 @@
 
 #include "hal.h"
 #include "stm32_gpio.h"
+#include "bootloader_handoff.h"
 
 void stm32_rtc_init(void);
 
@@ -270,6 +271,8 @@ static void stm32_gpio_init(void) {
  *          else.
  */
 void __early_init(void) {
+	// Before anything else: undo whatever a bootloader that jumped to us left running
+	resetBootloaderHandoff();
 
 	stm32_gpio_init();
 

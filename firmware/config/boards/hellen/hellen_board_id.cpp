@@ -61,7 +61,7 @@
 
 #if EFI_PROD_CODE
 
-static void hellenBoardIdInputCallback(void* arg, efitick_t nowNt) {
+static void hellenBoardIdInputCallback(void* arg, efitick_t nowNt, bool) {
 	UNUSED(arg);
 	HellenBoardIdFinderState* state = (HellenBoardIdFinderState*)arg;
 	// Now start discharging immediately! This should be the first command in the interrupt handler.
@@ -169,7 +169,7 @@ float HellenBoardIdFinderBase::calc(
 	// solve the equation for C (1% precision)
 	*newC = cSolver.solve(Tc1_us, Tc2_us, Cmin, R + Rinternal, 0.01f);
 	// in case something went wrong, we must be in the allowed range
-	*newC = clampF(Cmin, *newC, Cmax);
+	*newC = std::clamp(*newC, Cmin, Cmax);
 
 	return R;
 }

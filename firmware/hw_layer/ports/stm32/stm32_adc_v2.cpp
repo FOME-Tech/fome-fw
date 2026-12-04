@@ -107,7 +107,7 @@ float getMcuTemperature() {
 	}
 
 	float volts = (float)sum / (4095 * oversample);
-	volts *= engineConfiguration->adcVcc;
+	volts *= ADC_VCC;
 
 	volts -= 0.760f;				 // Subtract the reference voltage at 25 deg C
 	float degrees = volts / 0.0025f; // Divide by slope 2.5mV
@@ -224,7 +224,7 @@ struct Stm32AdcV2Provider final : public Stm32AdcProviderBase {
 	float get(size_t idx) const override {
 		auto sample = convertedAdcSamples[idx];
 
-		return engineConfiguration->adcVcc / ADC_MAX_VALUE * sample;
+		return ADC_VCC / ADC_MAX_VALUE * sample;
 	}
 };
 
@@ -270,7 +270,7 @@ ADCConversionGroup adcgrpcfgFast = {
 static const size_t maxFastChannels = 8;
 static size_t fastAdcChannelCount = 0;
 
-static constexpr FastAdcToken invalidToken = (FastAdcToken)(-1);
+static constexpr FastAdcToken invalidToken = InvalidFastAdcToken;
 
 FastAdcToken enableFastAdcChannel(const char* msg, adc_channel_e channel) {
 	if (!isAdcChannelValid(channel)) {
@@ -300,6 +300,15 @@ FastAdcToken enableFastAdcChannel(const char* msg, adc_channel_e channel) {
 	return adcIndex;
 }
 
+void resetFastAdcChannels() {
+	fastAdcChannelCount = 0;
+
+	adcgrpcfgFast.num_channels = 0;
+	adcgrpcfgFast.sqr1 = 0;
+	adcgrpcfgFast.sqr2 = 0;
+	adcgrpcfgFast.sqr3 = 0;
+}
+
 static NO_CACHE adcsample_t fastAdcSampleBuf[ADC_BUF_DEPTH_FAST * maxFastChannels];
 
 float getFastAdc(FastAdcToken token) {
@@ -312,7 +321,7 @@ float getFastAdc(FastAdcToken token) {
 		return 0;
 	}
 
-	return engineConfiguration->adcVcc / ADC_MAX_VALUE * fastAdcSampleBuf[token];
+	return ADC_VCC / ADC_MAX_VALUE * fastAdcSampleBuf[token];
 }
 
 auto& ADC_FAST_DEVICE = ADCD2;

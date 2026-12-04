@@ -57,7 +57,9 @@ public:
 	// GND input pins instead of leaving them floating
 	bool hwTriggerInputEnabled = true;
 
-	cyclic_buffer<int> triggerErrorDetection;
+	// Whether each recent primary sync point (reached while synchronized) had the wrong number of teeth
+	// since the last one. Only the last 6 are ever looked at, see isTriggerDecoderError()
+	cyclic_buffer<uint8_t, 6> triggerErrorDetection;
 
 	/**
 	 * See also triggerSimulatorRpm
@@ -120,7 +122,7 @@ public:
 		auto maxAllowedGap = maxAverageToothTime * 10;
 
 		// Clamp between 0.1 seconds ("instant" for a human) and worst case of one engine cycle on low tooth count wheel
-		maxAllowedGap = clampF(0.1f, maxAllowedGap, oneRevolutionLimitInSeconds);
+		maxAllowedGap = std::clamp(maxAllowedGap, 0.1f, oneRevolutionLimitInSeconds);
 
 		return getSecondsSinceTriggerEvent(nowNt) < maxAllowedGap;
 	}
@@ -147,7 +149,7 @@ public:
 	PrimaryTriggerDecoder triggerState;
 #endif // EFI_SHAFT_POSITION_INPUT
 
-	TriggerWaveform triggerShape;
+	PrimaryTriggerWaveform triggerShape;
 
 	VvtTriggerDecoder vvtState[BANKS_COUNT][CAMS_PER_BANK] = {
 			{"VVT B1 Int",
@@ -164,7 +166,7 @@ public:
 #endif
 	};
 
-	TriggerWaveform vvtShape[CAMS_PER_BANK];
+	CamTriggerWaveform vvtShape[CAMS_PER_BANK];
 
 	TriggerFormDetails triggerFormDetails;
 
@@ -206,8 +208,6 @@ void hwHandleVvtCamSignal(bool isRising, efitick_t timestamp, int index);
 void validateTriggerInputs();
 
 void initTriggerCentral();
-
-void onConfigurationChangeTriggerCallback();
 
 #define SYMMETRICAL_CRANK_SENSOR_DIVIDER 4
 #define SYMMETRICAL_THREE_TIMES_CRANK_SENSOR_DIVIDER 6

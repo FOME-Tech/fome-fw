@@ -2,8 +2,6 @@
 
 #include "shutdown_controller.h"
 
-#include <cstdint>
-
 // Keep this list in sync with fuelIgnCutCodeList in tunerstudio.template.ini!
 enum class ClearReason : uint8_t {
 	None = 0,
@@ -41,6 +39,8 @@ enum class TpsState : uint8_t {
 	NotConfigured,
 	Redundancy, // 9
 	IntermittentPps,
+	Jammed, // 11
+	Limp,
 	// keep this list in sync with etbCutCodeList in tunerstudio.template.ini!
 };
 
@@ -134,7 +134,7 @@ public:
 private:
 	bool isHardRevLimit(float rpm);
 
-	void setFaultRevLimit(int limit);
+	void setFaultRevLimit(uint32_t limit);
 
 	void updateCutsHarleyAcr(Clearable& allowFuel);
 	void updateCutsHardRevLimit(float rpm, Clearable& allowFuel, Clearable& allowSpark);
@@ -151,7 +151,7 @@ private:
 	float m_hardRevLimit = 0;
 
 	// Start with no fault rev limit
-	int32_t m_faultRevLimit = INT32_MAX;
+	uint32_t m_faultRevLimit = UINT32_MAX;
 
 	Clearable m_allowEtb;
 	Clearable m_allowInjection;
@@ -162,6 +162,10 @@ private:
 	Clearable m_transientAllowIgnition = true;
 
 	bool m_hadOilPressureAfterStart = false;
+	// The after start oil pressure check has been made (once, at the timeout)
+	bool m_checkedOilPressureAfterStart = false;
+	// ...and it failed: cut fuel until the engine stops
+	bool m_noOilPressureAfterStart = false;
 
 	// Ignition switch state
 	bool m_ignitionOn = false;

@@ -29,7 +29,6 @@
 #include "trigger_subaru.h"
 #include "trigger_suzuki.h"
 #include "trigger_structure.h"
-#include "trigger_toyota.h"
 #include "trigger_renix.h"
 #include "trigger_rover.h"
 #include "trigger_honda.h"
@@ -37,7 +36,11 @@
 #include "trigger_universal.h"
 #include "trigger_mercedes.h"
 
-TriggerWaveform::TriggerWaveform() {
+TriggerWaveform::TriggerWaveform(
+		float* switchTimesStorage, uint8_t* waveFormStorage, bool* isRiseEventStorage, size_t capacity)
+	: wave(switchTimesStorage, waveFormStorage)
+	, isRiseEvent(isRiseEventStorage)
+	, m_capacity(capacity) {
 	initialize(OM_NONE, SyncEdge::Rise);
 }
 
@@ -65,11 +68,12 @@ void TriggerWaveform::initialize(operation_mode_e operationMode, SyncEdge syncEd
 	m_syncEdge = syncEdge;
 	triggerShapeSynchPointIndex = unexpected;
 	setArrayValues(expectedEventCount, 0);
+	primaryTeethPerCycle = 0;
 	wave.reset();
 	wave.waveCount = TRIGGER_INPUT_PIN_COUNT;
 	wave.phaseCount = 0;
 	previousAngle = 0;
-	setArrayValues(isRiseEvent, 0);
+	memset(isRiseEvent, 0, m_capacity * sizeof(*isRiseEvent));
 #if EFI_UNIT_TEST
 	memset(triggerSignalIndeces, 0, sizeof(triggerSignalIndeces));
 	setArrayValues(triggerSignalStates, 0);
@@ -209,6 +213,25 @@ void TriggerWaveform::calculateExpectedEventCounts() {
 			firmwareError("why would you set useOnlyPrimaryForSync with only one trigger wheel?");
 		}
 	}
+
+	primaryTeethPerCycle = calculatePrimaryTeethPerCycle();
+}
+
+size_t TriggerWaveform::calculatePrimaryTeethPerCycle() const {
+	size_t size = getSize();
+
+	if (size == 0) {
+		return 0;
+	}
+
+	// getSize() covers one revolution of the wheel, getLength() the whole engine cycle
+	size_t wheelRevolutionsPerCycle = getLength() / size;
+
+	// Each tooth has both a rising and a falling edge, but only rising edges are counted
+	// if we ignore falling edges
+	size_t edgesPerTooth = useOnlyRisingEdges ? 1 : 2;
+
+	return wheelRevolutionsPerCycle * getExpectedEventCount(TriggerWheel::T_PRIMARY) / edgesPerTooth;
 }
 
 void TriggerWaveform::addEvent720(angle_t angle, bool state, TriggerWheel const channelIndex) {
@@ -229,6 +252,15 @@ void TriggerWaveform::addEventAngle(angle_t angle, bool state, TriggerWheel cons
 
 void TriggerWaveform::addEvent(angle_t angle, bool state, TriggerWheel const channelIndex) {
 	efiAssertVoid(ObdCode::CUSTOM_OMODE_UNDEF, m_operationMode != OM_NONE, "operationMode not set");
+
+	if (wave.phaseCount >= m_capacity) {
+		firmwareError(
+				ObdCode::CUSTOM_ERR_TRIGGER_WAVEFORM_TOO_LONG,
+				"Trigger shape has more than %d events",
+				(int)m_capacity);
+		setShapeDefinitionError(true);
+		return;
+	}
 
 	if (channelIndex == TriggerWheel::T_SECONDARY) {
 		needSecondTriggerInput = true;
@@ -342,7 +374,7 @@ void TriggerWaveform::setTriggerSynchronizationGap3(int gapIndex, float syncRati
 		// we have a special case here - only sync with one gap has this feature
 		this->syncRatioAvg = (int)efiRound((syncRatioFrom + syncRatioTo) * 0.5f, 1.0f);
 	}
-	gapTrackingLength = maxI(1 + gapIndex, gapTrackingLength);
+	gapTrackingLength = std::max(1 + gapIndex, gapTrackingLength);
 
 #if EFI_UNIT_TEST
 	if (printTriggerDebug) {
@@ -564,6 +596,8 @@ void TriggerWaveform::initializeTriggerWaveform(
 
 		case trigger_type_e::TT_ONE:
 		case trigger_type_e::TT_UNUSED_17:
+		case trigger_type_e::TT_UNUSED_25:
+		case trigger_type_e::TT_UNUSED_53:
 			initializeSkippedToothTrigger(this, 1, 0, triggerOperationMode, SyncEdge::Rise);
 			break;
 
@@ -634,6 +668,12 @@ void TriggerWaveform::initializeTriggerWaveform(
 			configureHondaK_12_1(this);
 			break;
 
+		case trigger_type_e::TT_HONDA_J_CAM_6_2:
+			initializeSkippedToothTrigger(this, 6, 2, triggerOperationMode, SyncEdge::RiseOnly);
+			setTriggerSynchronizationGap3(/*gapIndex*/ 0, /*from*/ 2.20, 3.80);
+			setTriggerSynchronizationGap3(/*gapIndex*/ 1, /*from*/ 0.60, 1.40);
+			break;
+
 		case trigger_type_e::TT_SUBARU_EZ30:
 			initializeSubaruEZ30(this);
 			break;
@@ -692,10 +732,6 @@ void TriggerWaveform::initializeTriggerWaveform(
 			initialize36_2_2_2(this);
 			break;
 
-		case trigger_type_e::TT_2JZ_3_34:
-			initialize2jzGE3_34_simulation_shape(this);
-			break;
-
 		case trigger_type_e::TT_12_TOOTH_CRANK:
 			configure12ToothCrank(this);
 			break;
@@ -710,10 +746,6 @@ void TriggerWaveform::initializeTriggerWaveform(
 
 		case trigger_type_e::TT_FIAT_IAW_P8:
 			configureFiatIAQ_P8(this);
-			break;
-
-		case trigger_type_e::TT_TRI_TACH:
-			configureTriTach(this);
 			break;
 
 		case trigger_type_e::TT_GM_24x:

@@ -143,8 +143,96 @@ void prepareOutputSignals() {
 	engine->triggerCentral.prepareTriggerShape();
 #endif // EFI_SHAFT_POSITION_INPUT
 
-	// Fuel schedule may now be completely wrong, force a reset
+	// Fuel and ignition schedules may now be completely wrong, force a rebuild. The ignition events
+	// are only rebuilt when not ready, and a higher cylinder count would otherwise use elements that
+	// were never set up.
 	engine->injectionEvents.invalidate();
+	engine->ignitionEvents.isReady = false;
+}
+
+// The settings the trigger shape is built from (TriggerCentral::updateWaveform()), plus the ones that change
+// what a running engine has to recompute for it (the cam and TDC offsets)
+struct TriggerShapeSettings {
+	trigger_config_s trigger;
+	decltype(engine_configuration_s::camInputs) camInputs;
+	decltype(engine_configuration_s::vvtOffsets) vvtOffsets;
+	decltype(engine_configuration_s::triggerGapOverrideFrom) triggerGapOverrideFrom;
+	decltype(engine_configuration_s::triggerGapOverrideTo) triggerGapOverrideTo;
+	decltype(engine_configuration_s::triggerInputPins) triggerInputPins;
+	decltype(engine_configuration_s::vvtMode) vvtMode;
+	angle_t globalTriggerAngleOffset;
+	int8_t gapTrackingLengthOverride;
+	bool twoStroke;
+	bool skippedWheelOnCam;
+	bool overrideTriggerGaps;
+};
+
+// The settings the cylinder layout is built from (prepareOutputSignals()), other than the trigger's
+struct CylinderLayoutSettings {
+	decltype(engine_configuration_s::timing_offset_cylinder) timing_offset_cylinder;
+	firing_order_e firingOrder;
+	bool pairedOddFireWastedSpark;
+};
+
+// These are compared with memcmp, so each is zeroed first: padding included
+static void readSettings(TriggerShapeSettings& s) {
+	efi::clear(s);
+	s.trigger = engineConfiguration->trigger;
+	copyArray(s.camInputs, engineConfiguration->camInputs);
+	copyArray(s.vvtOffsets, engineConfiguration->vvtOffsets);
+	copyArray(s.triggerGapOverrideFrom, engineConfiguration->triggerGapOverrideFrom);
+	copyArray(s.triggerGapOverrideTo, engineConfiguration->triggerGapOverrideTo);
+	copyArray(s.triggerInputPins, engineConfiguration->triggerInputPins);
+	copyArray(s.vvtMode, engineConfiguration->vvtMode);
+	s.globalTriggerAngleOffset = engineConfiguration->globalTriggerAngleOffset;
+	s.gapTrackingLengthOverride = engineConfiguration->gapTrackingLengthOverride;
+	s.twoStroke = engineConfiguration->twoStroke;
+	s.skippedWheelOnCam = engineConfiguration->skippedWheelOnCam;
+	s.overrideTriggerGaps = engineConfiguration->overrideTriggerGaps;
+}
+
+static void readSettings(CylinderLayoutSettings& s) {
+	efi::clear(s);
+	copyArray(s.timing_offset_cylinder, engineConfiguration->timing_offset_cylinder);
+	s.firingOrder = engineConfiguration->firingOrder;
+	s.pairedOddFireWastedSpark = engineConfiguration->pairedOddFireWastedSpark;
+}
+
+// Reads the settings into 'applied', and returns whether they differ from what was there
+template <typename T>
+static bool followSettings(T& applied) {
+	static T current;
+	readSettings(current);
+
+	bool changed = memcmp(&applied, &current, sizeof(T)) != 0;
+	memcpy(&applied, &current, sizeof(T));
+	return changed;
+}
+
+void startEngineLayout(bool isStartup) {
+	// Static storage, so zeroed padding included
+	static TriggerShapeSettings appliedShape;
+	static CylinderLayoutSettings appliedLayout;
+
+	bool shapeChanged = followSettings(appliedShape);
+	bool layoutChanged = followSettings(appliedLayout);
+
+	if (isStartup || shapeChanged) {
+		// Lays out the cylinders as well
+		engine->updateTriggerWaveform();
+
+#if EFI_SHAFT_POSITION_INPUT
+		if (!isStartup) {
+			// Fuel and ignition schedules are rebuilt for the new shape at the next engine cycle
+			getTriggerCentral()->triggerConfigChangedOnLastConfigurationChange = true;
+		}
+#endif // EFI_SHAFT_POSITION_INPUT
+	} else if (layoutChanged) {
+		// Same locking as Engine::updateTriggerWaveform, the trigger may be running
+		chibios_rt::CriticalSectionLocker csl;
+
+		prepareOutputSignals();
+	}
 }
 
 void OneCylinder::updateCylinderNumber(uint8_t index, uint8_t cylinderNumber) {
@@ -192,7 +280,7 @@ void setFlatInjectorLag(float value) {
 	setArrayValues(engineConfiguration->injector.battLagCorr, value);
 }
 
-BlendResult calculateBlend(blend_table_s& cfg, float rpm, float load) {
+BlendResult calculateBlend(const blend_table_s& cfg, float rpm, float load) {
 	// If set to 0, skip the math as its disabled
 	if (cfg.blendParameter == GPPWM_Zero) {
 		return {0, 0, 0, 0};

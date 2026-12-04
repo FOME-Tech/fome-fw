@@ -5,7 +5,7 @@
 #include "functional_sensor.h"
 #include "table_func.h"
 
-static FunctionalSensor fuelSensor(SensorType::FuelLevel, /* timeout = */ MS2NT(500));
+static FunctionalSensor fuelSensor(SensorType::FuelLevel, /* timeoutPeriod = */ MS2NT(500));
 
 // extract the type of the elements in the bin/value arrays
 using BinType = std::remove_extent_t<decltype(config->fuelLevelBins)>;
@@ -22,7 +22,12 @@ void initFuelLevel() {
 
 	fuelSensor.setFunction(fuelCurve);
 
-	// Filtering with such a small bandwidth helps prevent noisy data from fuel tank slosh
-	AdcSubscription::SubscribeSensor(fuelSensor, channel, /*lowpassCutoff =*/0.05f);
+	// This would ideally be far slower to reject fuel tank slosh, but a biquad this far below the
+	// ADC update rate is numerically degenerate in float32 - see Biquad::configureLowpass.
+	AdcSubscription::SubscribeSensor(fuelSensor, channel, /*lowpassCutoff =*/2);
 	fuelSensor.Register();
+}
+
+void deinitFuelLevel() {
+	AdcSubscription::UnsubscribeSensor(fuelSensor, engineConfiguration->fuelLevelSensor);
 }

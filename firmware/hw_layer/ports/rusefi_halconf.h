@@ -18,7 +18,6 @@
 // If EFI_FILE_LOGGING and SDC, enable SDIO/SDMMC driver
 #if defined(EFI_SDC_DEVICE) && EFI_FILE_LOGGING
 #define HAL_USE_SDC TRUE
-#define FATFS_HAL_DEVICE EFI_SDC_DEVICE
 #else
 #define HAL_USE_SDC FALSE
 #endif
@@ -76,15 +75,17 @@
 #define PAL_USE_CALLBACKS TRUE
 
 // USB Serial
-// Round up to the next multiple of 64 bytes from BLOCKING_FACTOR+10 to allow space for header/checksum
-#define SERIAL_USB_BUFFERS_SIZE (((BLOCKING_FACTOR + 10) / 64) + 1) * 64
+// Only the bootloader uses ChibiOS's serial-over-USB driver (the firmware has its own, see
+// usb_console_direct.cpp). It finishes a receive only on a short packet or a full buffer, and hosts
+// don't send a zero-length packet after a write that's an exact multiple of 64 bytes, so with a
+// bigger buffer such a write sits unseen and the OpenBLT session times out. One packet per buffer
+// makes every packet visible as it arrives.
+#define SERIAL_USB_BUFFERS_SIZE 64
 #define SERIAL_USB_BUFFERS_NUMBER 2
 
 // USB Mass Storage
-#ifdef EFI_USE_COMPRESSED_INI_MSD
-// if enabled, we do gzip decompression on the MSD thread - it requires more stack space
+// The ini drive is gzip compressed, and decompressing it on the MSD thread needs more stack space
 #define USB_MSD_THREAD_WA_SIZE 2048
-#endif
 
 // SPI
 #define SPI_USE_WAIT TRUE

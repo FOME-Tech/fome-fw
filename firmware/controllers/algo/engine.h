@@ -45,6 +45,7 @@
 #include "fuel_schedule.h"
 #include "wall_fuel_tuner.h"
 #include "prime_injection.h"
+#include "first_motion_injection.h"
 #include "throttle_model.h"
 #include "lambda_monitor.h"
 #include "vvt.h"
@@ -209,6 +210,7 @@ public:
 			Mockable<IgnitionController>,
 			Mockable<AcController>,
 			PrimeController,
+			FirstMotionInjection,
 			DfcoController,
 			HarleyAcr,
 			Mockable<WallFuelController>,
@@ -387,8 +389,10 @@ private:
 	void injectEngineReferences();
 };
 
-void applyNonPersistentConfiguration();
 void prepareOutputSignals();
+// Configuration sequence step, see config_steps.cpp: build the trigger shape and the cylinder layout at
+// startup, and again when a setting either is built from changes
+void startEngineLayout(bool isStartup);
 
 // todo: huh we also have validateConfig()?!
 void validateConfiguration();

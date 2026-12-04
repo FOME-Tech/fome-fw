@@ -13,6 +13,8 @@
 #include "accel_enrichment.h"
 #include "logicdata.h"
 #include "hardware.h"
+#include "config_steps.h"
+#include "init.h"
 
 #if EFI_ENGINE_SNIFFER
 #include "engine_sniffer.h"
@@ -20,16 +22,13 @@ extern WaveChart waveChart;
 #endif /* EFI_ENGINE_SNIFFER */
 
 extern WarningCodeState unitTestWarningCodeState;
-extern engine_configuration_s activeConfiguration;
 extern bool printTriggerDebug;
 extern bool printTriggerTrace;
 extern bool printFuelDebug;
-extern int minCrankingRpm;
 
 EngineTestHelperBase::EngineTestHelperBase(Engine* eng, engine_configuration_s* econfig, persistent_config_s* pers) {
 	// todo: make this not a global variable, we need currentTimeProvider interface on engine
 	setTimeNowUs(0);
-	minCrankingRpm = 0;
 	EnableToothLogger();
 	if (engine || engineConfiguration || config) {
 		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "Engine configuration not cleaned up by previous test");
@@ -78,9 +77,11 @@ EngineTestHelper::EngineTestHelper(
 
 	unitTestWarningCodeState.clear();
 
-	efi::clear(activeConfiguration);
+	// Start from nothing, like the firmware does: no burn applies until startup has finished
+	configStepsReset();
 
 	enginePins.reset();
+	// In case the previous test's teardown didn't run (persistentConfig is empty here, so this releases every pin)
 	enginePins.unregisterPins();
 
 	waveChart.init();
@@ -103,10 +104,14 @@ EngineTestHelper::EngineTestHelper(
 	resetConfigurationExt(configurationCallback, engineType);
 	engineConfiguration->isMapAveragingEnabled = false;
 
-	validateConfig();
+	memset(mockPinStates, 0, sizeof(mockPinStates));
 
-	enginePins.startPins();
-
+	// Like the firmware: hardware (output pins, ...) first, then engine control, unless the configuration is
+	// obviously broken, in which case startup stops short
+	initHardware();
+	if (!validateConfig()) {
+		return;
+	}
 	commonInitEngineController();
 
 	// this is needed to have valid CLT and IAT.
@@ -120,27 +125,34 @@ EngineTestHelper::EngineTestHelper(
 
 		mockAirmass = std::make_unique<::testing::NiceMock<MockAirmass>>();
 		engine.mockAirmassModel = mockAirmass.get();
+
+		EXPECT_CALL(*mockAirmass, getAirmass(::testing::_, ::testing::_)).WillRepeatedly(Return(AirmassResult{}));
 	}
 
-	memset(mockPinStates, 0, sizeof(mockPinStates));
-
-	initHardware();
-	rememberCurrentConfiguration();
+	configStepsStartupFinished();
 }
 
 EngineTestHelper::~EngineTestHelper() {
 	// Write history to file
 	extern bool hasInitGtest;
 	if (hasInitGtest) {
+		// Parameterized tests are named "name/index", which isn't a usable file name
+		std::string testName = ::testing::UnitTest::GetInstance()->current_test_info()->name();
+		std::replace(testName.begin(), testName.end(), '/', '_');
+
 		std::stringstream filePath;
-		filePath << "unittest_" << ::testing::UnitTest::GetInstance()->current_test_info()->name() << ".logicdata";
+		filePath << "unittest_" << testName << ".logicdata";
 		writeEvents(filePath.str().c_str());
 	}
 
-	// Cleanup
+	// Cleanup: unconfigure everything like a burn to an empty configuration, which also resets the steps' own
+	// records (which pins are held, ADC subscriptions, ...)
 	enginePins.reset();
-	enginePins.unregisterPins();
 	Sensor::resetRegistry();
+
+	efi::clear(persistentConfig);
+	configStepsBeginChange();
+
 	memset(mockPinStates, 0, sizeof(mockPinStates));
 }
 
@@ -277,15 +289,6 @@ void EngineTestHelper::fireTriggerEvents(int count) {
 	fireTriggerEvents2(count, 5); // 5ms
 }
 
-void EngineTestHelper::assertInjectorUpEvent(const char* msg, int eventIndex, efitimeus_t momentX, int injectorIndex) {
-	assertEvent(msg, eventIndex, (void*)startInjection, momentX, injectorIndex);
-}
-
-void EngineTestHelper::assertInjectorDownEvent(
-		const char* msg, int eventIndex, efitimeus_t momentX, int injectorIndex) {
-	assertEvent(msg, eventIndex, (void*)endInjection, momentX, injectorIndex);
-}
-
 scheduling_s*
 EngineTestHelper::assertEvent5(const char* msg, int index, void* callback, efitimeus_t expectedTimestamp) {
 	TestExecutor* executor = &engine.scheduler;
@@ -315,22 +318,10 @@ scheduling_s* EngineTestHelper::assertScheduling(
 	return actual;
 }
 
-void EngineTestHelper::assertEvent(const char* msg, int index, void* callback, efitimeus_t momentX, int injectorIndex) {
-	scheduling_s* event = assertEvent5(msg, index, callback, momentX);
-
-	InjectorContext ctx = bit_cast<InjectorContext>(event->action.getArgument());
-	ASSERT_EQ(ctx.eventIndex, injectorIndex);
-}
-
 void EngineTestHelper::applyTriggerWaveform() {
 	engine.updateTriggerWaveform();
 
 	incrementGlobalConfigurationVersion();
-}
-
-// todo: open question if this is worth a helper method or should be inlined?
-void EngineTestHelper::assertRpm(int expectedRpm, const char* msg) {
-	EXPECT_EQ(expectedRpm, Sensor::getOrZero(SensorType::Rpm)) << msg;
 }
 
 void setCylinderCount(int cylinderCount) {

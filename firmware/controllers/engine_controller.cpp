@@ -42,12 +42,12 @@
 #include "boost_control.h"
 #include "fan_control.h"
 #include "launch_control.h"
-#include "speedometer.h"
 #include "gppwm.h"
 #include "date_stamp.h"
 #include "start_stop.h"
 #include "vr_pwm.h"
 #include "adc_subscription.h"
+#include "config_steps.h"
 
 #if EFI_TUNER_STUDIO
 #include "tunerstudio.h"
@@ -253,13 +253,14 @@ void commonInitEngineController() {
 	printf("commonInitEngineController\n");
 #endif
 
-#if EFI_ENGINE_CONTROL
 	/**
-	 * This has to go after 'enginePins.startPins()' in order to
-	 * properly detect un-assigned output pins
+	 * The configuration sequence: configured sensors, tachometer, ... (config_steps.cpp).
+	 * A burn restarts these the same way. The output pins they drive start before them, in the
+	 * hardware phase.
 	 */
-	prepareOutputSignals();
+	configStepsBoot(BootPhase::Controller);
 
+#if EFI_ENGINE_CONTROL
 	engine->injectionEvents.addFuelEvents();
 #endif // EFI_ENGINE_CONTROL
 
@@ -277,10 +278,6 @@ void commonInitEngineController() {
 	addConsoleActionFF("wwtunems", wallFuelTuneMultisineCmd);
 #endif /* EFI_PROD_CODE && EFI_ENGINE_CONTROL */
 
-#if EFI_ALTERNATOR_CONTROL
-	initAlternatorCtrl();
-#endif /* EFI_ALTERNATOR_CONTROL */
-
 #if EFI_VVT_PID
 	initVvtActuators();
 #endif /* EFI_VVT_PID */
@@ -290,9 +287,9 @@ void commonInitEngineController() {
 #endif /* EFI_MALFUNCTION_INDICATOR */
 
 #if !EFI_UNIT_TEST
-	// This is tested independently - don't configure sensors for tests.
+	// Sensors built in to the board. This is tested independently - don't configure sensors for tests.
 	// This lets us selectively mock them for each test.
-	initNewSensors();
+	initFixedSensors();
 #endif /* EFI_UNIT_TEST */
 
 	initSensors();
@@ -301,27 +298,15 @@ void commonInitEngineController() {
 
 	initScriptImpl();
 
-	initGpPwm();
-
 #if EFI_IDLE_CONTROL
 	startIdleThread();
 #endif /* EFI_IDLE_CONTROL */
 
 	initButtonDebounce();
-	initStartStopButton();
 
 #if EFI_ELECTRONIC_THROTTLE_BODY
 	initElectronicThrottle();
 #endif /* EFI_ELECTRONIC_THROTTLE_BODY */
-
-#ifdef MODULE_MAP_AVERAGING
-	initMapAveraging();
-#endif /* MODULE_MAP_AVERAGING */
-
-#if EFI_ENGINE_CONTROL
-	initBoostCtrl();
-	initFanControl();
-#endif /* EFI_ENGINE_CONTROL */
 
 #if EFI_LAUNCH_CONTROL
 	initLaunchControl();
@@ -329,8 +314,8 @@ void commonInitEngineController() {
 
 	engine->rpmCalculator.Register();
 
-	initTachometer();
-	initSpeedometer();
+	// Module configuration hooks and the like, now that the controllers are set up (config_steps.cpp)
+	configStepsBoot(BootPhase::Late);
 }
 
 // Returns false if there's an obvious problem with the loaded configuration
@@ -400,6 +385,9 @@ bool validateConfig() {
 
 	if (isAdcChannelValid(engineConfiguration->mafAdcChannel)) {
 		ensureArrayIsAscending("MAF transfer function", config->mafDecodingBins);
+
+		ensureArrayIsAscending("MAF trim load", config->mafTrimLoadBins);
+		ensureArrayIsAscending("MAF trim RPM", config->mafTrimRpmBins);
 	}
 
 	if (isAdcChannelValid(engineConfiguration->fuelLevelSensor)) {

@@ -15,6 +15,16 @@
 #define TEST_VIRTUAL
 #endif
 
+#if EFI_UNIT_TEST
+#include <functional>
+
+class OutputPin;
+
+// If set, called on every OutputPin::setValue (before the new value is stored), so tests can record
+// output activity without each output type needing its own hook.
+extern std::function<void(OutputPin& pin, bool logicValue)> unitTestOutputPinObserver;
+#endif
+
 /**
  * @brief   Single output pin reference and state
  */
@@ -31,6 +41,9 @@ public:
 	void deInit();
 
 	bool isInitialized() const;
+
+	// Whether this output already drives brainPin in outputMode, or, for an unassigned brainPin, drives nothing
+	bool isConfiguredAs(brain_pin_e brainPin, pin_output_mode_e outputMode) const;
 
 	bool getAndSet(int logicValue);
 	TEST_VIRTUAL void setValue(int logicValue);

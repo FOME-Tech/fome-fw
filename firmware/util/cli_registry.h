@@ -18,6 +18,7 @@ typedef enum {
 	FLOAT_PARAMETER_NAN_ALLOWED,
 	FLOAT_PARAMETER,
 	FLOAT_PARAMETER_P,
+	STRING_RAW_PARAMETER, // Spans all characters after command
 	STRING_PARAMETER,
 	STRING_PARAMETER_P,
 	STRING2_PARAMETER,
@@ -51,7 +52,12 @@ extern "C" {
 void resetConsoleActions(void);
 void helpCommand(void);
 void initConsoleLogic();
-void handleConsoleLine(char* line);
+bool handleConsoleLine(char* line);
+/**
+ * Call from a console command handler to report that it couldn't do what was asked (unknown
+ * setting name, bad value), so that handleConsoleLine() reports the command as failed.
+ */
+void failConsoleCommand();
 void addConsoleAction(const char* token, Void callback);
 void addConsoleActionP(const char* token, VoidPtr callback, void* param);
 
@@ -71,6 +77,7 @@ void addConsoleActionFFF(const char* token, VoidFloatFloatFloat callback);
 void addConsoleActionFFFF(const char* token, VoidFloatFloatFloatFloat callback);
 void addConsoleActionFFP(const char* token, VoidFloatFloatVoidPtr callback, void* param);
 
+void addConsoleActionRaw(const char* token, VoidCharPtr callback);
 void addConsoleActionS(const char* token, VoidCharPtr callback);
 void addConsoleActionSP(const char* token, VoidCharPtrVoidPtr callback, void* param);
 

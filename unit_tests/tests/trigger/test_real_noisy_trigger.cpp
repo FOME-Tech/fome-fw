@@ -2,13 +2,14 @@
 #include "logicdata_csv_reader.h"
 #include "spark_logic.h"
 
-static void testNoOverdwell(const char* file, bool instantRpm) {
+#include "harness/engine_invariants.h"
+
+static void testNoOverdwell(const char* file) {
 	CsvReader reader(1, /* vvtCount */ 0);
 
 	reader.open(file);
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->isFasterEngineSpinUpEnabled = true;
-	engineConfiguration->alwaysInstantRpm = instantRpm;
 
 	setCylinderCount(6);
 	engineConfiguration->firingOrder = FO_1_5_3_6_2_4;
@@ -29,49 +30,26 @@ static void testNoOverdwell(const char* file, bool instantRpm) {
 	engineConfiguration->isIgnitionEnabled = true;
 	engineConfiguration->isInjectionEnabled = false;
 
-	std::vector<efitick_t> coilStartTimes(12);
-
-	engine->onIgnitionEvent = [&](const IgnitionContext& ctx, bool state) {
-		auto nowNt = getTimeNowNt();
-
-		int cyl = 0;
-		uint16_t mask = ctx.outputsMask;
-		while (mask) {
-			if (mask & 0x1) {
-				if (state) {
-					coilStartTimes[cyl] = nowNt;
-				} else {
-					auto actualDwell = 1e-3 * NT2USF(nowNt - coilStartTimes[cyl]);
-
-					EXPECT_LT(actualDwell, 50)
-							<< "Overdwell on cylinder " << (int)cyl << " of " << actualDwell << " ms";
-				}
-			}
-
-			mask = mask >> 1;
-			cyl++;
-		}
-	};
+	OutputRecorder recorder;
 
 	while (reader.haveMore()) {
 		reader.processLine(&eth);
 	}
 
-	// nothing to check here, just that no coils got stuck on
+	// The engine did fire (these logs are short, a couple of dozen sparks)
+	EXPECT_GT(recorder.pulses(OutputKind::Coil).size(), 10u);
+
+	// However bad the trigger signal got, no coil was left charging: neither between two
+	// sparks, nor still on at the end of the log
+	EXPECT_TRUE(noOverdwell(recorder, 50));
 }
 
-TEST(RealNoisyTrigger, AvoidOverdwell1NoInstant) {
-	testNoOverdwell("tests/trigger/resources/noisy-trigger-1.csv", false);
+// This 36-2 wheel has enough teeth that instant RPM is used automatically, there's no
+// longer a non-instant case to compare against
+TEST(RealNoisyTrigger, AvoidOverdwell1) {
+	testNoOverdwell("tests/trigger/resources/noisy-trigger-1.csv");
 }
 
-TEST(RealNoisyTrigger, AvoidOverdwell1WithInstant) {
-	testNoOverdwell("tests/trigger/resources/noisy-trigger-1.csv", true);
-}
-
-TEST(RealNoisyTrigger, AvoidOverdwell2NoInstant) {
-	testNoOverdwell("tests/trigger/resources/noisy-trigger-2.csv", false);
-}
-
-TEST(RealNoisyTrigger, AvoidOverdwell2WithInstant) {
-	testNoOverdwell("tests/trigger/resources/noisy-trigger-2.csv", true);
+TEST(RealNoisyTrigger, AvoidOverdwell2) {
+	testNoOverdwell("tests/trigger/resources/noisy-trigger-2.csv");
 }

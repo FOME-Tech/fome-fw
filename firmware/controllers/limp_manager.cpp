@@ -3,8 +3,7 @@
 #include "limp_manager.h"
 #include "fuel_math.h"
 #include "main_trigger_callback.h"
-
-#define CLEANUP_MODE_TPS 90
+#include "gppwm_channel.h"
 
 static bool noFiringUntilVvtSync(vvt_mode_e vvtMode) {
 	auto operationMode = getEngineRotationState()->getOperationMode();
@@ -119,12 +118,27 @@ void LimpManager::updateCutsHarleyAcr(Clearable& allowFuel) {
 }
 
 void LimpManager::updateCutsHardRevLimit(float rpm, Clearable& allowFuel, Clearable& allowSpark) {
-	// User-configured hard RPM limit, either constant or CLT-lookup
-	m_hardRevLimit =
-			engineConfiguration->useCltBasedRpmLimit
-					? interpolate2d(
-							  Sensor::getOrZero(SensorType::Clt), config->cltRevLimitRpmBins, config->cltRevLimitRpm)
-					: (float)engineConfiguration->rpmHardLimit;
+	// Calculate each rev limit if enabled, taking the minimum of each
+	m_hardRevLimit = engineConfiguration->rpmHardLimit;
+
+	if (engineConfiguration->revLimitUseTable) {
+		float x = readGppwmChannel(config->revLimitXAxis).value_or(0);
+		float y = readGppwmChannel(config->revLimitYAxis).value_or(0);
+		engine->outputChannels.revLimitXAxisValue = x;
+		engine->outputChannels.revLimitYAxisValue = y;
+
+		float tableLimit = interpolate3d(config->revLimitTable, config->revLimitYBins, y, config->revLimitXBins, x);
+		m_hardRevLimit = std::min(m_hardRevLimit, tableLimit);
+	}
+
+	if (engineConfiguration->useCltBasedRpmLimit) {
+		float cltRevLimit =
+				interpolate2d(Sensor::getOrZero(SensorType::Clt), config->cltRevLimitRpmBins, config->cltRevLimitRpm);
+
+		m_hardRevLimit = std::min(m_hardRevLimit, cltRevLimit);
+	}
+
+	engine->outputChannels.revLimitTarget = m_hardRevLimit;
 
 	if (isHardRevLimit(rpm)) {
 		if (engineConfiguration->cutFuelOnHardLimit) {
@@ -169,18 +183,21 @@ void LimpManager::updateCutsOilPressure(float rpm, efitick_t nowNt, Clearable& a
 			// Has it been long enough we should have pressure?
 			bool isTimedOut = engineRunTime > 5.0f;
 
-			// Only check before timed out
 			if (!isTimedOut) {
-				if (oilp) {
+				if (oilp && oilp.Value > minOilPressure) {
 					// We had oil pressure! Set the flag.
-					if (oilp.Value > minOilPressure) {
-						m_hadOilPressureAfterStart = true;
-					}
+					m_hadOilPressureAfterStart = true;
 				}
+			} else if (!m_checkedOilPressureAfterStart) {
+				// Decide once, when time is up: if the sensor works and there was no pressure, kill the engine.
+				// If the sensor isn't working right now, assume things are fine (sensor error is separately
+				// handled), even if it read low before it failed: pressure is expected to be low while it
+				// builds, and a broken wire would otherwise stop the engine after every start.
+				m_checkedOilPressureAfterStart = true;
+				m_noOilPressureAfterStart = !m_hadOilPressureAfterStart && oilp.Valid;
 			}
 
-			// If time is up, the sensor works, and no pressure, kill the engine.
-			if (isTimedOut && !m_hadOilPressureAfterStart) {
+			if (m_noOilPressureAfterStart) {
 				allowFuel.clear(ClearReason::OilPressure);
 			}
 		}
@@ -215,18 +232,40 @@ void LimpManager::updateCutsOilPressure(float rpm, efitick_t nowNt, Clearable& a
 	} else {
 		// reset state in case of stalled engine
 		m_hadOilPressureAfterStart = false;
+		m_checkedOilPressureAfterStart = false;
+		m_noOilPressureAfterStart = false;
 		m_lowOilPressureTimer.reset(nowNt);
 	}
 }
 
 void LimpManager::updateCutsBoostCut(Clearable& allowFuel) {
-	// Limit fuel only on boost pressure (limiting spark bends valves)
-	float mapCut = engineConfiguration->boostCutPressure;
-	if (mapCut != 0) {
-		// require drop of 20kPa to resume fuel
-		if (m_boostCutHysteresis.test(Sensor::getOrZero(SensorType::Map), mapCut, mapCut - 20)) {
-			allowFuel.clear(ClearReason::BoostCut);
+	float mapCut;
+
+	if (engineConfiguration->boostCutUseTable) {
+		float x = readGppwmChannel(engineConfiguration->boostCutXAxis).value_or(0);
+		float y = readGppwmChannel(engineConfiguration->boostCutYAxis).value_or(0);
+		engine->outputChannels.boostCutXAxisValue = x;
+		engine->outputChannels.boostCutYAxisValue = y;
+
+		// Table is indexed [y][x]: y is the row axis, x is the column axis.
+		// The table has no disable value, it's always active.
+		mapCut = interpolate3d(config->boostCutTable, config->boostCutYBins, y, config->boostCutXBins, x);
+	} else {
+		mapCut = engineConfiguration->boostCutPressure;
+
+		// Fixed pressure of 0 disables boost cut
+		if (mapCut == 0) {
+			engine->outputChannels.boostCutTarget = 0;
+			return;
 		}
+	}
+
+	engine->outputChannels.boostCutTarget = mapCut;
+
+	// Limit fuel only on boost pressure (limiting spark bends valves)
+	// require drop of 20kPa to resume fuel
+	if (m_boostCutHysteresis.test(Sensor::getOrZero(SensorType::Map), mapCut, mapCut - 20)) {
+		allowFuel.clear(ClearReason::BoostCut);
 	}
 }
 
@@ -293,10 +332,10 @@ void LimpManager::fatalError() {
 	setFaultRevLimit(/*rpm*/ 0);
 }
 
-void LimpManager::setFaultRevLimit(int limit) {
+void LimpManager::setFaultRevLimit(uint32_t limit) {
 	// Only allow decreasing the limit
 	// aka uses the limit of the worst fault to yet occur
-	m_faultRevLimit = minI(m_faultRevLimit, limit);
+	m_faultRevLimit = std::min(m_faultRevLimit, limit);
 }
 
 bool LimpManager::allowElectronicThrottle() const {

@@ -9,6 +9,8 @@
 
 #pragma once
 
-void initIdleHardware();
-bool isIdleHardwareRestartNeeded();
+// Configuration sequence step, see config_steps.cpp: the idle valve (solenoid or stepper) hardware
+void stopIdleHardware();
+void startIdleHardware(bool isStartup);
+
 bool isIdleMotorBusy();

@@ -17,11 +17,11 @@
 #include "init.h"
 
 #include "perf_trace.h"
+#include "clutch_state.h"
 #include "backup_ram.h"
 #include "idle_thread.h"
 #include "idle_hardware.h"
 #include "gppwm.h"
-#include "speedometer.h"
 #include "boost_control.h"
 #include "ac_control.h"
 #include "vr_pwm.h"
@@ -63,9 +63,7 @@ void Engine::updateTriggerWaveform() {
 
 	engine->triggerCentral.updateWaveform();
 
-	if (!engine->triggerCentral.triggerShape.shapeDefinitionError) {
-		prepareOutputSignals();
-	}
+	prepareOutputSignals();
 #endif /* EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT */
 }
 
@@ -121,6 +119,7 @@ void Engine::periodicSlowCallback() {
  */
 void Engine::updateSlowSensors() {
 	updateSwitchInputs();
+	updateFixedBaroFromMap();
 
 #if EFI_SHAFT_POSITION_INPUT
 	float rpm = Sensor::getOrZero(SensorType::Rpm);
@@ -128,16 +127,49 @@ void Engine::updateSlowSensors() {
 #endif // EFI_SHAFT_POSITION_INPUT
 }
 
-static bool getClutchUpState() {
+static expected<bool> getClutchUpSwitch() {
 	if (isBrainPinValid(engineConfiguration->clutchUpPin)) {
 		return engineConfiguration->clutchUpPinInverted ^ efiReadPin(engineConfiguration->clutchUpPin);
 	}
-	return engine->engineState.lua.clutchUpState;
+
+	// Lua can stand in for the up switch, but only once a script has actually set it
+	if (engine->engineState.lua.clutchUpStateSet) {
+		return static_cast<bool>(engine->engineState.lua.clutchUpState);
+	}
+
+	return unexpected;
+}
+
+static expected<bool> getClutchDownSwitch() {
+	if (isBrainPinValid(engineConfiguration->clutchDownPin)) {
+		return engineConfiguration->clutchDownPinInverted ^ efiReadPin(engineConfiguration->clutchDownPin);
+	}
+
+	return unexpected;
+}
+
+static void updateClutchState() {
+	auto up = getClutchUpSwitch();
+	auto down = getClutchDownSwitch();
+
+	engine->engineState.clutchUpState = up.value_or(false);
+	engine->engineState.clutchDownState = down.value_or(false);
+
+	auto state = decideClutchState(Sensor::get(SensorType::ClutchPosition), up, down);
+	auto& es = engine->engineState;
+	es.clutchState = state;
+
+	// Logged as the set of positions the clutch may be in
+	bool unknown = state == ClutchState::Indeterminate;
+	es.clutchMayBeEngaged = unknown || state == ClutchState::Engaged || state == ClutchState::EngagedOrMiddle;
+	es.clutchMayBeMiddle = unknown || state == ClutchState::Middle || state == ClutchState::EngagedOrMiddle ||
+						   state == ClutchState::MiddleOrDisengaged;
+	es.clutchMayBeDisengaged = unknown || state == ClutchState::Disengaged || state == ClutchState::MiddleOrDisengaged;
 }
 
 static bool getBrakePedalState() {
 	if (isBrainPinValid(engineConfiguration->brakePedalPin)) {
-		return efiReadPin(engineConfiguration->brakePedalPin);
+		return engineConfiguration->brakePedalPinInverted ^ efiReadPin(engineConfiguration->brakePedalPin);
 	}
 
 #if EFI_CAN_SUPPORT
@@ -151,11 +183,8 @@ static bool getBrakePedalState() {
 }
 
 void Engine::updateSwitchInputs() {
-	// this value is not used yet
-	if (isBrainPinValid(engineConfiguration->clutchDownPin)) {
-		engine->engineState.clutchDownState =
-				engineConfiguration->clutchDownPinInverted ^ efiReadPin(engineConfiguration->clutchDownPin);
-	}
+	updateClutchState();
+
 	{
 		bool currentState;
 		if (hasAcToggle()) {
@@ -173,7 +202,6 @@ void Engine::updateSwitchInputs() {
 		}
 	}
 
-	engine->engineState.clutchUpState = getClutchUpState();
 	engine->engineState.brakePedalState = getBrakePedalState();
 }
 
@@ -212,6 +240,10 @@ void Engine::resetLua() {
 #if EFI_SHAFT_POSITION_INPUT
 void Engine::OnTriggerStateProperState(efitick_t nowNt) {
 	rpmCalculator.setSpinningUp(nowNt);
+
+#if EFI_ENGINE_CONTROL
+	module<FirstMotionInjection>()->onTriggerTooth(nowNt);
+#endif // EFI_ENGINE_CONTROL
 }
 
 void Engine::OnTriggerSynchronizationLost() {
@@ -394,14 +426,11 @@ bool Engine::isMainRelayEnabled() const {
 }
 
 injection_mode_e getCurrentInjectionMode() {
-	if (getEngineRotationState()->isCranking()) {
-		return engineConfiguration->crankingInjectionMode;
-	}
-
-	auto runningMode = engineConfiguration->injectionMode;
+	auto mode = getEngineRotationState()->isCranking() ? engineConfiguration->crankingInjectionMode
+													   : engineConfiguration->injectionMode;
 
 #if EFI_SHAFT_POSITION_INPUT
-	if (runningMode == IM_SEQUENTIAL) {
+	if (mode == IM_SEQUENTIAL) {
 		bool missingPhaseInfoForSequential = !engine->triggerCentral.triggerState.hasSynchronizedPhase();
 
 		bool willGetSequentialInfoLater = engine->triggerCentral.triggerState.expectDisambiguation();
@@ -409,14 +438,18 @@ injection_mode_e getCurrentInjectionMode() {
 		// IF
 		// - We do not currently have full sync
 		// - AND we expect to get it later (ie, once the cam syncs)
-		// THEN hold off on sequential, and stay in batch fueling for now
+		// THEN hold off on sequential, and stay in batch fueling for now.
+		// This applies while cranking too: sequential pulses timed off a guessed phase land 360
+		// degrees away from where they were intended about half the time, then get skipped or
+		// doubled when the phase corrects. Batch fires each 360 degree pair together, so it
+		// delivers the same fuel to every cylinder regardless of which way the phase guess went.
 		if (missingPhaseInfoForSequential && willGetSequentialInfoLater) {
 			return IM_BATCH;
 		}
 	}
 #endif /* EFI_SHAFT_POSITION_INPUT */
 
-	return runningMode;
+	return mode;
 }
 
 /**
@@ -427,8 +460,6 @@ void Engine::periodicFastCallback() {
 	ScopePerf pc(PE::EnginePeriodicFastCallback);
 
 	engineState.periodicFastCallback();
-
-	speedoUpdate();
 
 	engineModules.apply_all([](auto& m) { m.onFastCallback(); });
 }

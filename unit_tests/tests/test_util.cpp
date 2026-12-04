@@ -91,6 +91,26 @@ TEST(util, cyclicBuffer) {
 	}
 }
 
+TEST(util, forEachSetBit) {
+	for (uint32_t mask = 0; mask <= UINT16_MAX; mask++) {
+		size_t actual[16];
+		size_t actualCount = 0;
+
+		forEachSetBit(static_cast<uint16_t>(mask), [&](size_t idx) { actual[actualCount++] = idx; });
+
+		size_t expectedCount = 0;
+		for (size_t idx = 0; idx < 16; idx++) {
+			if (mask & (1u << idx)) {
+				ASSERT_LT(expectedCount, actualCount) << "mask " << mask;
+				EXPECT_EQ(idx, actual[expectedCount]) << "mask " << mask;
+				expectedCount++;
+			}
+		}
+
+		EXPECT_EQ(expectedCount, actualCount) << "mask " << mask;
+	}
+}
+
 static void testMalfunctionCentralRemoveNonExistent() {
 	clearWarnings();
 
@@ -229,15 +249,26 @@ TEST(misc, testConsoleLogic) {
 
 	ASSERT_EQ(10, tokenLength(UNKNOWN_COMMAND));
 
-	// handling invalid token should work
+	// handling invalid token should work, and report failure
 	strcpy(buffer, "sdasdafasd asd");
-	handleConsoleLine(buffer);
+	EXPECT_FALSE(handleConsoleLine(buffer));
 
 	printf("\r\naddConsoleActionI\r\n");
 	addConsoleActionI("echoi", testEchoI);
 	strcpy(buffer, "echoi 239");
-	handleConsoleLine(buffer);
+	EXPECT_TRUE(handleConsoleLine(buffer));
 	ASSERT_EQ(239, lastInteger);
+
+	// wrong argument count fails
+	strcpy(buffer, "echoi 1 2");
+	EXPECT_FALSE(handleConsoleLine(buffer));
+
+	// a handler can reject its arguments, and that doesn't stick to the next command
+	addConsoleActionI("echoi_reject", [](int) { failConsoleCommand(); });
+	strcpy(buffer, "echoi_reject 1");
+	EXPECT_FALSE(handleConsoleLine(buffer));
+	strcpy(buffer, "echoi 239");
+	EXPECT_TRUE(handleConsoleLine(buffer));
 
 	printf("\r\naddConsoleActionI 240 with two spaces\r\n");
 	strcpy(buffer, "echoi  240");
@@ -276,6 +307,20 @@ TEST(misc, testConsoleLogic) {
 	ASSERT_EQ(1.0, fFirst);
 	ASSERT_EQ(2.0, fSecond);
 	ASSERT_EQ(3.0, fThird);
+
+	printf("\r\addConsoleActionRaw\r\n");
+	addConsoleActionRaw("echoraw", [](const char* s) { lastFirst = s; });
+	strcpy(buffer, "echoraw  1; 2; print(\"meow\");");
+	handleConsoleLine(buffer);
+	EXPECT_STREQ("1; 2; print(\"meow\");", lastFirst);
+	// Testing empty args
+	strcpy(buffer, "echoraw  ");
+	handleConsoleLine(buffer);
+	EXPECT_STREQ("", lastFirst);
+	// Testing empty args
+	strcpy(buffer, "echoraw");
+	handleConsoleLine(buffer);
+	EXPECT_STREQ("", lastFirst);
 }
 
 static char buff[32];

@@ -32,6 +32,13 @@ the whole answer.
 
 Only after a clean build still fails is it worth investigating the build system itself.
 
+Firmware, unit tests and simulator share some build state that no single `make clean` removes: the
+precompiled header directory `firmware/pch/pch.h.gch/` holds one variant per build, and each build's
+clean deletes only its own. After building unit tests or the simulator, a firmware build can fail with
+`-Werror=invalid-pch` ("created by a different GCC executable"). Delete `firmware/pch/pch.h.gch` as
+well as running `make clean`. Overriding `BUILDDIR` doesn't isolate two builds either: they still share
+the PCH, `.dep` and the generated headers.
+
 ### Building Firmware
 
 A bare `make` in `firmware/` builds the default board, which is the quickest way to confirm firmware
@@ -61,6 +68,18 @@ make -j12
 ```
 
 Unit tests use Google Test and run on amd64/aarch64, not on the ECU.
+
+Run `fome_test` from `unit_tests/`: it writes `unittest_*.logicdata` and `triggers.txt` into the
+current directory. `unit_tests/triggers.txt` is tracked, and a filtered run truncates it to the
+triggers that run touched, so `git checkout -- unit_tests/triggers.txt` after one.
+
+### Simulator
+
+```bash
+cd simulator
+make -j12
+./build/fome_simulator 10   # run for 10 seconds and exit, as CI does
+```
 
 ### Code Generation
 
@@ -114,6 +133,11 @@ match the surrounding style by hand and let CI confirm.
   - `trigger/` - Crank/cam position decoding and sync
   - `can/` - CAN bus communication
   - `lua/` - Runtime scripting
+  - `modules/` - Engine modules: self-contained features (fan, fuel pump, MAP averaging, ...) that hook
+    the engine's callbacks. Each has a `.mk` listed in `modules.mk`, and is reached with
+    `engine->module<T>()`
+  - `core/` - Init and reconfiguration sequence: `config_steps.cpp` lists what is set up at boot and
+    redone on a burn
 - `firmware/hw_layer/` - Hardware abstraction layer
 - `firmware/ext/` - Third-party code, almost all of it git submodules (ChibiOS, lua, uzlib, openblt,
   the ARM toolchain in `build-tools`, and `libfirmware`). **Changes here do not belong to this repo** -
@@ -121,6 +145,8 @@ match the surrounding style by hand and let CI confirm.
 - `firmware/util/` - Self-contained utilities (no external dependencies)
 - `unit_tests/` - Google Test suite
 - `simulator/` - Windows/Linux firmware simulator. Uses core ECU code, but runs on PC rather than MCU.
+- `java_console/autotest` - Hardware CI tests, run against real ECUs on loopback rigs. How the rigs are
+  wired and run: `.github/workflows/hw-ci/README.md`
 
 ### Key Concepts
 
@@ -148,13 +174,19 @@ objects in `newparse/parsing/`) -> `newparse/layout/` (assigns offsets and inser
 line, substituting `@@DEFINE@@` references and expanding marker comments like
 `CONFIG_DEFINITION_START`.
 
+Avoid `float` fields in `fome_config.txt` wherever possible - use a scaled integer instead, e.g.
+`uint16_t autoscale fooVoltage;;"volts", {1/@@PACK_MULT_VOLTAGE@@}, 0, 0, 5, 3`. The generated
+`scaled_channel` reads back in engineering units, so C++ code using it doesn't change.
+
 Two things that are easy to get wrong here:
 - Numeric literals in the grammar (`numexpr`) are evaluated into a **shared FIFO** on `ParseState`,
   which the field-options parser drains positionally. A new rule that introduces a numexpr must
   consume its own result as that rule exits, or it will be silently eaten as the next field's `scale`.
 - Adding a field to a struct shifts every offset after it. `sizeof(persistentState)` changing is what
-  makes an ECU discard its stored tune on update (`flash_main.cpp`), so it's self-protecting, but say
-  so in the changelog.
+  makes an ECU discard its stored tune on update (`flash_main.cpp`), so it's self-protecting.
+  **Never** mention this in the changelog, PR descriptions or summaries ("this will reset the tune
+  because the config size changed"). Users are expected to re-load their tune from the copy saved on
+  their PC after every update, so it isn't news.
 
 ### Compiler Flags
 
@@ -170,6 +202,42 @@ Key preprocessor flags that control compilation:
 - `EFI_UNIT_TEST=1` - Unit test build
 - `EFI_SIMULATOR=1` - Simulator build
 
+Feature flags (`EFI_*`) come from `efifeatures.h`, one per target: `hw_layer/ports/stm32/<chip>/` for
+firmware (a board's `board.mk` can override them with `DDEFS`), `unit_tests/efifeatures.h` and
+`simulator/simulator/efifeatures.h`.
+
+### Keep firmware, unit tests and simulator the same
+
+Unit tests and the simulator are only worth as much as the amount of real firmware they run. Don't make
+the three builds differ where it can be avoided:
+
+- Don't opt a module or feature out of the test or simulator build (a `NO_*` make variable, or an
+  `EFI_*` flag left `FALSE` or undefined in `unit_tests/efifeatures.h` / `simulator/simulator/efifeatures.h`).
+  If it doesn't compile there, the guard inside it is too wide: usually code that touches hardware
+  isn't behind that hardware's own flag (`HAL_USE_ADC`, `EFI_CAN_SUPPORT`, ...). Fix the guard.
+- Guard on the capability that's actually missing, not on `EFI_UNIT_TEST` / `EFI_SIMULATOR`, and guard
+  as little as possible: the peripheral call, not the logic around it.
+- Don't add test-only branches to firmware logic. If a test needs to observe or replace something,
+  give it a seam (a mock, an interface, an engine module) instead of `#if EFI_UNIT_TEST`.
+- Don't add one-off init calls to `commonInitEngineController()`. Prefer static initialization, an
+  engine module, or a step in `controllers/core/config_steps.cpp`.
+
+### Where a test belongs
+
+Prefer a unit test, then hardware CI, then manual testing, in that order. Use the next one down only
+for what the one above genuinely can't reach:
+
+1. **Unit test** (`unit_tests/`): anything that's logic, which is most of the firmware. Every bug fix
+   gets a test that fails without the fix. If code is hard to unit test because it's tangled up with
+   hardware, split the logic out so it can be tested (e.g. `MapCylinderBalance` out of `MapAverager`),
+   rather than falling back to a slower kind of test.
+2. **Hardware CI** (`java_console/autotest`, run by `.github/workflows/hardware-ci.yaml` on loopback
+   rigs; rigs, wiring and setup in `.github/workflows/hw-ci/README.md`): what only real hardware shows, like `EFI_PROD_CODE`-only paths, ADC, CAN, timers, flash,
+   and the physical output of a change.
+3. **Manual test** on a bench or car: only what neither of those can do, such as engine behaviour or
+   hardware the rigs don't have. Say so when a change can only be checked this way, and say what to
+   check.
+
 ## Embedded Code Practices
 
 - **Static allocation**: Prefer static allocation over dynamic (`new`/`malloc`). Memory is limited and fragmentation must be avoided.
@@ -183,10 +251,17 @@ Key preprocessor flags that control compilation:
 
 When you make a user-facing change (new feature, bug fix, breaking change, removal), update `firmware/CHANGELOG.md` under the `## Unreleased` section. See `/changelog` for details on what counts and how to write entries.
 
+## Wiki docs
+
+The same user-facing changes usually need the FOME wiki updating too, as do renamed or added TunerStudio
+fields, dialogs and labels. The wiki is a separate repo, normally checked out at `../wiki`. See `/wiki` for how to find
+the affected pages and the page conventions.
+
 ## Development Notes
 
 - Supported IDE: Visual Studio Code
 - Requires Unix-like OS (Linux, macOS, or Windows WSL)
-- All PRs must pass CI gates (firmware builds for all boards, unit tests)
+- All PRs must pass CI gates: firmware builds for the boards in `.github/workflows/build-firmware.yaml`
+  (not every board in `config/boards/`; several are commented out there), unit tests, and the simulator
 - Wiki: https://wiki.fome.tech/
 - Discord: #firmware channel for help

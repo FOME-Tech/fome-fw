@@ -38,10 +38,6 @@ public:
 	// Update the controller's state: read sensors, send output, etc
 	void update() override;
 
-	// Called when the configuration may have changed.  Controller will
-	// reset if necessary.
-	void onConfigurationChange(engine_configuration_s* previousConfiguration);
-
 	// Helpers for individual parts of throttle control
 	expected<percent_t> observePlant() const override;
 
@@ -57,6 +53,7 @@ public:
 
 	void checkJam(percent_t setpoint, percent_t observation);
 	void resetJamTimer();
+	void onJamDetected();
 
 	void setOutput(expected<percent_t> outputValue) override;
 
@@ -88,6 +85,8 @@ protected:
 	}
 
 private:
+	void releaseMotor();
+
 	dc_function_e m_function = DC_None;
 	SensorType m_positionSensor = SensorType::Invalid;
 	DcMotor* m_motor = nullptr;

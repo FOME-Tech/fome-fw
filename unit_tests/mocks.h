@@ -97,7 +97,7 @@ public:
 	virtual ~MockExecutor();
 
 	MOCK_METHOD(
-			void, schedule, (const char* msg, scheduling_s* scheduling, efitick_t timeNt, action_s action), (override));
+			bool, schedule, (const char* msg, scheduling_s* scheduling, efitick_t timeNt, action_s action), (override));
 	MOCK_METHOD(void, cancel, (scheduling_s*), (override));
 };
 
@@ -108,7 +108,7 @@ public:
 
 	MockVp3d veTable;
 
-	MOCK_METHOD(AirmassResult, getAirmass, (float rpm, bool postState), (override));
+	MOCK_METHOD(expected<AirmassResult>, getAirmass, (float rpm, bool postState), (override));
 };
 
 class MockInjectorModel2 : public IInjectorModel {
@@ -145,11 +145,11 @@ public:
 	virtual ~MockIdleController();
 
 	MOCK_METHOD(float, getCrankingOpenLoop, (float clt), (const, override));
-	MOCK_METHOD(float, getRunningOpenLoop, (float rpm, float clt, SensorResult tps), (override));
+	MOCK_METHOD(float, getRunningOpenLoop, (float clt), (override));
 	MOCK_METHOD(
 			float,
 			getOpenLoop,
-			(IIdleController::Phase phase, float rpm, float clt, SensorResult tps, float crankingTaperFraction),
+			(IIdleController::Phase phase, float rpm, float clt, float crankingTaperFraction),
 			(override));
 	MOCK_METHOD(
 			float, getClosedLoop, (IIdleController::Phase phase, float rpm, float rpmRate, float target), (override));

@@ -1,7 +1,5 @@
 #pragma once
 
-#include <cstddef>
-
 template <typename T, size_t TSize>
 class PoolAllocator {
 public:
@@ -39,6 +37,10 @@ public:
 
 	size_t used() const {
 		return m_used;
+	}
+
+	size_t available() const {
+		return TSize - m_used;
 	}
 
 private:

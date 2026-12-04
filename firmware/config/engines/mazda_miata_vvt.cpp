@@ -265,7 +265,7 @@ static void setCommonMazdaNB() {
 	engineConfiguration->idle.solenoidFrequency = 500;
 	engineConfiguration->idleMode = IM_AUTO;
 	engineConfiguration->manIdlePosition = 20;
-	engineConfiguration->iacByTpsTaper = 6;
+	engineConfiguration->idleDashpotAir = 6;
 	engineConfiguration->acIdleExtraOffset = 15;
 
 	engineConfiguration->useIdleTimingPidControl = true;
@@ -486,7 +486,6 @@ void setMazdaMiata2003EngineConfiguration() {
 	// set idle_rpm 1700
 	// see setDefaultIdleParameters
 
-	engineConfiguration->adcVcc = 3.3f;
 	engineConfiguration->vbattDividerCoeff = 8.80f;
 
 	// by the way NB2 MAF internal diameter is about 2.5 inches / 63mm
