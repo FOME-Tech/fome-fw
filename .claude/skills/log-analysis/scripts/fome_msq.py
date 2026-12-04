@@ -223,6 +223,9 @@ def cmd_diff(args):
 		if ca is None or cb is None:
 			print(f"{n}: only in {'B' if ca is None else 'A'}")
 			continue
+		if ca.is_array != cb.is_array:
+			print(f"{n}: {'table' if ca.is_array else 'scalar'} -> {'table' if cb.is_array else 'scalar'}")
+			continue
 		if not ca.is_array:
 			if ca.value != cb.value:
 				print(f"{n}: {ca.scalar_str()} -> {cb.scalar_str()}")
