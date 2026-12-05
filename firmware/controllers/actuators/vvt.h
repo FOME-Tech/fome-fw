@@ -40,6 +40,9 @@ public:
 	void setOutput(expected<percent_t> outputValue) override;
 
 private:
+	// How fast the cam is moving, deg/sec
+	float observePlantRate() const;
+
 	const int m_index;
 	// Bank index, 0 or 1
 	const uint8_t m_bank;

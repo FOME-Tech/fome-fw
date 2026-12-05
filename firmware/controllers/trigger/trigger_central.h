@@ -141,7 +141,13 @@ public:
 	// synchronization event position
 	struct VvtPos {
 		angle_t angle;
+		// How fast the cam moved between the last two measurements, deg/sec. Zero
+		// if there's no recent previous measurement to compare against.
+		float rate;
 		Timer t;
+
+		void update(angle_t newAngle, efitick_t nowNt);
+		void invalidate();
 	};
 	VvtPos vvtPosition[BANKS_COUNT][CAMS_PER_BANK];
 

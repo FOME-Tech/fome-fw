@@ -57,6 +57,9 @@ TriggerCentral::TriggerCentral()
 	triggerState.resetState();
 }
 
+// A VVT measurement older than this is stale
+static constexpr float VVT_POSITION_TIMEOUT_SEC = 1;
+
 expected<angle_t> TriggerCentral::getVVTPosition(uint8_t bankIndex, uint8_t camIndex) {
 	if (bankIndex >= BANKS_COUNT || camIndex >= CAMS_PER_BANK) {
 		return unexpected;
@@ -64,12 +67,32 @@ expected<angle_t> TriggerCentral::getVVTPosition(uint8_t bankIndex, uint8_t camI
 
 	auto& vvt = vvtPosition[bankIndex][camIndex];
 
-	if (vvt.t.hasElapsedSec(1)) {
-		// 1s timeout on VVT angle
+	if (vvt.t.hasElapsedSec(VVT_POSITION_TIMEOUT_SEC)) {
 		return unexpected;
 	} else {
 		return vvt.angle;
 	}
+}
+
+void TriggerCentral::VvtPos::update(angle_t newAngle, efitick_t nowNt) {
+	// The cam is only measured once (or a few times) per engine cycle, so the rate is taken across
+	// a whole measurement interval rather than over a control loop tick.
+	float dt = t.getElapsedSeconds(nowNt);
+	if (dt > 0 && dt < VVT_POSITION_TIMEOUT_SEC) {
+		rate = (newAngle - angle) / dt;
+	} else {
+		// No recent previous measurement to compare against
+		rate = 0;
+	}
+
+	angle = newAngle;
+	t.reset(nowNt);
+}
+
+void TriggerCentral::VvtPos::invalidate() {
+	// Reset the timer to long ago to force-invalidate the VVT position
+	t.reset(INT64_MIN / 8);
+	rate = 0;
 }
 
 /**
@@ -384,11 +407,9 @@ void hwHandleVvtCamSignal(bool isRising, efitick_t nowNt, int index) {
 	// Only record VVT position if we have full engine sync - may be bogus before that point
 	auto& vvtPos = tc->vvtPosition[bankIndex][camIndex];
 	if (tc->triggerState.hasSynchronizedPhase()) {
-		vvtPos.angle = vvtPosition;
-		vvtPos.t.reset(nowNt);
+		vvtPos.update(vvtPosition, nowNt);
 	} else {
-		// Reset the timer to long ago to force-invalidate the VVT position
-		vvtPos.t.reset(INT64_MIN / 8);
+		vvtPos.invalidate();
 	}
 }
 

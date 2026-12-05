@@ -78,6 +78,14 @@ expected<angle_t> VvtController::observePlant() const {
 #endif // EFI_SHAFT_POSITION_INPUT
 }
 
+float VvtController::observePlantRate() const {
+#if EFI_SHAFT_POSITION_INPUT
+	return engine->triggerCentral.vvtPosition[m_bank][m_cam].rate;
+#else
+	return 0;
+#endif // EFI_SHAFT_POSITION_INPUT
+}
+
 expected<angle_t> VvtController::getSetpoint() {
 	float rpm = Sensor::getOrZero(SensorType::Rpm);
 	float load = getFuelingLoad();
@@ -149,7 +157,14 @@ expected<percent_t> VvtController::getClosedLoop(angle_t target, angle_t observa
 	// "advance" means that additional solenoid duty makes indicated VVT position more positive
 	// "retard" means that additional solenoid duty makes indicated VVT position more negative
 	bool isInverted = shouldInvertVvt(m_cam);
-	m_pid.setErrorAmplification(isInverted ? -1.0f : 1.0f);
+	float errorAmplification = isInverted ? -1.0f : 1.0f;
+	m_pid.setErrorAmplification(errorAmplification);
+
+	// The cam position only updates once per engine cycle (or a few times), but this runs every fast
+	// callback. Differentiating the error here would give zero on most ticks and a spike on the tick
+	// a new measurement lands, so take D from the rate the cam moved between measurements instead.
+	// That also keeps target changes out of D.
+	m_pid.setDTermOverride(-errorAmplification * observePlantRate());
 
 	float retVal = m_pid.getOutput(target, observation, FAST_CALLBACK_PERIOD_MS / 1000.0f);
 
