@@ -272,3 +272,130 @@ TEST(VVT, ActivationDelayAndRamp) {
 	EXPECT_NEAR(40, dut.vvtTarget, 0.1);
 	EXPECT_EQ(30, dut.vvtOutput);
 }
+
+TEST(VVT, CamRateFromMeasurements) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	TriggerCentral::VvtPos pos{};
+
+	// First measurement: nothing to compare against
+	setTimeNowUs(1'000'000);
+	pos.update(10, getTimeNowNt());
+	EXPECT_EQ(0, pos.rate);
+
+	// One engine cycle later (64ms, ~1875 rpm) the cam has advanced 0.16 deg
+	advanceTimeUs(64'000);
+	pos.update(10.16f, getTimeNowNt());
+	EXPECT_NEAR(2.5, pos.rate, 1e-3);
+
+	// Retarding gives a negative rate
+	advanceTimeUs(50'000);
+	pos.update(9.16f, getTimeNowNt());
+	EXPECT_NEAR(-20, pos.rate, 1e-3);
+
+	// A measurement after the previous one has gone stale has no rate
+	advanceTimeUs(2'000'000);
+	pos.update(20, getTimeNowNt());
+	EXPECT_EQ(0, pos.rate);
+
+	// Losing phase sync clears the rate, and the next measurement has nothing to compare against
+	advanceTimeUs(50'000);
+	pos.update(21, getTimeNowNt());
+	EXPECT_NEAR(20, pos.rate, 1e-3);
+	pos.invalidate();
+	EXPECT_EQ(0, pos.rate);
+	advanceTimeUs(50'000);
+	pos.update(25, getTimeNowNt());
+	EXPECT_EQ(0, pos.rate);
+}
+
+static void setDOnlyPid(float dFactor) {
+	engineConfiguration->auxPid[0].pFactor = 0;
+	engineConfiguration->auxPid[0].iFactor = 0;
+	engineConfiguration->auxPid[0].dFactor = dFactor;
+	engineConfiguration->auxPid[0].offset = 0;
+	engineConfiguration->auxPid[0].minValue = -100;
+	engineConfiguration->auxPid[0].maxValue = 100;
+}
+
+TEST(VVT, ClosedLoopDTermFromCamRate) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setDOnlyPid(0.1);
+
+	VvtController dut(0, 0, 0);
+	dut.init(nullptr, nullptr);
+
+	auto& pos = engine->triggerCentral.vvtPosition[0][0];
+
+	// Cam advancing at 50 deg/s: D brakes it by removing duty
+	pos.rate = 50;
+	EXPECT_NEAR(-5, dut.getClosedLoop(30, 20).value_or(0), 1e-4);
+
+	// Target changes don't kick D
+	EXPECT_NEAR(-5, dut.getClosedLoop(40, 20).value_or(0), 1e-4);
+	EXPECT_NEAR(-5, dut.getClosedLoop(10, 20).value_or(0), 1e-4);
+
+	// Cam retarding: D adds duty
+	pos.rate = -50;
+	EXPECT_NEAR(5, dut.getClosedLoop(30, 20).value_or(0), 1e-4);
+}
+
+TEST(VVT, ClosedLoopDTermFromCamRateInverted) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setDOnlyPid(0.1);
+	engineConfiguration->invertVvtControlIntake = true;
+
+	VvtController dut(0, 0, 0);
+	dut.init(nullptr, nullptr);
+
+	auto& pos = engine->triggerCentral.vvtPosition[0][0];
+
+	// Inverted cam moving negative (the way more duty pushes it) at 50 deg/s: D removes duty
+	pos.rate = -50;
+	EXPECT_NEAR(-5, dut.getClosedLoop(-30, -20).value_or(0), 1e-4);
+
+	pos.rate = 50;
+	EXPECT_NEAR(5, dut.getClosedLoop(-30, -20).value_or(0), 1e-4);
+}
+
+// From a log: the cam is measured once per engine cycle while the controller runs every fast
+// callback. D used to be zero on every tick but the one where a new measurement landed, where it
+// spiked to dFactor / 4ms * step (25% duty per degree with D = 0.1).
+TEST(VVT, ClosedLoopNoDTermSpikeOnCamMeasurement) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setDOnlyPid(0.1);
+
+	VvtController dut(0, 0, 0);
+	dut.init(nullptr, nullptr);
+
+	auto& pos = engine->triggerCentral.vvtPosition[0][0];
+
+	constexpr int ticksPerCycle = 16;
+	constexpr int tickUs = 4000;
+	// 0.16 deg per 64ms engine cycle
+	constexpr float stepPerCycle = 0.16f;
+	constexpr float expectedD = -0.1f * stepPerCycle / (ticksPerCycle * tickUs * 1e-6f);
+
+	setTimeNowUs(1'000'000);
+	float angle = 9.0f;
+
+	for (int cycle = 0; cycle < 5; cycle++) {
+		pos.update(angle, getTimeNowNt());
+
+		for (int tick = 0; tick < ticksPerCycle; tick++) {
+			float out = dut.getClosedLoop(8.6f, pos.angle).value_or(-1000);
+
+			if (cycle == 0) {
+				// No rate yet
+				EXPECT_EQ(0, out);
+			} else {
+				// Every tick of the cycle gets the same D, the measurement tick included
+				EXPECT_NEAR(expectedD, out, 1e-3) << "cycle " << cycle << " tick " << tick;
+			}
+
+			advanceTimeUs(tickUs);
+		}
+
+		angle += stepPerCycle;
+	}
+}
