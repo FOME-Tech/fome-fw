@@ -235,7 +235,7 @@ struct_no_prefix output_channels_s
 
 ! fun fact: we have a separate pid_state.txt file for a bit of a different structure huh?
 	struct pid_status_s
-		int16_t pTerm;;"", 0.01, 0, -327, 327, 2
+		int16_t autoscale pTerm;;"", 0.01, 0, -327, 327, 2
 		int16_t autoscale iTerm;;"", 0.01, 0, -327, 327, 2
 		int16_t autoscale dTerm;;"", 0.01, 0, -327, 327, 2
 		int16_t autoscale output;;"", 0.01, 0, -327, 327, 2
