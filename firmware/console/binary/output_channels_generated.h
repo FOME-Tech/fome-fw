@@ -2,7 +2,7 @@
 #include "rusefi_types.h"
 struct pid_status_s {
 	// offset 0
-	int16_t pTerm = (int16_t)0;
+	scaled_channel<int16_t, 100, 1> pTerm = (int16_t)0;
 	// offset 2
 	scaled_channel<int16_t, 100, 1> iTerm = (int16_t)0;
 	// offset 4
