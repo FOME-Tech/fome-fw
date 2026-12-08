@@ -236,13 +236,26 @@ void LedBlinkingTask::updateErrorLed() {
 }
 
 #if !EFI_UNIT_TEST && EFI_ENGINE_CONTROL
+// TEMPORARY, for the MR2 development car: its runner sensors' cylinders (lambda 1
+// in cylinder 2's runner, lambda 2 in cylinder 3's), which the spark cut map
+// can't yet tell reliably there.  Remove before this goes anywhere else.
+static void setMr2CylinderMap() {
+	static const WallFuelTuner::CylinderMap mr2 = {
+			{1 << 1, 1 << 2, 0, 0},
+			{1 << 1, 1 << 2, 0, 0},
+	};
+	engine->module<WallFuelTuner>()->setFixedMap(&mr2);
+}
+
 // console: 'wwtune <amplitude> <halfPeriodMs> <periods>' - wall-wetting tau/beta self-ID (step)
 static void wallFuelTuneCmd(float amplitude, float halfPeriodMs, float periods) {
+	setMr2CylinderMap();
 	engine->module<WallFuelTuner>()->start(amplitude, halfPeriodMs, (int)periods);
 }
 
 // console: 'wwtunems <amplitude> <periods>' - same self-ID via multisine excitation
 static void wallFuelTuneMultisineCmd(float amplitude, float periods) {
+	setMr2CylinderMap();
 	engine->module<WallFuelTuner>()->startMultisine(amplitude, (int)periods);
 }
 #endif // !EFI_UNIT_TEST && EFI_ENGINE_CONTROL
