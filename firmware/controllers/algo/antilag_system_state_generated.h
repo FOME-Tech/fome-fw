@@ -20,7 +20,7 @@ struct antilag_system_state_s {
 	// offset 0 bit 8
 	bool ALSSwitchCondition : 1 {};
 	// offset 0 bit 9
-	bool ALSTimerCondition : 1 {};
+	bool unusedBit_0_9 : 1 {};
 	// offset 0 bit 10
 	bool unusedBit_0_10 : 1 {};
 	// offset 0 bit 11

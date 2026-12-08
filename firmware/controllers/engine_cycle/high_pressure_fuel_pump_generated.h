@@ -73,16 +73,13 @@ struct high_pressure_fuel_pump_s {
 	bool unusedBit_12_30 : 1 {};
 	// offset 12 bit 31
 	bool unusedBit_12_31 : 1 {};
-	// offset 16
-	angle_t nextLobe = (angle_t)0;
 	// DI: next start
 	// v
-	// offset 20
+	// offset 16
 	float di_nextStart = (float)0;
 };
-static_assert(sizeof(high_pressure_fuel_pump_s) == 24);
+static_assert(sizeof(high_pressure_fuel_pump_s) == 20);
 static_assert(offsetof(high_pressure_fuel_pump_s, m_requested_pump) == 0);
 static_assert(offsetof(high_pressure_fuel_pump_s, fuel_requested_percent) == 4);
 static_assert(offsetof(high_pressure_fuel_pump_s, fuel_requested_percent_pi) == 8);
-static_assert(offsetof(high_pressure_fuel_pump_s, nextLobe) == 16);
-static_assert(offsetof(high_pressure_fuel_pump_s, di_nextStart) == 20);
+static_assert(offsetof(high_pressure_fuel_pump_s, di_nextStart) == 16);

@@ -5,25 +5,23 @@ struct idle_state_s {
 	// The idea of 'mightResetPid' is to reset PID only once - each time when TPS > idlePidDeactivationTpsThreshold.
 	// offset 0 bit 0
 	bool mightResetPid : 1 {};
-	// wasResetPid
-	// This is needed to slowly turn on the PID back after it was reset.
-	// offset 0 bit 1
-	bool wasResetPid : 1 {};
 	// cranking
-	// offset 0 bit 2
+	// offset 0 bit 1
 	bool isCranking : 1 {};
-	// offset 0 bit 3
+	// offset 0 bit 2
 	bool isIacTableForCoasting : 1 {};
-	// offset 0 bit 4
+	// offset 0 bit 3
 	bool notIdling : 1 {};
-	// offset 0 bit 5
-	bool isBlipping : 1 {};
 	// coasting
-	// offset 0 bit 6
+	// offset 0 bit 4
 	bool isIdleCoasting : 1 {};
 	// Closed loop active
-	// offset 0 bit 7
+	// offset 0 bit 5
 	bool isIdleClosedLoop : 1 {};
+	// offset 0 bit 6
+	bool unusedBit_0_6 : 1 {};
+	// offset 0 bit 7
+	bool unusedBit_0_7 : 1 {};
 	// offset 0 bit 8
 	bool unusedBit_0_8 : 1 {};
 	// offset 0 bit 9
@@ -104,16 +102,8 @@ struct idle_state_s {
 	// %
 	// offset 24
 	float currentIdlePosition = (float)0;
-	// Target airmass
-	// mg
-	// offset 28
-	uint16_t idleTargetAirmass = (uint16_t)0;
-	// Target airflow
-	// kg/h
-	// offset 30
-	scaled_channel<uint16_t, 100, 1> idleTargetFlow = (uint16_t)0;
 };
-static_assert(sizeof(idle_state_s) == 32);
+static_assert(sizeof(idle_state_s) == 28);
 static_assert(offsetof(idle_state_s, luaAdd) == 4);
 static_assert(offsetof(idle_state_s, dashpotAir) == 8);
 static_assert(offsetof(idle_state_s, returnToIdleAir) == 12);
@@ -123,5 +113,3 @@ static_assert(offsetof(idle_state_s, openLoopFanBump) == 18);
 static_assert(offsetof(idle_state_s, openLoop) == 19);
 static_assert(offsetof(idle_state_s, idleClosedLoop) == 20);
 static_assert(offsetof(idle_state_s, currentIdlePosition) == 24);
-static_assert(offsetof(idle_state_s, idleTargetAirmass) == 28);
-static_assert(offsetof(idle_state_s, idleTargetFlow) == 30);
