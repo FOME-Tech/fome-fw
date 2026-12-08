@@ -77,8 +77,6 @@ struct output_channels_s {
 	// Error: Ignition Fault
 	// offset 0 bit 19
 	bool ignitionFault : 1 {};
-	// isUsbConnected
-	// Original reason for this is to check if USB is connected from Lua
 	// offset 0 bit 20
 	bool isUsbConnected : 1 {};
 	// DFCO: Active
