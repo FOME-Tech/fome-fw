@@ -194,8 +194,7 @@ void HpfpController::pinTurnOff(HpfpController* self) {
 }
 
 void HpfpController::scheduleNextCycle() {
-	noValve = !enginePins.hpfpValve.isInitialized();
-	if (noValve) {
+	if (!enginePins.hpfpValve.isInitialized()) {
 		m_running = false;
 		return;
 	}
