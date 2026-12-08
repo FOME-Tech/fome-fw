@@ -31,25 +31,65 @@ static expected<float> combinePair(SensorType a, SensorType b, bool useFastest) 
 	return unexpected;
 }
 
+// Slip of one side of the car: its driven wheel against the undriven wheel in line with it. In a
+// corner both wheels on one side run at nearly the same radius, so the inside/outside speed
+// difference (track / radius, ~15% in a 10 m hairpin) cancels. What's left is the rear running
+// slightly inside the front, about wheelbase^2 / (2 radius^2): ~3% at 10 m, reading as a little
+// less slip, the safe direction.
+static expected<TractionController::SlipInfo> sideSlip(SensorType driven, SensorType reference) {
+	auto d = Sensor::get(driven);
+	auto r = Sensor::get(reference);
+
+	if (!d || !r || r.Value <= 0) {
+		return unexpected;
+	}
+
+	return TractionController::SlipInfo{(d.Value - r.Value) / r.Value * 100, d.Value, r.Value};
+}
+
 expected<TractionController::SlipInfo> TractionController::getSlip() const {
-	// drivenAxleIsFront: true = Front, false = False. The opposite (undriven) axle is the slip reference.
-	bool frontDriven = engineConfiguration->tractionControl.drivenAxleIsFront;
+	auto& cfg = engineConfiguration->tractionControl;
+
+	// drivenAxleIsFront: true = Front, false = Rear. The opposite (undriven) axle is the slip reference.
+	bool frontDriven = cfg.drivenAxleIsFront;
 
 	SensorType drivenL = frontDriven ? SensorType::WheelSpeedLF : SensorType::WheelSpeedLR;
 	SensorType drivenR = frontDriven ? SensorType::WheelSpeedRF : SensorType::WheelSpeedRR;
 	SensorType refL = frontDriven ? SensorType::WheelSpeedLR : SensorType::WheelSpeedLF;
 	SensorType refR = frontDriven ? SensorType::WheelSpeedRR : SensorType::WheelSpeedRF;
 
-	// Driven axle honours the combine mode (Fastest for an open diff); the reference axle is free-
-	// rolling with both wheels near-equal, so it always uses the mean (vehicle-centerline speed).
-	auto driven = combinePair(drivenL, drivenR, engineConfiguration->tractionControl.drivenSlipUseFastest);
+	// The undriven axle is free-rolling with both wheels near-equal, so its mean is the vehicle's
+	// speed. It gates arming in every mode.
 	auto reference = combinePair(refL, refR, false);
 
 	// No ground truth, or too slow to define a meaningful slip ratio: disarm.
-	if (!driven || !reference) {
+	if (!reference) {
 		return unexpected;
 	}
-	if (reference.Value <= 0 || reference.Value < engineConfiguration->tractionControl.minimumSpeed) {
+	if (reference.Value <= 0 || reference.Value < cfg.minimumSpeed) {
+		return unexpected;
+	}
+
+	if (cfg.drivenSlipMode == DrivenSlipMode::SameSide) {
+		// Whichever side slips more. A side with a dead wheel drops out and the other side carries on.
+		auto left = sideSlip(drivenL, refL);
+		auto right = sideSlip(drivenR, refR);
+
+		if (left && right) {
+			return left.Value.slipPercent >= right.Value.slipPercent ? left : right;
+		}
+		if (left) {
+			return left;
+		}
+		if (right) {
+			return right;
+		}
+
+		// Neither side has both of its wheels: fall back to comparing the axles
+	}
+
+	auto driven = combinePair(drivenL, drivenR, cfg.drivenSlipMode == DrivenSlipMode::Fastest);
+	if (!driven) {
 		return unexpected;
 	}
 
@@ -73,6 +113,7 @@ expected<float> TractionController::disarm() {
 	m_armed = false;
 	axleTorqueLimit = 0;
 	engineTorqueLimit = 0;
+	m_releasePhase = ReleasePhase::None;
 	return unexpected;
 }
 
@@ -80,6 +121,13 @@ expected<float> TractionController::getTorqueLimit(float torqueRequested) {
 	auto& cfg = engineConfiguration->tractionControl;
 
 	if (!engineConfiguration->enableTractionControl) {
+		return disarm();
+	}
+
+	// Braking: the driver isn't asking for drive torque, and ABS pulls the undriven wheels well below
+	// road speed, which reads as huge slip on the driven axle. Stand down. Re-arming starts released,
+	// with no cut carried over.
+	if (engine->engineState.brakePedalState) {
 		return disarm();
 	}
 
@@ -124,6 +172,7 @@ expected<float> TractionController::getTorqueLimit(float torqueRequested) {
 		m_released = true;
 		m_prevCut = 0;
 		m_prevSlipSpeed = slipSpeed;
+		m_belowTargetSec = 0;
 		m_armed = true;
 	}
 
@@ -157,8 +206,40 @@ expected<float> TractionController::getTorqueLimit(float torqueRequested) {
 	// ever shapes the slip-driven cut: grow fast (bite, engageRate default unlimited), shrink slowly
 	// (handback, releaseRate) so a wheel hooking up doesn't dump torque back and re-break traction.
 	float rawCut = axleDemand - rawCeiling;
-	float cut = limitRateOfChange(rawCut, m_prevCut, cfg.engageRate, cfg.releaseRate, dt);
+
+	// Handback. Once slip is back under target, hold the cut for releaseHoldTime - a few cycles of
+	// wheel hop, which swings slip above and below target every ~40 ms - then hand all of it back at
+	// releaseRate. Left to the PID, the handback would run at I * (target - slip), which is tiny when
+	// slip sits just under a target of a few kph: the cut lingers for seconds.
+	bool belowTarget = slipSpeed < targetSpeed;
+	m_belowTargetSec = belowTarget ? m_belowTargetSec + dt : 0;
+
+	bool limiting = m_prevCut > 0;
+	bool handingBack = limiting && belowTarget && m_belowTargetSec * 1000 >= cfg.releaseHoldTime;
+	bool holding = limiting && belowTarget && !handingBack;
+
+	float wantedCut = rawCut;
+	if (handingBack) {
+		wantedCut = 0;
+	} else if (holding) {
+		wantedCut = std::max(rawCut, m_prevCut);
+	}
+
+	float cut = limitRateOfChange(wantedCut, m_prevCut, cfg.engageRate, cfg.releaseRate, dt);
 	m_prevCut = cut;
+
+	if (holding || handingBack) {
+		// The ceiling came from the hold/handback, not the PID. Bring the integrator to it, so if slip
+		// comes back the next bite starts from where the ceiling actually is.
+		m_slipPid.iTerm = axleDemand - cut;
+	}
+
+	m_releasePhase = ReleasePhase::None;
+	if (handingBack) {
+		m_releasePhase = ReleasePhase::HandingBack;
+	} else if (holding) {
+		m_releasePhase = ReleasePhase::Holding;
+	}
 
 	float axleCeiling = axleDemand - cut;
 	// Released next tick iff we're back at the rail (no cut), i.e. TC isn't limiting.

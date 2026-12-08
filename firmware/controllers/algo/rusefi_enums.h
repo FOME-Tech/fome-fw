@@ -311,6 +311,16 @@ enum class WssToVssMode : uint8_t {
 	AverageAll = 3,
 };
 
+// How traction control forms the slip signal from the four wheel speeds
+enum class DrivenSlipMode : uint8_t {
+	// Mean of the driven wheels against the mean of the undriven wheels
+	Average = 0,
+	// Faster driven wheel against the mean of the undriven wheels
+	Fastest = 1,
+	// Each driven wheel against the undriven wheel on its own side, taking the worse side
+	SameSide = 2,
+};
+
 /**
  * inertia measurement unit, yawn accelerometer
  * By the way both kinds of BOSCH use Housing : TE 1-967640-1, pins 144969-1 seal 967056-1 plug 967067-2

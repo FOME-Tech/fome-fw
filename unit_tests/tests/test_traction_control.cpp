@@ -48,6 +48,8 @@ void configureTc(float target) {
 	tc.engineTorqueFloor = 0;
 	tc.engageRate = 0; // unlimited bite
 	tc.releaseRate = 2000;
+	tc.releaseHoldTime = 0; // hand back as soon as slip is under target; hold tests set their own
+	tc.drivenSlipMode = DrivenSlipMode::Average;
 	tc.slipTargetMax = 100;
 	tc.slipTargetYAxis = GPPWM_Zero;
 	tc.slipPid.pFactor = 50;
@@ -137,19 +139,94 @@ TEST(TractionControl, DrivenAxleCombineModes) {
 
 	TractionController tc;
 
-	engineConfiguration->tractionControl.drivenSlipUseFastest = false;
+	engineConfiguration->tractionControl.drivenSlipMode = DrivenSlipMode::Average;
 	auto avg = tc.getSlip();
 	ASSERT_TRUE(avg.Valid);
 	EXPECT_NEAR(avg.Value.slipPercent, 10, 1e-3);
 	EXPECT_NEAR(avg.Value.drivenSpeed, 55, 1e-3);
 
-	engineConfiguration->tractionControl.drivenSlipUseFastest = true;
+	engineConfiguration->tractionControl.drivenSlipMode = DrivenSlipMode::Fastest;
 	auto fast = tc.getSlip();
 	ASSERT_TRUE(fast.Valid);
 	EXPECT_NEAR(fast.Value.slipPercent, 20, 1e-3);
 	EXPECT_NEAR(fast.Value.drivenSpeed, 60, 1e-3);
 	// Reference axle ignores the mode - still the mean of the (equal) undriven wheels.
 	EXPECT_NEAR(fast.Value.referenceSpeed, 50, 1e-3);
+}
+
+// Rear-driven car in a right-hand corner, 10 m radius at the rear axle, so the right side is the
+// inside. Wheel speed is proportional to each wheel's distance from the turn centre (5 kph per m):
+// track 1.46 m, wheelbase 2.45 m.
+namespace {
+constexpr float kOuterRear = 10.73f * 5;   // LR
+constexpr float kInnerRear = 9.27f * 5;	   // RR, rolling without slip
+constexpr float kOuterFront = 11.006f * 5; // LF
+constexpr float kInnerFront = 9.588f * 5;  // RF
+
+void setCornerWheels(float innerRear) {
+	engineConfiguration->tractionControl.drivenAxleIsFront = false;
+	Sensor::setMockValue(SensorType::WheelSpeedLR, kOuterRear);
+	Sensor::setMockValue(SensorType::WheelSpeedRR, innerRear);
+	Sensor::setMockValue(SensorType::WheelSpeedLF, kOuterFront);
+	Sensor::setMockValue(SensorType::WheelSpeedRF, kInnerFront);
+}
+
+float slipIn(DrivenSlipMode mode) {
+	engineConfiguration->tractionControl.drivenSlipMode = mode;
+	TractionController tc;
+	auto slip = tc.getSlip();
+	EXPECT_TRUE(slip.Valid);
+	return slip.Value.slipPercent;
+}
+} // namespace
+
+// The inside rear spins up 20% on corner exit. Only the same-side comparison sees it past a 10%
+// target: the average halves it, and both axle modes make it first make up its smaller radius.
+TEST(TractionControl, SameSideCatchesInsideWheelInCorner) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configureTc(10);
+	setCornerWheels(kInnerRear * 1.2f);
+
+	// Right side: inside rear against inside front
+	EXPECT_NEAR(slipIn(DrivenSlipMode::SameSide), (kInnerRear * 1.2f / kInnerFront - 1) * 100, 1e-2);
+	EXPECT_GT(slipIn(DrivenSlipMode::SameSide), 15);
+	EXPECT_LT(slipIn(DrivenSlipMode::Average), 10);
+	EXPECT_LT(slipIn(DrivenSlipMode::Fastest), 10);
+}
+
+// The same corner with both rears rolling: same side reads slightly negative (the rears run
+// inside the fronts), while Fastest reads the outside rear as slipping.
+TEST(TractionControl, SameSideNoFalseSlipInCorner) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configureTc(10);
+	setCornerWheels(kInnerRear);
+
+	float sameSide = slipIn(DrivenSlipMode::SameSide);
+	EXPECT_LT(sameSide, 0);
+	EXPECT_GT(sameSide, -4);
+	EXPECT_GT(slipIn(DrivenSlipMode::Fastest), 4);
+}
+
+TEST(TractionControl, SameSideUsesTheOtherSideIfAWheelIsDead) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configureTc(10);
+	setCornerWheels(kInnerRear * 1.2f);
+	Sensor::setInvalidMockValue(SensorType::WheelSpeedRF);
+
+	// Right side has no reference wheel: the left side carries on alone
+	EXPECT_NEAR(slipIn(DrivenSlipMode::SameSide), (kOuterRear / kOuterFront - 1) * 100, 1e-2);
+}
+
+TEST(TractionControl, SameSideFallsBackToAxlesWithoutAWholeSide) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configureTc(10);
+	setCornerWheels(kInnerRear * 1.2f);
+	// Neither side complete: left loses its reference, right loses its driven wheel
+	Sensor::setInvalidMockValue(SensorType::WheelSpeedLF);
+	Sensor::setInvalidMockValue(SensorType::WheelSpeedRR);
+
+	// Axle comparison from the surviving wheels: LR against RF
+	EXPECT_NEAR(slipIn(DrivenSlipMode::SameSide), (kOuterRear / kInnerFront - 1) * 100, 1e-2);
 }
 
 // ============================ target lookup ============================
@@ -328,4 +405,130 @@ TEST(TractionControl, ReleaseIsRateLimited) {
 	EXPECT_GT(after, before);
 	EXPECT_NEAR(after, before + maxRise, 1.0f);
 	EXPECT_LT(after, 1600); // did NOT snap to the rail
+}
+
+// Braking with ABS working pulls the undriven wheels far below road speed (front wheels at 1-3 kph
+// at 20 kph road speed in a logged stop), which reads as huge slip. TC must stand down while the
+// brake is pressed, and come back released, with no cut carried over.
+TEST(TractionControl, DisarmsWhileBraking) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configureTc(10);
+	detectGear(2, 4);
+
+	TractionController tc;
+	setWheels(70, 50);
+	for (int i = 0; i < 20; i++) {
+		tc.getTorqueLimit(200);
+	}
+	ASSERT_LT(tc.engineTorqueLimit, 100); // biting
+
+	// Brake on, ABS pulling the undriven wheels (the rears in this front-driven setup) nearly to a stop
+	engine->engineState.brakePedalState = true;
+	setWheels(50, 5);
+	EXPECT_FALSE(tc.getTorqueLimit(200).Valid);
+
+	// Brake off, grip back: no limit left over
+	engine->engineState.brakePedalState = false;
+	setWheels(50, 50);
+	auto r = tc.getTorqueLimit(200);
+	ASSERT_TRUE(r.Valid);
+	EXPECT_NEAR(r.Value, 200, 0.5);
+}
+
+namespace {
+constexpr float kDt = FAST_CALLBACK_PERIOD_MS / 1000.0f;
+
+int ticksFor(float seconds) {
+	return (int)std::lround(seconds / kDt);
+}
+} // namespace
+
+// Slip under target hands the cut back at releaseRate after the hold time, however weak the PID is.
+// Logged case: P 10, I 25, slip just under a 10% target at ~10 kph. Left to the integrator the cut
+// recovered at I * (target - slip) = ~25 axle-Nm/s, holding 15 deg of retard for 1.6 s.
+TEST(TractionControl, HoldThenHandBackAtReleaseRate) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configureTc(10);
+	auto& cfg = engineConfiguration->tractionControl;
+	cfg.slipPid.pFactor = 10;
+	cfg.slipPid.iFactor = 25;
+	cfg.releaseRate = 2000;
+	cfg.releaseHoldTime = 150;
+	detectGear(2, 4); // ratio 8, rail = 200 * 8 = 1600 axle-Nm
+
+	TractionController tc;
+	setWheels(40, 10); // 300% slip at 10 kph
+	for (int i = 0; i < ticksFor(1); i++) {
+		tc.getTorqueLimit(200);
+	}
+	float bitten = tc.axleTorqueLimit;
+	ASSERT_LT(bitten, 1000);
+
+	// Wheels hook up: slip 0 against a 10% target, 1 kph under
+	setWheels(10, 10);
+
+	// Hold: the ceiling doesn't rise
+	for (int i = 0; i < ticksFor(0.14f); i++) {
+		tc.getTorqueLimit(200);
+		EXPECT_EQ(tc.getReleasePhase(), TractionController::ReleasePhase::Holding);
+		EXPECT_NEAR(tc.axleTorqueLimit, bitten, 1);
+	}
+
+	// Handback starts once the hold time is up
+	for (int i = 0; i < ticksFor(0.02f); i++) {
+		tc.getTorqueLimit(200);
+	}
+	EXPECT_EQ(tc.getReleasePhase(), TractionController::ReleasePhase::HandingBack);
+	float start = tc.axleTorqueLimit;
+
+	// ... and rises at releaseRate
+	int n = ticksFor(0.1f);
+	for (int i = 0; i < n; i++) {
+		tc.getTorqueLimit(200);
+	}
+	EXPECT_NEAR(tc.axleTorqueLimit, start + 2000 * n * kDt, 2);
+
+	// Back at the rail, released, well within a second
+	for (int i = 0; i < ticksFor(1); i++) {
+		tc.getTorqueLimit(200);
+	}
+	EXPECT_NEAR(tc.engineTorqueLimit, 200, 0.5);
+	EXPECT_EQ(tc.getReleasePhase(), TractionController::ReleasePhase::None);
+}
+
+// Wheel hop swings slip above and below target every ~40 ms. Slip coming back over target restarts
+// the hold, so the cut is never handed back mid-hop.
+TEST(TractionControl, HoldRestartsWhenSlipReturns) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configureTc(10);
+	auto& cfg = engineConfiguration->tractionControl;
+	cfg.releaseRate = 2000;
+	cfg.releaseHoldTime = 150;
+	detectGear(2, 4);
+
+	TractionController tc;
+	setWheels(65, 50); // 30% slip
+	for (int i = 0; i < ticksFor(0.2f); i++) {
+		tc.getTorqueLimit(200);
+	}
+
+	// Ten cycles of 12.5 Hz hop: 40 ms slipping, 40 ms hooked
+	float lastHooked = tc.axleTorqueLimit;
+	for (int cycle = 0; cycle < 10; cycle++) {
+		setWheels(65, 50);
+		for (int i = 0; i < ticksFor(0.04f); i++) {
+			tc.getTorqueLimit(200);
+			EXPECT_NE(tc.getReleasePhase(), TractionController::ReleasePhase::HandingBack);
+		}
+
+		setWheels(50, 50);
+		for (int i = 0; i < ticksFor(0.04f); i++) {
+			tc.getTorqueLimit(200);
+			EXPECT_NE(tc.getReleasePhase(), TractionController::ReleasePhase::HandingBack);
+		}
+
+		// The cut only ever deepens
+		EXPECT_LE(tc.axleTorqueLimit, lastHooked + 1);
+		lastHooked = tc.axleTorqueLimit;
+	}
 }

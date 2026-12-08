@@ -950,7 +950,6 @@ bit useFixedBaroCorrFromMap;At power-up, read MAP once and use it as the baromet
 bit useSeparateAdvanceForCranking,"Table","Fixed (auto taper)";In 'Fixed (auto taper)' mode, timing is held at 'Fixed cranking advance' up to half the cranking RPM, then tapered to running timing at the cranking RPM.\nIn 'Table' mode, the 'Cranking ignition advance' curve is used directly.
 bit useAdvanceCorrectionsForCranking;This enables the various ignition corrections during cranking (IAT, CLT, FSIO and PID idle).\nYou probably don't need this.
 bit flexCranking;Use a second cranking CLT multiplier curve for E85, blending between the two by the ethanol content from the flex fuel sensor.
-bit torqueReductionEnabled;Enable the torque-reduction controller (spark retard + cylinder cut). It maps a torque-reduction request to ignition retard and cut. No producer (e.g. traction control) is wired up yet, so on its own this currently has no effect.
 bit isBoostControlEnabled;Turns boost control on. When off, the boost output is 0 %, which is also the position target sent to an electric wastegate.
 bit launchSmoothRetard;Interpolates the Ignition Retard from 0 to 100% within the RPM Range
 bit isPhaseSyncRequiredForIgnition;If enabled, no fuel or spark happens until the cam/VVT sensor has resolved engine phase, so the engine always starts in fully sequential mode. Don't enable it without a working cam sensor.\nIf disabled, the engine begins firing wasted spark and batch fuel as soon as the crank syncs, then switches to sequential once the cam syncs. This starts sooner, but a few engines don't like running that way.\nEngines with a symmetrical crank wheel (where cam sync is required to know engine phase at all) always wait for cam sync regardless of this setting.
@@ -1455,9 +1454,11 @@ pin_input_mode_e[LUA_DIGITAL_INPUT_COUNT iterate] luaDigitalInputPinModes;
 
 	Dtcs dtcControl
 
+	custom DrivenSlipMode 1 bits, U08, @OFFSET@, [0:1], "Average", "Fastest wheel", "Same side"
+
 	struct traction_control_cfg
 		bit drivenAxleIsFront,"Front","Rear";Which axle the engine drives. The opposite (undriven) axle is used as the slip reference.
-		bit drivenSlipUseFastest,"Fastest wheel","Average";How the two driven wheels form the slip signal. Average suits a locked/LSD/spool axle. Fastest catches one-wheel peel on an open diff, which the average hides.
+		DrivenSlipMode drivenSlipMode;How the wheel speeds form the slip signal.\nAverage: mean of the driven wheels against mean of the undriven wheels. Suits a locked, LSD or spool axle.\nFastest wheel: the faster driven wheel against the undriven mean. Catches one wheel spinning on an open diff, which the average halves, but in a corner the outside wheel reads as slipping and the inside wheel has to make up its smaller radius first.\nSame side: each driven wheel against the undriven wheel on its own side, using whichever side slips more. Catches one wheel spinning, and the corner's inside/outside speed difference cancels.
 
 		! Slip control PID. Error is slip speed (kph), output is permitted axle torque; gains are axle-Nm per kph, axle-Nm per kph/sec, and axle-Nm·sec per kph.
 		pid_s slipPid
@@ -1465,6 +1466,7 @@ pin_input_mode_e[LUA_DIGITAL_INPUT_COUNT iterate] luaDigitalInputPinModes;
 		uint16_t engineTorqueFloor;Minimum engine torque traction control may command (applied after the gear conversion). Prevents stall and bounds cut depth.;"Nm", 1, 0, 0, 1000, 0
 		uint16_t engageRate;Maximum rate the axle torque ceiling may fall (bite). 0 means unlimited.;"Nm/s", 1, 0, 0, 60000, 0
 		uint16_t releaseRate;Maximum rate the axle torque ceiling may rise (hand torque back). Limits re-light after a wheel hooks up.;"Nm/s", 1, 0, 0, 60000, 0
+		uint16_t releaseHoldTime;How long slip must stay below target before torque is handed back. Holds the cut through a few cycles of wheel hop instead of releasing on the first one. Handback then runs at the release rate.;"ms", 1, 0, 0, 2000, 0
 
 		uint8_t minimumSpeed;Reference (undriven) axle speed below which traction control is inactive.;"kph", 1, 0, 0, 100, 0
 		uint8_t slipTargetMax;Clamp applied to the final slip target.;"%", 1, 0, 0, 100, 0
