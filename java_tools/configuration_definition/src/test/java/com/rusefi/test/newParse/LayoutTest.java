@@ -232,6 +232,7 @@ public class LayoutTest {
 
     @Test
     public void singleFieldMultiDimArray() throws IOException {
+        // 10 rows of 5 in C (abc[10][5]). TunerStudio's shape is [columns x rows].
         String ts = parseToTs("struct_no_prefix myStruct\n" +
                 "int8_t[10 x 5] abc;;\"\", 1, 2, 3, 4, 5\n" +
                 "end_struct");
@@ -239,7 +240,7 @@ public class LayoutTest {
         Assert.assertEquals(
                 "pageSize            = 52\n" +
                         "page = 1\n" +
-                        "abc = array, S08, 0, [10x5], \"\", 1, 2, 3, 4, 5\n" +
+                        "abc = array, S08, 0, [5x10], \"\", 1, 2, 3, 4, 5\n" +
                         "; unused 2 bytes at offset 50\n" +
                         "; total TS size = 52\n" +
                         "[SettingContextHelp]\n", ts);
