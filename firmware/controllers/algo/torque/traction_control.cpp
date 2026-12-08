@@ -9,26 +9,63 @@
 #include "traction_control.h"
 #include "gppwm_channel.h"
 
+namespace {
+// A wheel's speed, and how fast it's changing if its sensor tracks that
+struct Wheel {
+	float speed;
+	expected<float> rate;
+};
+} // namespace
+
+static expected<Wheel> readWheel(SensorType type) {
+	auto speed = Sensor::get(type);
+
+	if (!speed) {
+		return unexpected;
+	}
+
+	return Wheel{speed.Value, Sensor::getRate(type)};
+}
+
 // Combine two wheel-speed sensors into one axle speed, degrading to whichever single wheel is valid
 // (one dead sensor). unexpected only when neither wheel reads. useFastest takes the faster wheel
 // instead of the mean: on an open diff a peeling wheel runs away in speed while the planted one
 // stays put, so the mean halves the slip and hides the event - max() catches it. Wheel speed is a
 // velocity (additive), so the mean is the arithmetic mean; a geometric/harmonic mean would bias
-// toward the slower wheel, the wrong direction for peel detection.
-static expected<float> combinePair(SensorType a, SensorType b, bool useFastest) {
-	auto va = Sensor::get(a);
-	auto vb = Sensor::get(b);
+// toward the slower wheel, the wrong direction for peel detection. The rate follows the speed.
+static expected<Wheel> combinePair(SensorType a, SensorType b, bool useFastest) {
+	auto wa = readWheel(a);
+	auto wb = readWheel(b);
 
-	if (va && vb) {
-		return useFastest ? std::max(va.Value, vb.Value) : (va.Value + vb.Value) / 2;
+	if (wa && wb) {
+		if (useFastest) {
+			return wa.Value.speed >= wb.Value.speed ? wa : wb;
+		}
+
+		expected<float> rate = unexpected;
+		if (wa.Value.rate && wb.Value.rate) {
+			rate = (wa.Value.rate.Value + wb.Value.rate.Value) / 2;
+		}
+
+		return Wheel{(wa.Value.speed + wb.Value.speed) / 2, rate};
 	}
-	if (va) {
-		return va.Value;
+	if (wa) {
+		return wa;
 	}
-	if (vb) {
-		return vb.Value;
+	if (wb) {
+		return wb;
 	}
 	return unexpected;
+}
+
+static TractionController::SlipInfo makeSlip(const Wheel& driven, const Wheel& reference) {
+	expected<float> slipSpeedRate = unexpected;
+	if (driven.rate && reference.rate) {
+		slipSpeedRate = driven.rate.Value - reference.rate.Value;
+	}
+
+	float slip = (driven.speed - reference.speed) / reference.speed * 100;
+	return {slip, driven.speed, reference.speed, slipSpeedRate};
 }
 
 // Slip of one side of the car: its driven wheel against the undriven wheel in line with it. In a
@@ -37,14 +74,14 @@ static expected<float> combinePair(SensorType a, SensorType b, bool useFastest) 
 // slightly inside the front, about wheelbase^2 / (2 radius^2): ~3% at 10 m, reading as a little
 // less slip, the safe direction.
 static expected<TractionController::SlipInfo> sideSlip(SensorType driven, SensorType reference) {
-	auto d = Sensor::get(driven);
-	auto r = Sensor::get(reference);
+	auto d = readWheel(driven);
+	auto r = readWheel(reference);
 
-	if (!d || !r || r.Value <= 0) {
+	if (!d || !r || r.Value.speed <= 0) {
 		return unexpected;
 	}
 
-	return TractionController::SlipInfo{(d.Value - r.Value) / r.Value * 100, d.Value, r.Value};
+	return makeSlip(d.Value, r.Value);
 }
 
 expected<TractionController::SlipInfo> TractionController::getSlip() const {
@@ -66,7 +103,7 @@ expected<TractionController::SlipInfo> TractionController::getSlip() const {
 	if (!reference) {
 		return unexpected;
 	}
-	if (reference.Value <= 0 || reference.Value < cfg.minimumSpeed) {
+	if (reference.Value.speed <= 0 || reference.Value.speed < cfg.minimumSpeed) {
 		return unexpected;
 	}
 
@@ -93,8 +130,7 @@ expected<TractionController::SlipInfo> TractionController::getSlip() const {
 		return unexpected;
 	}
 
-	float slip = (driven.Value - reference.Value) / reference.Value * 100;
-	return SlipInfo{slip, driven.Value, reference.Value};
+	return makeSlip(driven.Value, reference.Value);
 }
 
 float TractionController::getTargetSlip(float refSpeed) {
@@ -167,25 +203,26 @@ expected<float> TractionController::getTorqueLimit(float torqueRequested) {
 	}
 
 	// On the arm transition (disarmed last tick) start released and tracking the rail, with no
-	// carried-over cut and no bogus first-tick slip-rate spike.
+	// carried-over cut.
 	if (!m_armed) {
 		m_released = true;
 		m_prevCut = 0;
-		m_prevSlipSpeed = slipSpeed;
 		m_belowTargetSec = 0;
 		m_armed = true;
 	}
 
-	float slipRateValue = (slipSpeed - m_prevSlipSpeed) / dt; // kph/s
-	m_prevSlipSpeed = slipSpeed;
-	slipRate = slipRateValue;
+	// How fast slip speed is changing, from the wheel sensors' own rates. The wheel speeds update
+	// slower than this loop, so differencing slip here would give zero on most ticks and a spike when
+	// a reading lands. With no rate available, D does nothing.
+	float slipRateValue = slip.Value.slipSpeedRate.value_or(0); // kph/s
+	slipRate = std::clamp(slipRateValue, -3000.0f, 3000.0f);	// the log channel's range
 
 	// Dynamic anti-windup: the integrator can't wind above the live axle demand (idle-PID pattern).
 	// When the request falls - or an upshift drops the ratio - iTermMax falls with it.
 	m_slipPid.iTermMax = axleDemand;
 	m_slipPid.iTermMin = 0;
-	// error = targetSpeed - slipSpeed. Override D with -slipRate to anticipate fast onset without
-	// derivative kick from quantized wheel speed.
+	// error = targetSpeed - slipSpeed. D on -slipRate anticipates a fast onset, with no derivative
+	// kick when the target moves.
 	m_slipPid.setDTermOverride(-slipRateValue);
 
 	// Conditional integration. While TC isn't actually limiting (last cycle's output sat at the

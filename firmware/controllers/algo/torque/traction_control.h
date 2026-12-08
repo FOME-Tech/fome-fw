@@ -33,6 +33,9 @@ public:
 		float slipPercent;
 		float drivenSpeed;
 		float referenceSpeed;
+		// Rate of change of slip speed (driven - reference), kph/s, from the wheel speed sensors'
+		// own rates. unexpected if a wheel involved doesn't have one.
+		expected<float> slipSpeedRate;
 	};
 	expected<SlipInfo> getSlip() const;
 
@@ -58,8 +61,6 @@ private:
 	// limit acts on this gap (not the absolute ceiling), so a moving rail tracks instantly and the
 	// limit only ever shapes the slip-driven cut.
 	float m_prevCut = 0;
-	// Previous slip speed (kph), for the slip-rate (D-term) estimate.
-	float m_prevSlipSpeed = 0;
 	// How long slip has been continuously below target, for the release hold.
 	float m_belowTargetSec = 0;
 	ReleasePhase m_releasePhase = ReleasePhase::None;
