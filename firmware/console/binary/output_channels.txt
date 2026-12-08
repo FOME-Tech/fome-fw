@@ -91,17 +91,15 @@ struct_no_prefix output_channels_s
 
 ! Fuel measurements
 	int16_t autoscale lowFuelPressure;@@GAUGE_NAME_FUEL_PRESSURE_LOW@@;"kpa",{1/@@PACK_MULT_PRESSURE@@}, 0, 0, 0, 0
-	int16_t autoscale highFuelPressure;@@GAUGE_NAME_FUEL_PRESSURE_HIGH@@;"bar",{1/@@PACK_MULT_HIGH_PRESSURE@@}, 0, 0, 0, 0
-	int16_t autoscale fuelTankLevel;Fuel level;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 0, 0
 	uint8_t autoscale flexPercent;@@GAUGE_NAME_FLEX@@;"%",{1/2}, 0, 0, 0, 1
 
 ! Vehicle speed
 	uint8_t vehicleSpeedKph;@@GAUGE_NAME_VVS@@;"kph",1, 0, 0, 0, 1
 
-	uint8_t wheelSpeedLf;@@GAUGE_NAME_WHEEL_SPEED_LF@@
-	uint8_t wheelSpeedRf;@@GAUGE_NAME_WHEEL_SPEED_RF@@
-	uint8_t wheelSpeedLr;@@GAUGE_NAME_WHEEL_SPEED_LR@@
-	uint8_t wheelSpeedRr;@@GAUGE_NAME_WHEEL_SPEED_RR@@
+	uint16_t autoscale wheelSpeedLf;@@GAUGE_NAME_WHEEL_SPEED_LF@@;"kph", 0.01, 0, 0, 655, 2
+	uint16_t autoscale wheelSpeedRf;@@GAUGE_NAME_WHEEL_SPEED_RF@@;"kph", 0.01, 0, 0, 655, 2
+	uint16_t autoscale wheelSpeedLr;@@GAUGE_NAME_WHEEL_SPEED_LR@@;"kph", 0.01, 0, 0, 655, 2
+	uint16_t autoscale wheelSpeedRr;@@GAUGE_NAME_WHEEL_SPEED_RR@@;"kph", 0.01, 0, 0, 655, 2
 
 ! VVT
 	int16_t autoscale vvtPositionB1I;@@GAUGE_NAME_VVT_B1I@@;"deg",{1/@@PACK_MULT_ANGLE@@}, 0, 0, 0, 1
@@ -112,6 +110,9 @@ struct_no_prefix output_channels_s
 ! todo: this not needed in light of TS_SIGNATURE but rusEFI console still uses it. Need to migrate
 ! rusEFI console from TS_FILE_VERSION to TS_SIGNATURE :(
 	uint32_t tsConfigVersion;;"", 1, 0, 0, 0, 0
+
+	int16_t autoscale highFuelPressure;@@GAUGE_NAME_FUEL_PRESSURE_HIGH@@;"bar",{1/@@PACK_MULT_HIGH_PRESSURE@@}, 0, 0, 0, 0
+	int16_t autoscale fuelTankLevel;Fuel level;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 0, 0
 
 	int16_t autoscale vvtPositionB1E;@@GAUGE_NAME_VVT_B1E@@;"deg",{1/@@PACK_MULT_ANGLE@@}, 0, 0, 0, 1
 	int16_t autoscale vvtPositionB2I;@@GAUGE_NAME_VVT_B2I@@;"deg",{1/@@PACK_MULT_ANGLE@@}, 0, 0, 0, 1
