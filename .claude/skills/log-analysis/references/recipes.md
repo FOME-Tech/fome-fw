@@ -47,6 +47,30 @@ Start at: `controllers/trigger/trigger_decoder.cpp` (wheel decoding, errors), `t
   history and collect unrelated codes; look numbers up in `obd_error_codes.h`.
 - **A datalog can't show edges.** For anything about tooth timing or where the cam tooth falls,
   ask for a composite logger capture (crank + cam) around the problem, plus the tune.
+- **Reading a composite log (TS "Trigger Logger" CSV).** One row per edge; `fome_log.py` doesn't
+  parse it, so use a short script. `PriLevel` is the **raw** crank level, before
+  `invertPrimaryTriggerSignal`, and every raw edge is logged, noise included. `Cam 1` is logged
+  **after** `invertCamVVTSignal`. `Sync` is sampled *before* the edge is decoded, so it turns on one
+  row after the edge that synced. The capture doesn't record the tune: check which edge polarity the
+  `Sync` transitions follow before assuming the settings match a datalog's.
+- **A VR input has one good edge.** One edge is the zero crossing (stable). The other moves with
+  amplitude and distorts the gap: on a 60-2 at cranking, one raw polarity gave gap ratios of 2.6-3.2,
+  the other about 2.0, below the decoder's 2.25 floor, so it never synced. Compute the gap ratio on
+  both raw polarities to see which one the sensor's wiring makes good.
+- **A VR sensor on a MAX992x input (Proteus, among others) must run with invert = false**, on crank
+  (`invertPrimaryTriggerSignal`) and cam (`invertCamVVTSignal`) alike. The raw rising edge is the
+  one the chip times at the zero crossing. If invert = false gives bad timing (wrong gap ratio, tooth
+  angle error), the sensor's +/- wires are swapped: fix the wiring, not the invert setting. Inverting
+  in software makes the decoder time the arming edge, which moves with amplitude. Invert = true with
+  a VR sensor on one of these inputs is itself a finding. The rule is for VR sensors only: a Hall
+  sensor gives two real edges and can be inverted. Multi-tooth cam patterns such as Bosch Quick
+  Start are usually Hall, so find out the sensor type before applying it to a cam, even when the cam
+  is wired to a "VR" input.
+- **VR chatter at cranking** shows as bursts of 0.05-0.15 ms pulses on a real edge. Each extra
+  pulse is an extra tooth, which drops crank sync. The doubled-edge filter
+  (`isToothExpectedNow`) only runs above 1000 RPM, so nothing rejects these while cranking. Check
+  whether they land on the slowest teeth (weak signal, coming up on compression) or follow the
+  ECU's outputs. With `Sync` = 0 nothing is firing, which rules out coil noise.
 
 ```
 fome_log.py segments LOG --where "RPM > 0" --show "Trg: Resync counter" "Trg: Fully synchronized" "Trg: Sync error counter"
