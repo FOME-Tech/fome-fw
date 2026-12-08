@@ -42,6 +42,7 @@ static void setDefaultTractionControl() {
 	tc.engineTorqueFloor = 0;
 	tc.engageRate = 0;	   // unlimited bite by default
 	tc.releaseRate = 2000; // axle Nm/s handback
+	tc.releaseHoldTime = 150;
 	tc.slipTargetMax = 25;
 
 	setLinearCurve(config->slipTargetSpeedBins, 0, 200, 1);
