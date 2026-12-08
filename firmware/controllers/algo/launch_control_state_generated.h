@@ -10,27 +10,24 @@ struct launch_control_state_s {
 	// Launch control: isLaunchCondition
 	// offset 0 bit 2
 	bool isLaunchCondition : 1 {};
-	// Launch control: isSwitchActivated
-	// offset 0 bit 3
-	bool isSwitchActivated : 1 {};
-	// Launch control: isClutchActivated
-	// offset 0 bit 4
-	bool isClutchActivated : 1 {};
-	// Launch control: isValidInputPin
-	// offset 0 bit 5
-	bool isValidInputPin : 1 {};
 	// Launch control: activateSwitchCondition
-	// offset 0 bit 6
+	// offset 0 bit 3
 	bool activateSwitchCondition : 1 {};
 	// Launch control: rpmCondition
-	// offset 0 bit 7
+	// offset 0 bit 4
 	bool rpmCondition : 1 {};
 	// Launch control: speedCondition
-	// offset 0 bit 8
+	// offset 0 bit 5
 	bool speedCondition : 1 {};
 	// Launch control: tpsCondition
-	// offset 0 bit 9
+	// offset 0 bit 6
 	bool tpsCondition : 1 {};
+	// offset 0 bit 7
+	bool unusedBit_0_7 : 1 {};
+	// offset 0 bit 8
+	bool unusedBit_0_8 : 1 {};
+	// offset 0 bit 9
+	bool unusedBit_0_9 : 1 {};
 	// offset 0 bit 10
 	bool unusedBit_0_10 : 1 {};
 	// offset 0 bit 11

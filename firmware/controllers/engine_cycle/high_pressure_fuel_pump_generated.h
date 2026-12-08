@@ -10,11 +10,11 @@ struct high_pressure_fuel_pump_s {
 	// offset 8
 	float fuel_requested_percent_pi = (float)0;
 	// offset 12 bit 0
-	bool noValve : 1 {};
-	// offset 12 bit 1
 	bool angleAboveMin : 1 {};
-	// offset 12 bit 2
+	// offset 12 bit 1
 	bool isHpfpInactive : 1 {};
+	// offset 12 bit 2
+	bool unusedBit_12_2 : 1 {};
 	// offset 12 bit 3
 	bool unusedBit_12_3 : 1 {};
 	// offset 12 bit 4
