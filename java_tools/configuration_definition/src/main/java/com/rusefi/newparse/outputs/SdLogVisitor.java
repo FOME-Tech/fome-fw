@@ -3,6 +3,7 @@ package com.rusefi.newparse.outputs;
 import com.rusefi.newparse.layout.BitGroupLayout;
 import com.rusefi.newparse.layout.EnumLayout;
 import com.rusefi.newparse.layout.ScalarLayout;
+import com.rusefi.newparse.layout.StructLayout;
 import com.rusefi.newparse.layout.StructNamePrefixer;
 import com.rusefi.newparse.parsing.FieldOptions;
 
@@ -43,8 +44,17 @@ public class SdLogVisitor extends OutputChannelVisitorBase {
     }
 
     @Override
+    public void visit(StructLayout struct, PrintStream ps, StructNamePrefixer prefixer, int offsetAdd, int[] arrayDims) {
+        if (struct.noLog) {
+            return;
+        }
+
+        super.visit(struct, ps, prefixer, offsetAdd, arrayDims);
+    }
+
+    @Override
     public void visit(ScalarLayout scalar, PrintStream ps, StructNamePrefixer prefixer, int offsetAdd, int[] arrayDims) {
-        if (scalar.name.startsWith("unused")) {
+        if (scalar.name.startsWith("unused") || scalar.noLog) {
             return;
         }
 
@@ -64,6 +74,10 @@ public class SdLogVisitor extends OutputChannelVisitorBase {
 
     @Override
     public void visit(EnumLayout e, PrintStream ps, StructNamePrefixer prefixer, int offsetAdd, int[] arrayDims) {
+        if (e.noLog) {
+            return;
+        }
+
         // Emit an enum as a plain integer channel (no scaling), matching the datalog.
         ps.print("\t{");
         ps.print(e.offset + offsetAdd);
@@ -78,13 +92,13 @@ public class SdLogVisitor extends OutputChannelVisitorBase {
     public void visit(BitGroupLayout bitGroup, PrintStream ps, StructNamePrefixer prefixer, int offsetAdd, int[] arrayDims) {
         // Emit each bit as its own single-bit field {wordOffset, bitIndex, label}, mirroring the ini
         // datalog's per-bit entries. The bit index must track every bit's position within the word, so
-        // unused bits still advance the counter even though they aren't emitted.
+        // unused and nolog bits still advance the counter even though they aren't emitted.
         int actualOffset = bitGroup.offset + offsetAdd;
 
         for (int i = 0; i < bitGroup.bits.size(); i++) {
             BitGroupLayout.BitLayout bit = bitGroup.bits.get(i);
 
-            if (bit.name.startsWith("unused")) {
+            if (bit.name.startsWith("unused") || bit.noLog) {
                 continue;
             }
 

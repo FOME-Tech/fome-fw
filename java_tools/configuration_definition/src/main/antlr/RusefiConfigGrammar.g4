@@ -26,6 +26,7 @@ Array: 'array';
 Scalar: 'scalar';
 Autoscale: 'autoscale';
 Autotemp: 'autotemp';
+NoLog: 'nolog';
 Resizable: 'resizable';
 
 ArrayDimensionSeparator: 'x';
@@ -96,9 +97,14 @@ fieldOptionsList
 
 arrayLengthSpec: numexpr (ArrayDimensionSeparator numexpr)?;
 
-scalarField: identifier (Autoscale Autotemp? | Autotemp Autoscale?)? identifier (fieldOptionsList)?;
-arrayField: identifier '[' arrayLengthSpec Iterate? ']' (Autoscale Autotemp? | Autotemp Autoscale?)? identifier SemicolonedString? (fieldOptionsList)?;
-bitField: Bit identifier (',' QuotedString ',' QuotedString)? ('(' 'comment' ':' QuotedString ')')? SemicolonedSuffix?;
+// Keywords between a field's type and its name, in any order. Each may appear at most once (checked by
+// the parser). nolog keeps an output channel out of the TS and SD datalogs while leaving it available
+// to gauges and Lua.
+fieldModifier: Autoscale | Autotemp | NoLog;
+
+scalarField: identifier fieldModifier* identifier (fieldOptionsList)?;
+arrayField: identifier '[' arrayLengthSpec Iterate? ']' fieldModifier* identifier SemicolonedString? (fieldOptionsList)?;
+bitField: Bit NoLog? identifier (',' QuotedString ',' QuotedString)? ('(' 'comment' ':' QuotedString ')')? SemicolonedSuffix?;
 
 unionField: 'union' ENDL+ fields 'end_union';
 

@@ -233,6 +233,66 @@ public class OutputsTest {
                 parseToSdLog(test, 0, "Boost"));
     }
 
+    private static final String NO_LOG_TEST =
+            "#define mode_e_enum \"a\", \"b\", \"c\"\n" +
+            "custom mode_e 1 bits, U08, @OFFSET@, [0:1], @@mode_e_enum@@\n" +
+            "struct_no_prefix total\n" +
+            "    struct pid_status_s\n" +
+            "    \tfloat iTerm;;\"v\", 1, 0, 0, 0, 4\n" +
+            "    end_struct\n" +
+            "bit nolog hiddenFlag;Hidden flag\n" +
+            "bit shownFlag;Shown flag\n" +
+            "float nolog hiddenScalar;Hidden scalar;\"v\", 1, 0, 0, 0, 1\n" +
+            "uint16_t autoscale nolog hiddenScaled;Hidden scaled;\"v\", 0.1, 0, 0, 0, 1\n" +
+            "uint8_t[2 iterate] nolog hiddenArray;Hidden array;\"v\", 1, 0, 0, 0, 0\n" +
+            "mode_e nolog hiddenEnum;Hidden enum\n" +
+            "\tpid_status_s nolog hiddenStatus\n" +
+            "\tpid_status_s[2 iterate] nolog hiddenStatuses\n" +
+            "float shownScalar;Shown scalar;\"v\", 1, 0, 0, 0, 1\n" +
+            "\tpid_status_s shownStatus\n" +
+            "end_struct\n";
+
+    @Test
+    public void noLogExcludedFromDatalog() throws IOException {
+        assertEquals(
+                "entry = shownFlag,\"Shown flag\",int,\"%d\"\n" +
+                "entry = shownScalar,\"Shown scalar\",float,\"%.1f\"\n" +
+                "entry = shownStatus_iTerm,\"shownStatus_iTerm\",float,\"%.4f\"\n",
+                parseToDatalogs(NO_LOG_TEST));
+    }
+
+    @Test
+    public void noLogExcludedFromSdLog() throws IOException {
+        // The nolog bit still takes bit 0, so shownFlag stays at bit 1; offsets are unchanged.
+        assertEquals(
+                "static constexpr LogField fields[] = {\n" +
+                "\t{packedTime, GAUGE_NAME_TIME, \"sec\", 0},\n" +
+                "\t{0, 1, \"Shown flag\"},\n" +
+                "\t{28, LogField::Type::F32, 1, \"Shown scalar\", \"v\", 1},\n" +
+                "\t{32, LogField::Type::F32, 1, \"shownStatus.iTerm\", \"v\", 4},\n",
+                parseToSdLog(NO_LOG_TEST, 0, null));
+    }
+
+    @Test
+    public void noLogKeptAsOutputChannel() throws IOException {
+        // nolog only affects the datalogs: every field is still an output channel at the same offset
+        assertEquals(
+                "hiddenFlag = bits, U32, 0, [0:0]\n" +
+                "shownFlag = bits, U32, 0, [1:1]\n" +
+                "hiddenScalar = scalar, F32, 4, \"v\", 1, 0\n" +
+                "hiddenScaled = scalar, U16, 8, \"v\", 0.1, 0\n" +
+                "hiddenArray1 = scalar, U08, 10, \"v\", 1, 0\n" +
+                "hiddenArray2 = scalar, U08, 11, \"v\", 1, 0\n" +
+                "hiddenEnum = scalar, U08, 12, \"\", 1, 0\n" +
+                "hiddenStatus_iTerm = scalar, F32, 16, \"v\", 1, 0\n" +
+                "hiddenStatuses1_iTerm = scalar, F32, 20, \"v\", 1, 0\n" +
+                "hiddenStatuses2_iTerm = scalar, F32, 24, \"v\", 1, 0\n" +
+                "shownScalar = scalar, F32, 28, \"v\", 1, 0\n" +
+                "shownStatus_iTerm = scalar, F32, 32, \"v\", 1, 0\n" +
+                "; total TS size = 36\n",
+                parseToOutputChannels(NO_LOG_TEST));
+    }
+
     @Test
     public void sensorStruct() throws IOException {
         String test = "struct_no_prefix total\n" +

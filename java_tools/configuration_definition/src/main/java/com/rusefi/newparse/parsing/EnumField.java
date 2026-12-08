@@ -7,8 +7,8 @@ public class EnumField extends PrototypeField {
     public final EnumValues values;
     public final FieldOptions options;
 
-    public EnumField(Type type, String enumType, String name, int endBit, EnumValues values, FieldOptions options) {
-        super(name);
+    public EnumField(Type type, String enumType, String name, int endBit, EnumValues values, FieldOptions options, boolean noLog) {
+        super(name, noLog);
 
         this.type = type;
         this.enumType = enumType;

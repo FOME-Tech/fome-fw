@@ -14,7 +14,20 @@ public class DatalogVisitor extends OutputChannelVisitorBase {
     }
 
     @Override
+    public void visit(StructLayout struct, PrintStream ps, StructNamePrefixer prefixer, int offsetAdd, int[] arrayDims) {
+        if (struct.noLog) {
+            return;
+        }
+
+        super.visit(struct, ps, prefixer, offsetAdd, arrayDims);
+    }
+
+    @Override
     public void visit(EnumLayout e, PrintStream ps, StructNamePrefixer prefixer, int offsetAdd, int[] arrayDims) {
+        if (e.noLog) {
+            return;
+        }
+
         // Output an enum as a scalar, since there's no TS support for enum output channels
         // Write the datalog entry as an integer, since there's no support for enums.
         ps.print("entry = ");
@@ -26,7 +39,7 @@ public class DatalogVisitor extends OutputChannelVisitorBase {
     }
 
     private void visit(ScalarLayout scalar, PrintStream ps, StructNamePrefixer prefixer, int offsetAdd, int idx) {
-        if (scalar.name.startsWith("unused")) {
+        if (scalar.name.startsWith("unused") || scalar.noLog) {
             return;
         }
 
@@ -75,7 +88,7 @@ public class DatalogVisitor extends OutputChannelVisitorBase {
         for (int i = 0; i < b.bits.size(); i++) {
             BitGroupLayout.BitLayout bit = b.bits.get(i);
 
-            if (bit.name.startsWith("unused")) {
+            if (bit.name.startsWith("unused") || bit.noLog) {
                 continue;
             }
 

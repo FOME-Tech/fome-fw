@@ -15,6 +15,7 @@ public class EnumLayout extends Layout {
     public final int endBit;
     public final EnumValues values;
     public final FieldOptions options;
+    public final boolean noLog;
 
     public EnumLayout(EnumField field) {
         this.name = field.name;
@@ -23,6 +24,7 @@ public class EnumLayout extends Layout {
         this.endBit = field.endBit;
         this.values = field.values;
         this.options = field.options;
+        this.noLog = field.noLog;
     }
 
     @Override

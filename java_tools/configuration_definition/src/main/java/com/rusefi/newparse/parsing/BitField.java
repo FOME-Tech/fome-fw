@@ -5,12 +5,14 @@ public class BitField {
     public final String comment;
     public final String trueValue;
     public final String falseValue;
+    public final boolean noLog;
 
-    public BitField(String name, String comment, String trueValue, String falseValue) {
+    public BitField(String name, String comment, String trueValue, String falseValue, boolean noLog) {
         this.name = name;
         this.comment = comment;
         this.trueValue = trueValue;
         this.falseValue = falseValue;
+        this.noLog = noLog;
     }
 
     @Override
