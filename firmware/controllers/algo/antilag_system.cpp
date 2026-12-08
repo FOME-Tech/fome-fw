@@ -13,9 +13,7 @@
 #include "fuel_math.h"
 
 bool AntilagSystemBase::isInsideALSSwitchCondition() {
-	isALSSwitchActivated = engineConfiguration->antiLagActivationMode == SWITCH_INPUT_ANTILAG;
-
-	if (isALSSwitchActivated) {
+	if (engineConfiguration->antiLagActivationMode == SWITCH_INPUT_ANTILAG) {
 		if (isBrainPinValid(engineConfiguration->ALSActivatePin)) {
 #if EFI_PROD_CODE
 			ALSActivatePinState =

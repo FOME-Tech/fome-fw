@@ -5,7 +5,6 @@ struct_no_prefix antilag_system_state_s
 	bit ALSMinCLTCondition
 	bit ALSMaxCLTCondition
 	bit ALSMaxThrottleIntentCondition
-	bit isALSSwitchActivated
 	bit ALSActivatePinState
 	bit ALSSwitchCondition
 
