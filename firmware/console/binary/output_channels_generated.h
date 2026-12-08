@@ -30,76 +30,75 @@ struct output_channels_s {
 	// offset 0 bit 2
 	bool triggerScopeReady : 1 {};
 	// offset 0 bit 3
-	bool antilagTriggered : 1 {};
-	// offset 0 bit 4
 	bool isO2HeaterOn : 1 {};
-	// offset 0 bit 5
+	// offset 0 bit 4
 	bool checkEngine : 1 {};
-	// offset 0 bit 6
+	// offset 0 bit 5
 	bool needBurn : 1 {};
 	// SD: MSD
-	// offset 0 bit 7
+	// offset 0 bit 6
 	bool sd_msd : 1 {};
 	// Harley ACR: Active
-	// offset 0 bit 8
+	// offset 0 bit 7
 	bool acrActive : 1 {};
 	// Tooth Logger Ready
-	// offset 0 bit 9
+	// offset 0 bit 8
 	bool toothLogReady : 1 {};
 	// Error: TPS1
-	// offset 0 bit 10
+	// offset 0 bit 9
 	bool isTpsError : 1 {};
 	// Error: CLT
-	// offset 0 bit 11
+	// offset 0 bit 10
 	bool isCltError : 1 {};
-	// Error: MAP
-	// offset 0 bit 12
-	bool isMapError : 1 {};
 	// Error: IAT
-	// offset 0 bit 13
+	// offset 0 bit 11
 	bool isIatError : 1 {};
 	// Error: Trigger
-	// offset 0 bit 14
+	// offset 0 bit 12
 	bool isTriggerError : 1 {};
 	// Error: Active
-	// offset 0 bit 15
+	// offset 0 bit 13
 	bool hasCriticalError : 1 {};
 	// Warning: Active
-	// offset 0 bit 16
+	// offset 0 bit 14
 	bool isWarnNow : 1 {};
 	// Error: Pedal
-	// offset 0 bit 17
+	// offset 0 bit 15
 	bool isPedalError : 1 {};
 	// Launch control: Triggered
-	// offset 0 bit 18
+	// offset 0 bit 16
 	bool launchTriggered : 1 {};
 	// Error: TPS2
-	// offset 0 bit 19
+	// offset 0 bit 17
 	bool isTps2Error : 1 {};
 	// Error: Injector Fault
-	// offset 0 bit 20
+	// offset 0 bit 18
 	bool injectorFault : 1 {};
 	// Error: Ignition Fault
-	// offset 0 bit 21
+	// offset 0 bit 19
 	bool ignitionFault : 1 {};
 	// isUsbConnected
 	// Original reason for this is to check if USB is connected from Lua
-	// offset 0 bit 22
+	// offset 0 bit 20
 	bool isUsbConnected : 1 {};
 	// DFCO: Active
-	// offset 0 bit 23
+	// offset 0 bit 21
 	bool dfcoActive : 1 {};
 	// Air: MAF airmass limited
-	// offset 0 bit 24
+	// offset 0 bit 22
 	bool mafAirmassLimited : 1 {};
 	// Fuel: First motion pulse
 	// The first cranking cycle was injected when the engine started to turn
-	// offset 0 bit 25
+	// offset 0 bit 23
 	bool crankingFirstMotionPulse : 1 {};
 	// Reboot required
 	// A setting burned since the ECU started only takes effect after it restarts
-	// offset 0 bit 26
+	// offset 0 bit 24
 	bool rebootRequired : 1 {};
+	// offset 0 bit 25
+	bool unusedBit_0_25 : 1 {};
+	// offset 0 bit 26
+	bool unusedBit_0_26 : 1 {};
 	// offset 0 bit 27
 	bool unusedBit_0_27 : 1 {};
 	// offset 0 bit 28
