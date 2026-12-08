@@ -5,15 +5,15 @@
 !
 
 struct_no_prefix output_channels_s
-	bit sd_present;SD: Present
-	bit sd_logging_internal;SD: Logging
-	bit triggerScopeReady
+	bit nolog sd_present;SD: Present
+	bit nolog sd_logging_internal;SD: Logging
+	bit nolog triggerScopeReady
 	bit isO2HeaterOn;
 	bit checkEngine;
-	bit needBurn;
-	bit sd_msd;SD: MSD
+	bit nolog needBurn;
+	bit nolog sd_msd;SD: MSD
 	bit acrActive;Harley ACR: Active
-	bit toothLogReady;Tooth Logger Ready
+	bit nolog toothLogReady;Tooth Logger Ready
 	bit isTpsError;Error: TPS1
 	bit isCltError;Error: CLT
 	bit isIatError;Error: IAT
@@ -25,7 +25,7 @@ struct_no_prefix output_channels_s
 	bit isTps2Error;Error: TPS2
 	bit injectorFault;Error: Injector Fault
 	bit ignitionFault;Error: Ignition Fault
-	bit isUsbConnected;isUsbConnected\nOriginal reason for this is to check if USB is connected from Lua
+	bit nolog isUsbConnected;
 	bit dfcoActive;DFCO: Active
 	bit mafAirmassLimited;Air: MAF airmass limited
 	bit crankingFirstMotionPulse;Fuel: First motion pulse\nThe first cranking cycle was injected when the engine started to turn
@@ -48,7 +48,7 @@ struct_no_prefix output_channels_s
 
 ! Throttles etc
 	int16_t autoscale TPSValue;@@GAUGE_NAME_TPS@@;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 0, 2
-	uint16_t tpsADC;;"ADC", 1, 0, 0, 0, 0
+	uint16_t nolog tpsADC;;"ADC", 1, 0, 0, 0, 0
 	int16_t autoscale TPS2Value;@@GAUGE_NAME_TPS2@@;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 0, 2
 	int16_t autoscale throttlePedalPosition;@@GAUGE_NAME_THROTTLE_PEDAL@@;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 0, 2
 
@@ -107,7 +107,7 @@ struct_no_prefix output_channels_s
 
 ! todo: this not needed in light of TS_SIGNATURE but rusEFI console still uses it. Need to migrate
 ! rusEFI console from TS_FILE_VERSION to TS_SIGNATURE :(
-	uint32_t tsConfigVersion;;"", 1, 0, 0, 0, 0
+	uint32_t nolog tsConfigVersion;;"", 1, 0, 0, 0, 0
 
 	int16_t autoscale highFuelPressure;@@GAUGE_NAME_FUEL_PRESSURE_HIGH@@;"bar",{1/@@PACK_MULT_HIGH_PRESSURE@@}, 0, 0, 0, 0
 	int16_t autoscale fuelTankLevel;Fuel level;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 0, 0
@@ -162,8 +162,8 @@ struct_no_prefix output_channels_s
 	uint8_t luaInvocationCounter;Lua: Tick counter;"count",1, 0, 0, 0, 0
 
 
-	uint8_t widebandUpdateProgress;;"%", 1, 0, 0, 100, 0
-	uint8_t widebandUpdateState;;"", 1, 0, 0, 0, 0
+	uint8_t nolog widebandUpdateProgress;;"%", 1, 0, 0, 100, 0
+	uint8_t nolog widebandUpdateState;;"", 1, 0, 0, 0, 0
 	uint8_t orderingErrorCounter;;"",1, 0, 0, 0, 0
 
 	int8_t internalMcuTemperature;@@GAUGE_NAME_ECU_TEMPERATURE@@;"C",1, 0, 0, 0, 0
@@ -211,9 +211,9 @@ struct_no_prefix output_channels_s
 	! back to TunerStudio, getting around the problem of setting values on the controller without TS's knowledge.
 	! The ECU simply has to sequentially set a mode/value, wait briefly, then repeat until all the values
 	! it wants to send have been sent.
-	float calibrationValue;;"", 1, 0, 0, 0, 0
-	float calibrationValue2;;"", 1, 0, 0, 0, 0
-	uint8_t calibrationMode;;"", 1, 0, 0, 0, 0
+	float nolog calibrationValue;;"", 1, 0, 0, 0, 0
+	float nolog calibrationValue2;;"", 1, 0, 0, 0, 0
+	uint8_t nolog calibrationMode;;"", 1, 0, 0, 0, 0
 
 	uint8_t schedulingUsedCount;;"", 1, 0, 0, 0, 0
 
@@ -246,7 +246,7 @@ struct_no_prefix output_channels_s
 
 	uint16_t instantRpm;;"rpm", 1, 0, 0, 0, 0
 
-	uint16_t testBenchIter;;"count",1, 0, 0, 0, 0
+	uint16_t nolog testBenchIter;;"count",1, 0, 0, 0, 0
 
 	uint16_t autoscale fallbackMap;;"kPa", 0.1, 0, 0, 1000, 1
 
