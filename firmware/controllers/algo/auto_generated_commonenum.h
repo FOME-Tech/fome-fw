@@ -1,3 +1,14 @@
+constexpr inline const char* getDrivenSlipMode(DrivenSlipMode value) {
+	switch (value) {
+		case DrivenSlipMode::Average:
+			return "Average";
+		case DrivenSlipMode::Fastest:
+			return "Fastest";
+		case DrivenSlipMode::SameSide:
+			return "SameSide";
+	}
+	return "unknown";
+}
 constexpr inline const char* getDtcSeverity(DtcSeverity value) {
 	switch (value) {
 		case DtcSeverity::Ignore:
