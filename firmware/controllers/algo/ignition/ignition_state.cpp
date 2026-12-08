@@ -124,7 +124,7 @@ void IgnitionState::updateAdvanceCorrections(float engineLoad) {
 
 #if EFI_SHAFT_POSITION_INPUT && EFI_IDLE_CONTROL
 	float instantRpm = engine->triggerCentral.instantRpm.getInstantRpm();
-	float rpmRate = engine->rpmCalculator.getRpmAcceleration();
+	float rpmRate = Sensor::getRate(SensorType::Rpm).value_or(0);
 	timingPidCorrection = engine->module<IdleController>()->getIdleTimingAdjustment(instantRpm, rpmRate);
 #endif // EFI_SHAFT_POSITION_INPUT && EFI_IDLE_CONTROL
 

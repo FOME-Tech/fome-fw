@@ -64,11 +64,13 @@ public:
 	// Invalidate the stored value.
 	void invalidate() {
 		m_result = unexpected;
+		onInvalidate();
 	}
 
 	// Invalidate the stored value with an error code
 	void invalidate(UnexpectedCode why) {
 		m_result = why;
+		onInvalidate();
 	}
 
 	// A new reading is available: set and validate a new value for the sensor.
@@ -76,6 +78,7 @@ public:
 		// Set value before valid - so we don't briefly have the valid bit set on an invalid value
 		m_result = value;
 		m_lastUpdate = timestamp;
+		onNewValue(value, timestamp);
 	}
 
 	void showInfo(const char*) const override {}
@@ -88,6 +91,10 @@ protected:
 	efidur_t getTimeoutPeriod() const {
 		return m_timeoutPeriod;
 	}
+
+	// Hooks for a subclass that tracks something across readings, such as RateSensor
+	virtual void onNewValue(float /*value*/, efitick_t /*timestamp*/) {}
+	virtual void onInvalidate() {}
 
 private:
 	SensorResult m_result;

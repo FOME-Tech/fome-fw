@@ -532,3 +532,65 @@ TEST(TractionControl, HoldRestartsWhenSlipReturns) {
 		lastHooked = tc.axleTorqueLimit;
 	}
 }
+
+// Slip rate comes from the wheel sensors' own rates, combined the same way as the slip itself
+TEST(TractionControl, SlipRateFromWheelRates) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configureTc(10);
+	// Front-driven: LF/RF driven, LR/RR reference
+	Sensor::setMockValue(SensorType::WheelSpeedLF, 60);
+	Sensor::setMockValue(SensorType::WheelSpeedRF, 50);
+	Sensor::setMockValue(SensorType::WheelSpeedLR, 50);
+	Sensor::setMockValue(SensorType::WheelSpeedRR, 50);
+	Sensor::setMockRate(SensorType::WheelSpeedLF, 40);
+	Sensor::setMockRate(SensorType::WheelSpeedRF, 20);
+	Sensor::setMockRate(SensorType::WheelSpeedLR, 4);
+	Sensor::setMockRate(SensorType::WheelSpeedRR, 6);
+
+	TractionController tc;
+
+	// Average: (40 + 20) / 2 - (4 + 6) / 2
+	engineConfiguration->tractionControl.drivenSlipMode = DrivenSlipMode::Average;
+	EXPECT_NEAR(tc.getSlip().Value.slipSpeedRate.value_or(0), 25, 1e-3);
+
+	// Fastest: the faster wheel's rate, LF
+	engineConfiguration->tractionControl.drivenSlipMode = DrivenSlipMode::Fastest;
+	EXPECT_NEAR(tc.getSlip().Value.slipSpeedRate.value_or(0), 35, 1e-3);
+
+	// Same side: the left side slips more, LF against LR
+	engineConfiguration->tractionControl.drivenSlipMode = DrivenSlipMode::SameSide;
+	EXPECT_NEAR(tc.getSlip().Value.slipSpeedRate.value_or(0), 36, 1e-3);
+
+	// A wheel without a rate: no slip rate
+	Sensor::resetMockValue(SensorType::WheelSpeedLR);
+	Sensor::setMockValue(SensorType::WheelSpeedLR, 50);
+	auto slip = tc.getSlip();
+	ASSERT_TRUE(slip.Valid);
+	EXPECT_FALSE(slip.Value.slipSpeedRate.Valid);
+}
+
+// Slip growing fast bites harder through D; the logged slip rate is the wheels' rate
+TEST(TractionControl, DTermUsesSlipRate) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configureTc(10);
+	engineConfiguration->tractionControl.slipPid.dFactor = 5;
+	detectGear(2, 4);
+	setWheels(60, 50); // 20% slip
+
+	auto firstLimit = [](float drivenRate) {
+		Sensor::setMockRate(SensorType::WheelSpeedLF, drivenRate);
+		Sensor::setMockRate(SensorType::WheelSpeedRF, drivenRate);
+		Sensor::setMockRate(SensorType::WheelSpeedLR, 0);
+		Sensor::setMockRate(SensorType::WheelSpeedRR, 0);
+
+		TractionController tc;
+		auto limit = tc.getTorqueLimit(200).value_or(-1);
+		EXPECT_NEAR(tc.slipRate, drivenRate, 0.1);
+		return limit;
+	};
+
+	float steady = firstLimit(0);
+	float growing = firstLimit(50);
+	// D = 5 axle-Nm per kph/s * 50 kph/s = 250 axle-Nm, 31.25 engine-Nm at ratio 8
+	EXPECT_NEAR(steady - growing, 250 / 8.0f, 0.5);
+}

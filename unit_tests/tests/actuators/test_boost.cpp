@@ -113,6 +113,40 @@ TEST(BoostControl, TestClosedLoop) {
 	EXPECT_FLOAT_EQ(0, bc.getClosedLoop(150, 175).value_or(-1000));
 }
 
+// Averaged MAP updates slower than the boost loop, so D comes from MAP's own rate of change
+TEST(BoostControl, DTermFromMapRate) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	BoostController bc;
+
+	pid_s pidCfg = {
+			0,
+			0,
+			0.1f, // D only
+			0,	  // no offset
+			-100,
+			100, // min/max output
+			0	 // alignment pad
+	};
+
+	bc.init(nullptr, nullptr, nullptr, &pidCfg);
+	engineConfiguration->boostType = CLOSED_LOOP;
+	engineConfiguration->minimumBoostClosedLoopMap = 75;
+	Sensor::setMockValue(SensorType::Rpm, 3000);
+	Sensor::setMockValue(SensorType::Map, 140);
+
+	// MAP rising at 200 kPa/s: error falling at 200/s, D = 0.1 * -200
+	Sensor::setMockRate(SensorType::Map, 200);
+	EXPECT_NEAR(-20, bc.getClosedLoop(150, 140).value_or(-1000), 1e-3);
+	// Held while MAP's reading doesn't change: not zero between readings
+	EXPECT_NEAR(-20, bc.getClosedLoop(150, 140).value_or(-1000), 1e-3);
+
+	// Without a MAP rate, the PID differentiates the error itself: unchanged error, no D
+	Sensor::resetMockValue(SensorType::Map);
+	Sensor::setMockValue(SensorType::Map, 140);
+	EXPECT_NEAR(0, bc.getClosedLoop(150, 140).value_or(-1000), 1e-3);
+}
+
 TEST(BoostControl, SetOutput) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 

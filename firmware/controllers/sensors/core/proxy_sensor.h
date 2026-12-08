@@ -29,6 +29,10 @@ private:
 		return Sensor::get(m_proxiedSensor);
 	}
 
+	SensorResult getRate() const override {
+		return Sensor::getRate(m_proxiedSensor);
+	}
+
 	bool hasSensor() const override {
 		// query if the underlying sensor exists
 		return Sensor::hasSensor(m_proxiedSensor);

@@ -11,7 +11,7 @@
 
 #if EFI_CAN_SUPPORT
 #include "can.h"
-#include "stored_value_sensor.h"
+#include "rate_sensor.h"
 
 static bool isInit = false;
 
@@ -247,10 +247,12 @@ static expected<bool> tryDecodeBrake(can_vss_nbc_e type, const CANRxFrame& frame
 }
 
 static StoredValueSensor canSpeed(SensorType::VehicleSpeed, MS2NT(500));
-static StoredValueSensor wssLf(SensorType::WheelSpeedLF, MS2NT(500));
-static StoredValueSensor wssRf(SensorType::WheelSpeedRF, MS2NT(500));
-static StoredValueSensor wssLr(SensorType::WheelSpeedLR, MS2NT(500));
-static StoredValueSensor wssRr(SensorType::WheelSpeedRR, MS2NT(500));
+// Wheel speeds track their rate of change for traction control
+static constexpr efidur_t wheelRateInterval = MS2NT(50);
+static RateSensor<StoredValueSensor> wssLf(wheelRateInterval, SensorType::WheelSpeedLF, MS2NT(500));
+static RateSensor<StoredValueSensor> wssRf(wheelRateInterval, SensorType::WheelSpeedRF, MS2NT(500));
+static RateSensor<StoredValueSensor> wssLr(wheelRateInterval, SensorType::WheelSpeedLR, MS2NT(500));
+static RateSensor<StoredValueSensor> wssRr(wheelRateInterval, SensorType::WheelSpeedRR, MS2NT(500));
 
 static bool brakeSwitchState = false;
 static Timer brakeSwitchTimer;

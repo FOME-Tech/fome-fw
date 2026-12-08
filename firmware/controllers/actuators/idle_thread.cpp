@@ -382,7 +382,7 @@ float IdleController::getIdlePosition(float rpm, float rpmRate) {
 void IdleController::onFastCallback() {
 #if EFI_SHAFT_POSITION_INPUT
 	float position = getIdlePosition(
-			engine->triggerCentral.instantRpm.getInstantRpm(), engine->rpmCalculator.getRpmAcceleration());
+			engine->triggerCentral.instantRpm.getInstantRpm(), Sensor::getRate(SensorType::Rpm).value_or(0));
 	applyIACposition(position);
 #endif // EFI_SHAFT_POSITION_INPUT
 }

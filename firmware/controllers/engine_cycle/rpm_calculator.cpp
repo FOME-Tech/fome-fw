@@ -42,10 +42,6 @@ static bool shouldUseInstantRpm() {
 #endif // EFI_SHAFT_POSITION_INPUT
 }
 
-float RpmCalculator::getRpmAcceleration() const {
-	return rpmRate;
-}
-
 bool RpmCalculator::isStopped() const {
 	// Spinning-up with zero RPM means that the engine is not ready yet, and is treated as 'stopped'.
 	return state == STOPPED || (state == SPINNING_UP && cachedRpmValue == 0);

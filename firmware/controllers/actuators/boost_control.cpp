@@ -152,6 +152,12 @@ percent_t BoostController::getClosedLoopImpl(float target, float manifoldPressur
 		return 0;
 	}
 
+	if (auto mapRate = Sensor::getRate(SensorType::Map)) {
+		m_pid.setDTermOverride(-mapRate.Value);
+	} else {
+		m_pid.setDTermOverride(unexpected);
+	}
+
 	return m_pid.getOutput(target, manifoldPressure, FAST_CALLBACK_PERIOD_MS / 1000.0f);
 }
 

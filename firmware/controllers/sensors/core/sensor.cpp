@@ -50,6 +50,20 @@ public:
 		m_sensor = nullptr;
 	}
 
+	// The sensor's own rate. The caller has already checked the reading is valid.
+	SensorResult getRate() const {
+		if (m_useMock) {
+			// A mocked reading has no rate unless one was mocked too
+			return unexpected;
+		}
+
+		if (const Sensor* s = m_sensor) {
+			return s->getRate();
+		}
+
+		return UnexpectedCode::Configuration;
+	}
+
 	SensorResult get() const {
 		// Check if mock
 		if (m_useMock) {
@@ -128,6 +142,31 @@ private:
 
 static SensorRegistryEntry s_sensorRegistry[static_cast<size_t>(SensorType::PlaceholderLast)] = {};
 
+// Mocked rates are rare (a few per test), so they live in a small table rather than costing every
+// registry entry
+struct MockRate {
+	SensorType type = SensorType::Invalid;
+	float rate = 0;
+};
+
+static MockRate s_mockRates[4];
+
+static MockRate* findMockRate(SensorType type) {
+	for (auto& m : s_mockRates) {
+		if (m.type == type) {
+			return &m;
+		}
+	}
+
+	return nullptr;
+}
+
+static void resetMockRate(SensorType type) {
+	if (auto m = findMockRate(type)) {
+		*m = {};
+	}
+}
+
 bool Sensor::Register() {
 	return s_sensorRegistry[getIndex()].Register(this);
 }
@@ -146,6 +185,10 @@ void Sensor::unregister() {
 		auto& entry = s_sensorRegistry[i];
 
 		entry.reset();
+	}
+
+	for (auto& m : s_mockRates) {
+		m = {};
 	}
 
 	// And forget the latest stall, which would otherwise shorten the age of readings from before it
@@ -185,6 +228,26 @@ void Sensor::unregister() {
 	return entry->get();
 }
 
+/*static*/ SensorResult Sensor::getRate(SensorType type) {
+	const auto entry = getEntryForType(type);
+
+	if (!entry) {
+		return UnexpectedCode::Configuration;
+	}
+
+	// No rate without a valid reading
+	auto value = entry->get();
+	if (!value) {
+		return value;
+	}
+
+	if (auto mock = findMockRate(type)) {
+		return mock->rate;
+	}
+
+	return entry->getRate();
+}
+
 /*static*/ float Sensor::getRaw(SensorType type) {
 	const auto entry = getEntryForType(type);
 
@@ -219,18 +282,45 @@ void Sensor::setInvalidMockValue(SensorType type) {
 	}
 }
 
+/*static*/ void Sensor::setMockRate(SensorType type, float rate) {
+	if (type == SensorType::Invalid) {
+		return;
+	}
+
+	auto m = findMockRate(type);
+
+	if (!m) {
+		// Take a free slot
+		m = findMockRate(SensorType::Invalid);
+	}
+
+	if (!m) {
+		firmwareError("Too many mocked sensor rates");
+		return;
+	}
+
+	m->type = type;
+	m->rate = rate;
+}
+
 /*static*/ void Sensor::resetMockValue(SensorType type) {
 	auto entry = getEntryForType(type);
 
 	if (entry) {
 		entry->resetMock();
 	}
+
+	resetMockRate(type);
 }
 
 /*static*/ void Sensor::resetAllMocks() {
 	// Reset all mocks
 	for (size_t i = 0; i < efi::size(s_sensorRegistry); i++) {
 		s_sensorRegistry[i].resetMock();
+	}
+
+	for (auto& m : s_mockRates) {
+		m = {};
 	}
 }
 

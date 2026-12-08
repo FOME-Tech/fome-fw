@@ -3,6 +3,7 @@
 #include "adc_subscription.h"
 #include "linear_func.h"
 #include "fallback_sensor.h"
+#include "rate_sensor.h"
 #include "functional_sensor.h"
 
 static LinearFunc baroConverter;
@@ -19,8 +20,13 @@ static FunctionalSensor throttleInletPress(SensorType::ThrottleInletPressure, MS
 // lowest reasonable idle is maybe 600 rpm
 // one sample per cycle (1 cylinder, or "sample one cyl" mode) gives a period of 100ms
 // add some margin -> 200ms timeout for fast MAP sampling
-MapAverager fastMapSensor(SensorType::MapFast, MS2NT(200));
-MapAverager fastMapSensor2(SensorType::MapFast2, MS2NT(200));
+//
+// Fast MAP tracks its rate of change, for the boost D term. It updates once per cylinder event, and
+// cylinders read slightly differently: 50 ms spans a whole engine cycle above 2400 rpm, so those
+// differences mostly cancel out where boost control runs.
+static constexpr efidur_t mapRateInterval = MS2NT(50);
+static RateSensor<MapAverager> fastMapSensor(mapRateInterval, SensorType::MapFast, MS2NT(200));
+static RateSensor<MapAverager> fastMapSensor2(mapRateInterval, SensorType::MapFast2, MS2NT(200));
 
 MapAverager& getMapAvg(size_t idx) {
 	return idx == 0 ? fastMapSensor : fastMapSensor2;
