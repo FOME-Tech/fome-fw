@@ -8,7 +8,6 @@ struct_no_prefix output_channels_s
 	bit sd_present;SD: Present
 	bit sd_logging_internal;SD: Logging
 	bit triggerScopeReady
-	bit antilagTriggered
 	bit isO2HeaterOn;
 	bit checkEngine;
 	bit needBurn;
@@ -17,7 +16,6 @@ struct_no_prefix output_channels_s
 	bit toothLogReady;Tooth Logger Ready
 	bit isTpsError;Error: TPS1
 	bit isCltError;Error: CLT
-	bit isMapError;Error: MAP
 	bit isIatError;Error: IAT
 	bit isTriggerError;Error: Trigger
 	bit hasCriticalError;Error: Active

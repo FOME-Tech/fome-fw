@@ -2,12 +2,10 @@ struct_no_prefix idle_state_s
 	custom percent_t 4 scalar, F32, @OFFSET@, "", 1, 0, 0, 100, 2
 
 	bit mightResetPid;mightResetPid\nThe idea of 'mightResetPid' is to reset PID only once - each time when TPS > idlePidDeactivationTpsThreshold.
-	bit wasResetPid;wasResetPid\nThis is needed to slowly turn on the PID back after it was reset.
 
 	bit isCranking;cranking
 	bit isIacTableForCoasting
 	bit notIdling
-	bit isBlipping
 	bit isIdleCoasting;coasting
 	bit isIdleClosedLoop;Closed loop active
 
@@ -28,7 +26,4 @@ struct_no_prefix idle_state_s
 
 	! Final output
 	percent_t currentIdlePosition;Position;"%", 1, 0, 0, 0, 1
-
-	uint16_t idleTargetAirmass;Target airmass;"mg", 1, 0, 0, 0, 0
-	uint16_t autoscale idleTargetFlow;Target airflow;"kg/h", 0.01, 0, 0, 0, 2
 end_struct
