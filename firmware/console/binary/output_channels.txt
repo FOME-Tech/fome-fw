@@ -153,8 +153,6 @@ struct_no_prefix output_channels_s
 	uint16_t engineRunTime;;"sec", 1, 0, 0, 0, 1
 	uint16_t autoscale distanceTraveled;;"km", 0.1, 0, 0, 0, 1
 
-	uint16_t autoscale wallFuelAmount;Fuel: Wall amount;"mg",{1/@@PACK_MULT_FUEL_MASS@@}, 0, 0, 0, 3
-	int16_t autoscale wallFuelCorrectionValue;Fuel: Wall correction;"mg",{1/@@PACK_MULT_FUEL_MASS@@}, 0, 0, 0, 3
 
 ! Lua
 	float[LUA_GAUGE_COUNT iterate] luaGauges;Lua: Gauge;"value",1, 0, 0, 50000, 3

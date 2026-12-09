@@ -1,4 +1,4 @@
 struct_no_prefix wall_fuel_state_s
-	float wallFuelCorrection;Wall fuel correction;"g", 1, 0, 0, 0, 4
-	float wallFuel;Wall fuel amount;"g", 1, 0, 0, 0, 4
+	float wallFuelCorrection;Fuel: Wall correction;"mg", 1000, 0, 0, 0, 3
+	float wallFuel;Fuel: Wall amount;"mg", 1000, 0, 0, 0, 3
 end_struct
