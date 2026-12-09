@@ -255,7 +255,7 @@ end_struct
 
 struct cranking_parameters_s
 uint16_t autoscale baseFuel;Fuel mass per cylinder per engine cycle while cranking, before the cranking CLT, duration and TPS multipliers. A reasonable start is 60 mg per litre of cylinder displacement, e.g. 30 mg for a 2 litre four cylinder.;"mg", 0.1, 0, 0, 500, 1
-int16_t rpm;This sets the RPM limit below which the ECU will use cranking fuel and ignition logic, typically this is around 350-450rpm.;"RPM", 1, 0, 0, 3000, 0
+int16_t rpm;Below this RPM the ECU uses cranking fuel and ignition. Once RPM passes it, the engine counts as running until it stops, even if RPM drops back below. Keep it a few hundred RPM below the lowest idle speed.;"RPM", 1, 0, 0, 3000, 0
 end_struct
 
 #define vvt_mode_e_enum "Inactive", "Single Tooth", "Toyota 3 Tooth", "Miata NB2", "Miata NA CMP", "Bosch Quick Start", "4/1", "ST 170", "Ford Barra 3+1", "Nissan VQ", "Honda K Intake", "Nissan MR18", "Mitsu 3A92", "VTwin by MAP", "Mitsu 6G75", "Mazda Skyactiv", "Honda K Exhaust", "Mitsubishi 4G92/93/94", "Mitsubishi 4G63", "Mazda L", "Honda K24Z Exhaust", "Honda J 6-2"
@@ -989,7 +989,7 @@ custom pin_mode_e 1 bits, U08, @OFFSET@, [0:6], @@pin_mode_e_enum@@
 	float tachPulseDuractionMs;Tach pulse high time in ms, or duty cycle as a fraction (0.5 = 50%) in 'Duty cycle' mode.;"", 1, 0, 0, 100, 2
 
 	
-	float wwaeTau;Length of time the deposited wall fuel takes to dissipate after the start of acceleration. ;"Seconds", 1, 0, 0, 3, 2
+	float wwaeTau;Evaporation time constant of the fuel film on the port walls. Larger means the film holds on to its fuel for longer. Applies all the time, not only after a throttle change. Below 0.01 disables wall wetting.;"Seconds", 1, 0, 0, 3, 2
 	pid_s alternatorControl;
 	pid_s etb;
 	brain_input_pin_e turboSpeedSensorInputPin;
@@ -1004,7 +1004,7 @@ int16_t tps2Max;Second throttle body, full throttle, 1 volt = 200 units;"ADC", 1
 	uint16_t autoscale multisparkSparkDuration;How long to wait for the spark to fire before recharging the coil for another spark.;"ms", 0.001, 0, 0, 3, 2
 	uint16_t autoscale multisparkDwell;This sets the dwell time for subsequent sparks. The main spark's dwell is set by the dwell table.;"ms", 0.001, 0, 0, 3, 2
 	pid_s idleRpmPid
-	float wwaeBeta;0 = No fuel settling on port walls 1 = All the fuel settling on port walls setting this to 0 disables the wall wetting enrichment. ;"Fraction", 1, 0, 0, 1, 2
+	float wwaeBeta;Fraction of each injection that lands on the port walls. 0 = none, 1 = all of it. Below 0.01 disables wall wetting.;"Fraction", 1, 0, 0, 1, 2
 
 	float throttlePedalUpVoltage;Primary pedal sensor voltage with the pedal released.;"volts", 1, 0, -6, 6, 2
 	float throttlePedalWOTVoltage;Primary pedal sensor voltage with the pedal fully pressed.;"volts", 1, 0, -6, 6, 2
