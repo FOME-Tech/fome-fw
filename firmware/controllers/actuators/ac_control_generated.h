@@ -4,7 +4,7 @@ struct ac_control_s {
 	// Switch state
 	// offset 0 bit 0
 	bool acButtonState : 1 {};
-	// Pressure switch state
+	// Pressure OK
 	// offset 0 bit 1
 	bool acPressureSwitchState : 1 {};
 	// Enabled
