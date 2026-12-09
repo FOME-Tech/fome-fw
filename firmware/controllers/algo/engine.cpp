@@ -197,9 +197,8 @@ void Engine::updateSwitchInputs() {
 			acController.acButtonState = currentState;
 			acController.timeSinceStateChange.reset();
 		}
-		if (hasAcPressure()) {
-			acController.acPressureSwitchState = getAcPressure();
-		}
+		// With no pressure switch configured, pressure is assumed OK
+		acController.acPressureSwitchState = !hasAcPressure() || getAcPressure();
 	}
 
 	engine->engineState.brakePedalState = getBrakePedalState();

@@ -927,7 +927,7 @@ bit twoStroke,"Two Stroke","Four Stroke";Select Two Stroke for a two-stroke engi
 bit skippedWheelOnCam,"On camshaft","On crankshaft";Whether the primary trigger wheel turns at camshaft speed (once per engine cycle) or crankshaft speed. Only used for wheels where the location is not implied by the trigger type.
 
 	switch_input_pin_e acSwitch;A/C button input;
-	switch_input_pin_e acPressureSwitch;A/C pressure switch input;
+	switch_input_pin_e acPressureSwitch;A/C pressure switch input. Active when refrigerant pressure is in range. When inactive, the A/C compressor and A/C idle bump are disabled.;
 	adc_channel_e vRefAdcChannel;
 
 	bit isInjectionEnabled;Enable fuel injection. When off, fuel is cut and no injectors fire.

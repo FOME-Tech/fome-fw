@@ -457,7 +457,7 @@ TEST(idle_v2, runningFanAcBump) {
 	// engineConfiguration->acSwitch = Gpio::Unassigned;
 	// setMockState(engineConfiguration->acPressureSwitch, false);
 	engineConfiguration->acPressureSwitch = Gpio::Unassigned;
-	engine->module<AcController>()->acPressureSwitchState = false;
+	engine->module<AcController>()->acPressureSwitchState = true;
 	// End A/C Pressure Switch testing
 
 	// Turn the fan on!

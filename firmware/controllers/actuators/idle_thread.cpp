@@ -30,7 +30,7 @@ IIdleTargetController::TargetInfo IdleTargetController::getTargetRpm(float clt) 
 	// Why do we bump based on button not based on actual A/C relay state?
 	// Because AC output has a delay to allow idle bump to happen first, so that the airflow increase gets a head start
 	// on the load increase alternator duty cycle has a similar logic
-	targetRpmAcBump = (!hasAcPressure() || engine->module<AcController>().unmock().acPressureSwitchState) &&
+	targetRpmAcBump = engine->module<AcController>().unmock().acPressureSwitchState &&
 									  engine->module<AcController>().unmock().acButtonState
 							? engineConfiguration->acIdleRpmBump
 							: 0;
@@ -178,7 +178,7 @@ percent_t IdleController::getRunningOpenLoop(float clt) {
 	openLoopBase = running;
 
 	// Now we bump it by the AC/fan amount if necessary
-	openLoopAcBump = (!hasAcPressure() || engine->module<AcController>().unmock().acPressureSwitchState) &&
+	openLoopAcBump = engine->module<AcController>().unmock().acPressureSwitchState &&
 									 engine->module<AcController>().unmock().acButtonState
 						   ? engineConfiguration->acIdleExtraOffset
 						   : 0;

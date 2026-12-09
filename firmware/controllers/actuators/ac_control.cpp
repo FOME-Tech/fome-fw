@@ -49,7 +49,7 @@ bool AcController::getAcState() {
 		return false;
 	}
 
-	if (hasAcPressure() && !getAcPressure()) {
+	if (!acPressureSwitchState) {
 		return false;
 	}
 
