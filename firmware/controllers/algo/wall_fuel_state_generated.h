@@ -2,11 +2,11 @@
 #include "rusefi_types.h"
 struct wall_fuel_state_s {
 	// Wall fuel correction
-	// mg
+	// g
 	// offset 0
 	float wallFuelCorrection = (float)0;
 	// Wall fuel amount
-	// mg
+	// g
 	// offset 4
 	float wallFuel = (float)0;
 };
