@@ -1,12 +1,28 @@
 ---
+name: wiki
 description: Update the FOME wiki after a user-facing change (behaviour, settings, TunerStudio labels or dialogs, new feature, removal)
 ---
 
 # Update the Wiki
 
 After a user-facing change to the firmware, update the pages on the FOME wiki that describe it, so they
-don't drift. The wiki source is a separate repo (github.com/FOME-Tech/wiki), usually checked out next to
-this one at `../wiki`. Pages are under `docs/`. If it isn't there, ask where it is.
+don't drift. The wiki source is a separate repo (github.com/FOME-Tech/wiki). Pages are under `docs/`.
+
+## Find the wiki checkout
+
+The wiki isn't a submodule, and where it's checked out differs between machines. Its location is stored in
+`.claude/skills/wiki/wiki-path.local` (relative to the fome-fw root): one line, an absolute path. That file is
+gitignored, so each checkout has its own.
+
+1. If the file exists, read the path from it. Check it's the wiki: `<path>/docusaurus.config.ts` and
+   `<path>/docs/98-How-to-edit-wiki.md` both exist.
+2. If the file is missing, or the path fails that check, **ask the user** where the wiki checkout is. Don't
+   guess, and don't search the filesystem or try likely paths like `../wiki`. If they don't have one, they
+   can clone github.com/FOME-Tech/wiki; ask where they put it.
+3. Run the same check on the path they give, then write it to the file as an absolute path, replacing any old
+   value.
+
+Below, `<wiki>` means that path. Pass it to every `wiki-chunk` agent you dispatch.
 
 ## What needs a docs update
 
@@ -25,8 +41,8 @@ There's no mapping file, so work it out from the change:
 1. Start from the diff: `git diff` for uncommitted work, or `git show <commit>` / `git diff <base>..HEAD`.
 2. For each changed config field, find its TS dialog in `firmware/tunerstudio/tunerstudio.template.ini`.
    If the dialog has a `topicHelp`, follow it to the `help = ...` block and its
-   `webHelp = "https://wiki.fome.tech/r/<slug>"`. The slug's target page is in `../wiki/docusaurus.config.ts`.
-3. Also grep `../wiki/docs` for the field's TS label, the feature name, and any output channel names that
+   `webHelp = "https://wiki.fome.tech/r/<slug>"`. The slug's target page is in `<wiki>/docusaurus.config.ts`.
+3. Also grep `<wiki>/docs` for the field's TS label, the feature name, and any output channel names that
    changed. Labels on pages are in bold, e.g. `**Jam detection error max**`.
 4. Check pages that describe this feature's failure behaviour indirectly. For example, a sensor's page lists
    every feature that uses it, under "If it fails".
@@ -53,7 +69,7 @@ Page conventions (the full version is under "Feature page conventions" in the wi
 
 ## Check
 
-From the wiki repo, run on each edited page: `npx markdownlint <file>` and `node scripts/linkValidator.js '<file>'`.
+From `<wiki>`, run on each edited page: `npx markdownlint <file>` and `node scripts/linkValidator.js '<file>'`.
 For moved pages or new short links, also run `npm run build`, which checks broken links and redirects.
 
 The wiki is a separate repo, so its changes are a separate commit (or PR) there.

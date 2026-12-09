@@ -12,9 +12,9 @@ statement about what the ECU does is worse than leaving the statement out.
 
 - **Firmware:** the current repo (fome-fw). Treat it as read-only, except for help text in
   `firmware/integration/fome_config.txt`.
-- **Wiki:** a separate repo. Use the path your dispatcher gives you. If none is given, use `../wiki`
-  relative to the fome-fw root if it exists. Otherwise stop and say you need the path. Pages are under
-  `docs/`.
+- **Wiki:** a separate repo. Use the path your dispatcher gives you. If none is given, read it from
+  `.claude/skills/wiki/wiki-path.local` in the fome-fw root. If that file doesn't exist, stop and say you
+  need the path. Don't guess or search for it. Pages are under `docs/`.
 - **Notes:** if your dispatcher gives you a notes file path, write your notes there. Otherwise put them in
   your final report.
 
