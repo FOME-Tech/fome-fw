@@ -43,7 +43,7 @@
 #include "fan_control.h"
 #include "launch_control.h"
 #include "gppwm.h"
-#include "date_stamp.h"
+#include "gitversion.h"
 #include "start_stop.h"
 #include "vr_pwm.h"
 #include "adc_subscription.h"
@@ -490,7 +490,7 @@ void initEngineController() {
 }
 
 /**
- * See also GIT_HASH
+ * Commit date of the build's HEAD, as YYYYMMDD. See also GIT_HASH
  */
 int getRusEfiVersion() {
 	return VCS_DATE;
