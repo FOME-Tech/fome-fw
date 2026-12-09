@@ -254,8 +254,8 @@ When you make a user-facing change (new feature, bug fix, breaking change, remov
 ## Wiki docs
 
 The same user-facing changes usually need the FOME wiki updating too, as do renamed or added TunerStudio
-fields, dialogs and labels. The wiki is a separate repo, normally checked out at `../wiki`. See `/wiki` for how to find
-the affected pages and the page conventions.
+fields, dialogs and labels. The wiki is a separate repo whose location varies by machine. See `/wiki` for
+how to find the checkout, the affected pages and the page conventions.
 
 ## Development Notes
 
