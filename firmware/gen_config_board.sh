@@ -35,6 +35,14 @@ if [ "" = "$BOARD_SPECIFIC_URL" ]; then
 fi
 echo "BOARD_SPECIFIC_URL=[$BOARD_SPECIFIC_URL]"
 
+# The first part of the TunerStudio signature: a release build's name (the workflow's "Release Build Name"),
+# else the branch, else the commit when HEAD is detached, as it is when CI checks out a tag or a PR
+BUILD_NAME=${FOME_BUILD_NAME:-$(git branch --show-current 2>/dev/null || true)}
+BUILD_NAME=${BUILD_NAME:-$(git rev-parse --short HEAD 2>/dev/null || true)}
+# It ends up in a quoted string in the ini and the C headers
+BUILD_NAME=$(printf '%s' "$BUILD_NAME" | tr -c 'A-Za-z0-9_-' '_')
+echo "BUILD_NAME=[$BUILD_NAME]"
+
 # work in progress: migrating to fome_${BUNDLE_NAME}.txt
 java \
 	-DSystemOut.name=logs/gen_config_${SHORT_BOARDNAME} \
@@ -45,7 +53,7 @@ java \
 	-field_lookup_file generated/value_lookup_generated.cpp generated/value_lookup_generated.md \
 	-java_destination ../java_console/generated/src/main/java/com/rusefi/config/generated/Fields.java \
 	-initialize_to_zero false \
-	-branch "$(git branch --show-current)" \
+	-branch "$BUILD_NAME" \
 	-ts_template ./tunerstudio/tunerstudio.template.ini \
 	-ts_output_name ./tunerstudio/generated/${INI} \
 	-board ${BOARD_DIR} \
