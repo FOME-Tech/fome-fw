@@ -28,7 +28,7 @@ or
 
 # Changelog
 
-## Unreleased
+## December 2026 Release
 
 ### Breaking Changes
  - Removed the explicit threshold for the closed loop fuel idle region. Instead, the idle region is used whenever the idle controller decides the engine is idling, as this better matches behaviors like idle-up when cold, return to idle, etc.
