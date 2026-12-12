@@ -124,6 +124,7 @@ void InjectionEvent::onTriggerTooth(const EnginePhaseInfo& phase) {
 
 	// Select fuel mass from the correct cylinder
 	auto cycleMassGrams = engine->cylinders[this->cylinderNumber].getInjectionMass();
+	engine->module<WallFuelTuner>()->onInjection(this->cylinderNumber);
 
 	float injectionMassGrams = cycleMassGrams * getInjectionModeDurationMultiplier(m_injectionMode);
 

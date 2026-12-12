@@ -428,6 +428,11 @@ void onTriggerEventSparkLogic(const EnginePhaseInfo& phase) {
 				continue;
 			}
 
+			// Wall-wetting identification measures the exhaust path with single misfires.
+			if (engine->module<WallFuelTuner>()->shouldSkipSpark(event.cylinderNumber)) {
+				continue;
+			}
+
 #if EFI_LAUNCH_CONTROL
 			if (engine->softSparkLimiter.shouldSkip()) {
 				continue;
