@@ -134,3 +134,13 @@ TEST(LuaSensor, Timeout) {
 TEST(SystemLua, ScriptLoads) {
 	startLua();
 }
+
+TEST(LuaBasic, BytecodeIsRefused) {
+	// Precompiled bytecode starts with this. It must be refused because of what it is, not because this
+	// happens to be incomplete.
+	testing::internal::CaptureStdout();
+	EXPECT_ANY_THROW(testLuaExecString("\x1bLua"));
+	auto output = testing::internal::GetCapturedStdout();
+
+	EXPECT_NE(std::string::npos, output.find("attempt to load a binary chunk")) << output;
+}
