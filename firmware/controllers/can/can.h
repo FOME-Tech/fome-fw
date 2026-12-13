@@ -53,7 +53,7 @@ void processCanRxMessage(CanBusIndex busIndex, const CANRxFrame& msg, efitick_t 
 void registerCanListener(CanListener& listener);
 void registerCanSensor(CanSensorBase& sensor);
 
-class CanWrite final : public PeriodicController<512> {
+class CanWrite final : public PeriodicController<768> {
 public:
 	CanWrite(CanBusIndex bus);
 	void PeriodicTask(efitick_t nowNt) override;

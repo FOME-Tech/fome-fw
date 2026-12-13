@@ -104,7 +104,7 @@ protected:
 
 #if !EFI_UNIT_TEST
 
-class StepperMotor final : public StepperMotorBase, private ThreadController<UTILITY_THREAD_STACK_SIZE> {
+class StepperMotor final : public StepperMotorBase, private ThreadController<512> {
 public:
 	StepperMotor()
 		: ThreadController("stepper", PRIO_STEPPER) {}

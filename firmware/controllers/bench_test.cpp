@@ -239,7 +239,7 @@ void fuelPumpBench() {
 	fuelPumpBenchExt(3000.0);
 }
 
-class BenchController : public ThreadController<UTILITY_THREAD_STACK_SIZE> {
+class BenchController : public ThreadController<768> {
 public:
 	BenchController()
 		: ThreadController("BenchTest", PRIO_BENCH_TEST) {}

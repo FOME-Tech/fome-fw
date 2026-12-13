@@ -110,7 +110,7 @@ void portMicrosecondTimerCallback() {
 	}
 }
 
-struct MicrosecondTimerWatchdogController : public PeriodicController<256> {
+struct MicrosecondTimerWatchdogController : public PeriodicController<512> {
 	MicrosecondTimerWatchdogController()
 		: PeriodicController("MstWatchdog", NORMALPRIO, 2) {}
 

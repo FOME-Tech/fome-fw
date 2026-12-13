@@ -91,23 +91,6 @@ public:
 	can_msg_t streamReceiveTimeout(size_t* np, uint8_t* rxbuf, can_sysinterval_t timeout);
 };
 
-class CanRxMessage {
-public:
-	CanRxMessage() {}
-	CanRxMessage(const CANRxFrame& f) {
-		frame = f;
-	}
-	CanRxMessage(const CanRxMessage& msg)
-		: frame(msg.frame) {}
-	CanRxMessage& operator=(const CanRxMessage& msg) {
-		frame = msg.frame;
-		return *this;
-	}
-
-public:
-	CANRxFrame frame;
-};
-
 class CanTsListener : public CanListener {
 public:
 	CanTsListener()
@@ -115,12 +98,12 @@ public:
 
 	void decodeFrame(const CANRxFrame& frame, efitick_t nowNt) override;
 
-	bool get(CanRxMessage& item, int timeout) {
-		return rxFifo.get(item, timeout);
+	bool get(CANRxFrame& frame, int timeout) {
+		return rxFifo.get(frame, timeout);
 	}
 
 protected:
-	fifo_buffer_sync<CanRxMessage, CAN_FIFO_FRAME_SIZE> rxFifo;
+	fifo_buffer_sync<CANRxFrame, CAN_FIFO_FRAME_SIZE> rxFifo;
 };
 
 #if HAL_USE_CAN

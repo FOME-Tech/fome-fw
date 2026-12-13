@@ -24,7 +24,7 @@
 
 static bool isCanEnabled = false;
 
-class CanRead final : protected ThreadController<UTILITY_THREAD_STACK_SIZE> {
+class CanRead final : protected ThreadController<768> {
 public:
 	CanRead(CanBusIndex index)
 		: ThreadController("CAN RX", PRIO_CAN_RX)

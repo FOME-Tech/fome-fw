@@ -26,7 +26,7 @@ public:
 	explicit cyclic_buffer(int size);
 
 public:
-	void add(T value);
+	void add(const T& value);
 	T get(int index) const;
 	T sum(size_t length) const;
 	T maxValue(size_t length) const;
@@ -57,7 +57,7 @@ cyclic_buffer<T, maxSize>::cyclic_buffer(int size) {
 }
 
 template <typename T, size_t maxSize>
-void cyclic_buffer<T, maxSize>::add(T value) {
+void cyclic_buffer<T, maxSize>::add(const T& value) {
 	// Too lazy to make this thread safe, but at the very least let's never let currentIndex
 	// become invalid.  And yes I did see a crash due to an overrun here.
 	uint16_t idx = currentIndex;

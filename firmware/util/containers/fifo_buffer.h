@@ -31,8 +31,10 @@ public:
 	fifo_buffer()
 		: currentIndexRead(0) {}
 
-	virtual bool put(T item);
-	T get();
+	// Items are passed by reference so that large ones (CAN frames) aren't copied on the caller's stack
+	virtual bool put(const T& item);
+	// The returned reference is only good until the next put()
+	const T& get();
 	void clear() /*override*/;
 
 	virtual bool put(const T* items, int numItems);
@@ -62,7 +64,7 @@ public:
 };
 
 template <typename T, size_t maxSize>
-bool fifo_buffer<T, maxSize>::put(T item) {
+bool fifo_buffer<T, maxSize>::put(const T& item) {
 	// check if full
 	if (!isFull()) {
 		add(item);
@@ -82,8 +84,8 @@ bool fifo_buffer<T, maxSize>::put(const T* items, int numItems) {
 }
 
 template <typename T, size_t maxSize>
-T fifo_buffer<T, maxSize>::get() {
-	T& ret = (T&)elements[currentIndexRead];
+const T& fifo_buffer<T, maxSize>::get() {
+	const T& ret = elements[currentIndexRead];
 	if (!isEmpty()) {
 		currentIndexRead = (currentIndexRead + 1) % m_size;
 		count--;
@@ -106,7 +108,7 @@ public:
 #endif // EFI_UNIT_TEST
 	}
 
-	bool put(T item) override {
+	bool put(const T& item) override {
 		chSysLock();
 		if (fifo_buffer<T, maxSize>::isFull()) {
 			chSysUnlock();

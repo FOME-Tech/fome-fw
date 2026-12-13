@@ -203,7 +203,7 @@ struct Tle8888 : public GpioChip {
 
 	/* thread stuff */
 	thread_t* thread;
-	THD_WORKING_AREA(thread_wa, 256);
+	THD_WORKING_AREA(thread_wa, 512);
 	semaphore_t wake;
 
 	/* state to be sent to chip */
