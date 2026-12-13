@@ -25,7 +25,7 @@ ALLCSRC += \
 	$(LUA_EXT)/lmem.c \
 	$(LUA_EXT)/lobject.c \
 	$(LUA_EXT)/lopcodes.c \
-	$(LUA_EXT)/lparser.c \
+	$(LUA_DIR)/lparser_stackcheck.c \
 	$(LUA_EXT)/lstate.c \
 	$(LUA_EXT)/lstring.c \
 	$(LUA_EXT)/ltable.c \
