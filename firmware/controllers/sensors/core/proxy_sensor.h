@@ -19,7 +19,17 @@ public:
 		: Sensor(type) {}
 
 	void setProxiedSensor(SensorType proxiedSensor) {
+		// We may already be registered, so this needs the same check as Register()
+		if (Sensor::dependsOn(proxiedSensor, type())) {
+			firmwareError("Sensor \"%s\" can't be a proxy for itself", getSensorName());
+			return;
+		}
+
 		m_proxiedSensor = proxiedSensor;
+	}
+
+	bool dependsOn(SensorType other) const override {
+		return Sensor::dependsOn(m_proxiedSensor, other);
 	}
 
 	void showInfo(const char* sensorName) const override;

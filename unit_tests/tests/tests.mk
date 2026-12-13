@@ -103,6 +103,7 @@ TESTS_SRC_CPP = \
 	tests/sensor/redundant.cpp \
 	tests/sensor/test_sensor_init.cpp \
 	tests/sensor/test_sensor_checker.cpp \
+	tests/sensor/test_sensor_cycles.cpp \
 	tests/sensor/test_fixed_baro.cpp \
 	tests/sensor/test_map_cylinder_balance.cpp \
 	tests/sensor/test_rate_sensor.cpp \

@@ -168,7 +168,24 @@ static void resetMockRate(SensorType type) {
 }
 
 bool Sensor::Register() {
+	if (dependsOn(m_type)) {
+		firmwareError("Sensor \"%s\" depends on itself", getSensorName());
+		return false;
+	}
+
 	return s_sensorRegistry[getIndex()].Register(this);
+}
+
+// This can't recurse forever: nothing that would make a loop ever gets in to the registry
+/*static*/ bool Sensor::dependsOn(SensorType type, SensorType other) {
+	if (type == other) {
+		return true;
+	}
+
+	const auto entry = getEntryForType(type);
+	const Sensor* sensor = entry ? entry->getSensor() : nullptr;
+
+	return sensor && sensor->dependsOn(other);
 }
 
 void Sensor::unregister() {

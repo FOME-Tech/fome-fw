@@ -50,7 +50,8 @@ class Sensor {
 public:
 	// Register this sensor in the sensor registry.
 	// Returns true if registration succeeded, or false if
-	// another sensor of the same type is already registered.
+	// another sensor of the same type is already registered,
+	// or if this sensor would end up reading itself.
 	bool Register();
 
 	// Print information about this sensor
@@ -175,6 +176,21 @@ public:
 		// By default sensors are not redundant
 		return false;
 	}
+
+	/*
+	 * Get whether this sensor gets its reading from another type of sensor, directly or through others.
+	 *
+	 * Composite sensors must override this: it's what stops them from being set up to read themselves, which
+	 * would recurse forever.
+	 */
+	virtual bool dependsOn(SensorType /*other*/) const {
+		return false;
+	}
+
+	/*
+	 * Get whether reading one type of sensor involves reading another, or they're the same.
+	 */
+	static bool dependsOn(SensorType type, SensorType other);
 
 	void unregister();
 
