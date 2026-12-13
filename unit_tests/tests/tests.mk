@@ -108,6 +108,7 @@ TESTS_SRC_CPP = \
 	tests/sensor/test_rate_sensor.cpp \
 	tests/sensor/table_func.cpp \
 	tests/util/test_closed_loop_controller.cpp \
+	tests/util/test_directory_walker.cpp \
 	tests/test_stft.cpp \
 	tests/test_hpfp.cpp \
 	tests/test_hpfp_integrated.cpp \

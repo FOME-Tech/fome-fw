@@ -69,7 +69,7 @@ void onStartKnockSampling(uint8_t cylinderNumber, float samplingSeconds, uint8_t
 	knockSnifferPin.setHigh();
 }
 
-class KnockThread : public ThreadController<256> {
+class KnockThread : public ThreadController<512> {
 public:
 	KnockThread()
 		: ThreadController("knock", PRIO_KNOCK_PROCESS) {}
