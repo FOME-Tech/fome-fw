@@ -46,6 +46,7 @@ TESTS_SRC_CPP = \
 	tests/ignition_injection/test_odd_firing_engine.cpp \
 	tests/ignition_injection/test_paired_wasted_spark.cpp \
 	tests/lua/test_lua_basic.cpp \
+	tests/lua/test_lua_stack_check.cpp \
 	tests/lua/test_lookup.cpp \
 	tests/lua/test_lua_e38.cpp \
 	tests/lua/test_lua_e65.cpp \
