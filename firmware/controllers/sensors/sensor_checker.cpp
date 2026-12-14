@@ -102,6 +102,7 @@ static ObdCode getCode(SensorType type, UnexpectedCode code) {
 			}
 			break;
 		case SensorType::Maf:
+		case SensorType::Maf2:
 			switch (code) {
 				case UnexpectedCode::Timeout:
 					return ObdCode::OBD_Maf_Timeout;
@@ -617,6 +618,9 @@ void SensorChecker::onSlowCallback() {
 
 	check(debounce, SensorType::MapSlow);
 	check(debounce, SensorType::MapSlow2);
+
+	check(debounce, SensorType::Maf);
+	check(debounce, SensorType::Maf2);
 
 	check(debounce, SensorType::Clt);
 	check(debounce, SensorType::Iat);
