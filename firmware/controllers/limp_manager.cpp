@@ -221,11 +221,10 @@ void LimpManager::updateCutsOilPressure(float rpm, efitick_t nowNt, Clearable& a
 				}
 			}
 
+			// Only check the timer if pressure is low: with a timeout of 0, it has always elapsed
 			if (isPressureSufficient) {
 				m_lowOilPressureTimer.reset(nowNt);
-			}
-
-			if (m_lowOilPressureTimer.hasElapsedSec(engineConfiguration->minimumOilPressureTimeout)) {
+			} else if (m_lowOilPressureTimer.hasElapsedSec(engineConfiguration->minimumOilPressureTimeout)) {
 				allowFuel.clear(ClearReason::OilPressure);
 			}
 		}
@@ -288,7 +287,9 @@ void LimpManager::updateCutsInjectorDuty(float rpm, efitick_t nowNt, Clearable& 
 	}
 
 	// True if isOverSustainedDutyCycle has been true for longer than the timeout
+	// (with a timeout of 0 the timer has always elapsed, so check that we're over the limit too)
 	bool sustainedLimitTimedOut =
+			isOverSustainedDutyCycle &&
 			m_injectorDutySustainedTimer.hasElapsedSec(engineConfiguration->maxInjectorDutySustainedTimeout);
 
 	bool someLimitTripped = isOverInstantDutyCycle || sustainedLimitTimedOut;

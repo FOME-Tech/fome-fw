@@ -400,6 +400,40 @@ TEST(SensorCheckerSeverity, WarningOnlyCodeWarnsAndLatches) {
 	oilp.unregister();
 }
 
+// ==================== MAF ====================
+
+static void testMafFault(SensorType type, UnexpectedCode fault, ObdCode expected) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	StoredValueSensor maf(type, MS2NT(30000));
+	maf.Register();
+	setupSensorCheckerPreconditions();
+
+	// Working sensor: no codes
+	maf.setValidValue(10, getTimeNowNt());
+	runSensorChecks();
+	EXPECT_FALSE(hasError(expected));
+
+	maf.invalidate(fault);
+	runSensorChecks();
+	EXPECT_TRUE(hasError(expected));
+
+	maf.unregister();
+}
+
+TEST(SensorCheckerMaf, FaultsAreReported) {
+	testMafFault(SensorType::Maf, UnexpectedCode::Timeout, ObdCode::OBD_Maf_Timeout);
+	testMafFault(SensorType::Maf, UnexpectedCode::Low, ObdCode::OBD_Maf_Low);
+	testMafFault(SensorType::Maf, UnexpectedCode::High, ObdCode::OBD_Maf_High);
+}
+
+// The second MAF shares codes with the first
+TEST(SensorCheckerMaf, SecondMafFaultsAreReported) {
+	testMafFault(SensorType::Maf2, UnexpectedCode::Timeout, ObdCode::OBD_Maf_Timeout);
+	testMafFault(SensorType::Maf2, UnexpectedCode::Low, ObdCode::OBD_Maf_Low);
+	testMafFault(SensorType::Maf2, UnexpectedCode::High, ObdCode::OBD_Maf_High);
+}
+
 // ==================== DTC debounce ====================
 
 // A fault present for a single check is noise, not a failure
