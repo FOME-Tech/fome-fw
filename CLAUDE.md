@@ -257,6 +257,21 @@ The same user-facing changes usually need the FOME wiki updating too, as do rena
 fields, dialogs and labels. The wiki is a separate repo whose location varies by machine. See `/wiki` for
 how to find the checkout, the affected pages and the page conventions.
 
+## Lua API
+
+`firmware/controllers/lua/fome.d.lua` describes the Lua API for code editors. Update it in the same change when you:
+
+- add, remove or rename a Lua function, class or method, or a `SensorType`
+- change a Lua function's parameters, return value, accepted range, or what it does. That includes changes
+  outside `controllers/lua/`, such as to the code a Lua function calls or a count like `LUA_GAUGE_COUNT`.
+
+Then run `python3 misc/actions/check_lua_definitions.py`, as CI does. It only compares names, so it passes even if
+a type, range or description is wrong: check those against the code yourself. Say what the code does, including
+whether an index counts from 0 or 1, and when the result is `nil` or an error.
+
+Scripts in users' tunes depend on this API, so renaming or removing a function, or changing what it does, is a
+breaking change for the changelog. The wiki's Lua Scripting page needs the same update.
+
 ## Development Notes
 
 - Supported IDE: Visual Studio Code
