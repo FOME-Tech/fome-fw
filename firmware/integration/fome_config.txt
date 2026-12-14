@@ -763,14 +763,14 @@ output_pin_e acFanPin;Optional Radiator Fan used with A/C
 	uint16_t startCrankingDuration;Maximum time to crank starter when start/stop button is pressed;"Seconds", 1, 0, 0, 30, 0
 
 	uint8_t lambdaProtectionMinTps;Only check lambda above this throttle position.;"%", 1, 0, 0, 100, 0
-	uint8_t autoscale lambdaProtectionTimeout;Only cut fuel once lambda has been too lean for this long, so that transients don't trigger it. Don't set to 0, which cuts fuel whatever the lambda.;"s", 0.1, 0, 0, 10, 1
+	uint8_t autoscale lambdaProtectionTimeout;Only cut fuel once lambda has been too lean for this long, so that transients don't trigger it. Set to 0 to cut without any delay.;"s", 0.1, 0, 0, 10, 1
 
 	uint8_t autoscale lambdaProtectionRestoreRpm;After a cut, fuel only returns once RPM is at or below this, along with load and TPS.;"RPM", 100, 0, 0, 25000, 0
 
 	pin_output_mode_e acRelayPinMode;
 	output_pin_e acRelayPin;
 
-	uint8_t autoscale minimumOilPressureTimeout;How long oil pressure must be low before fuel is cut, to ignore short blips and sensor noise. Don't set to 0, which cuts fuel whatever the pressure.;"sec", 0.1, 0, 0, 5, 1
+	uint8_t autoscale minimumOilPressureTimeout;How long oil pressure must be low before fuel is cut, to ignore short blips and sensor noise. Set to 0 to cut without any delay.;"sec", 0.1, 0, 0, 5, 1
 	uint8_t autoscale oilPressureProtectionStartDelay;Delay before the oil pressure protection starts working after the start of the engine.;"sec", 0.1, 0, 0, 5, 1
 
 	spi_device_e drv8860spiDevice;
@@ -1076,7 +1076,7 @@ int16_t tps2Max;Second throttle body, full throttle, 1 volt = 200 units;"ADC", 1
 	uint8_t autoscale benchTestOffTime;Time between bench test pulses;"ms", 5, 0, 0, 2000, 0
 
 	uint8_t lambdaProtectionRestoreTps;After a cut, fuel only returns once throttle position is at or below this, along with load and RPM.;"%", 1, 0, 0, 100, 0
-	uint8_t autoscale lambdaProtectionRestoreLoad;After a cut, fuel only returns once fuel load (MAP in kPa for speed density) is at or below this, along with TPS and RPM. Load reads about 100 with the engine stopped, so a lower value can prevent a restart after a stall.;"%", 10, 0, 0, 1000, 0
+	uint8_t autoscale lambdaProtectionRestoreLoad;After a cut, fuel only returns once fuel load (MAP in kPa for speed density) is at or below this, along with TPS and RPM.;"%", 10, 0, 0, 1000, 0
 
 	pin_input_mode_e launchActivatePinMode;
 	Gpio can2TxPin;set_can2_tx_pin X
@@ -1198,7 +1198,7 @@ tChargeMode_e tChargeMode;How the split between IAT and CLT is worked out: from 
 	Gpio tle8888_cs;
 	pin_output_mode_e tle8888_csPinMode;
 
-	uint8_t autoscale maxInjectorDutySustainedTimeout;How long injector duty may stay above the sustained limit before fuel is cut. Don't set to 0, which cuts fuel all the time.;"sec", 0.1, 0, 0, 5, 1
+	uint8_t autoscale maxInjectorDutySustainedTimeout;How long injector duty may stay above the sustained limit before fuel is cut. Set to 0 to cut without any delay.;"sec", 0.1, 0, 0, 5, 1
 
 	custom can_vss_nbc_e 2 bits, U08, @OFFSET@, [0:2], "BMW_e46", "W202", "BMW E8x/E9x MK60e5", "MX-5 NC", "AUMOVIO MK 100 UHP"
 	can_vss_nbc_e canVssNbcType
