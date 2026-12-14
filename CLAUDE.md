@@ -270,7 +270,8 @@ a type, range or description is wrong: check those against the code yourself. Sa
 whether an index counts from 0 or 1, and when the result is `nil` or an error.
 
 Scripts in users' tunes depend on this API, so renaming or removing a function, or changing what it does, is a
-breaking change for the changelog. The wiki's Lua Scripting page needs the same update.
+breaking change for the changelog. The wiki's Lua Function Reference is generated from `fome.d.lua`, so write its
+descriptions for users. The wiki's Lua Scripting page is handwritten and may need its own update.
 
 ## Development Notes
 
