@@ -197,7 +197,7 @@ void EngineState::periodicFastCallback() {
 	trailingSparkAngle = interpolate3d(
 			config->trailingIgnitionTable,
 			config->trailingIgnitionLoadBins,
-			fuelLoad,
+			ignitionLoad,
 			config->trailingIgnitionRpmBins,
 			rpm);
 
