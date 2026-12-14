@@ -435,18 +435,6 @@ bool OutputPin::getAndSet(int logicValue) {
 	return oldValue;
 }
 
-// This function is only used on real hardware
-#if EFI_PROD_CODE
-void OutputPin::setOnchipValue(int electricalValue) {
-	if (m_brainPin == Gpio::Unassigned || m_brainPin == Gpio::Invalid) {
-		// todo: make 'setOnchipValue' or 'reportsetOnchipValueError' virtual and override for NamedOutputPin?
-		warning(ObdCode::CUSTOM_ERR_6586, "attempting to change unassigned pin");
-		return;
-	}
-	palWritePad(m_port, m_pin, electricalValue);
-}
-#endif // EFI_PROD_CODE
-
 void OutputPin::setValue(int logicValue) {
 #if ENABLE_PERF_TRACE
 // todo: https://github.com/rusefi/rusefi/issues/1638
@@ -474,20 +462,19 @@ void OutputPin::setValue(int logicValue) {
 		return;
 	}
 
-	efiAssertVoid(ObdCode::CUSTOM_ERR_6622, m_mode <= OM_OPENDRAIN_INVERTED, "invalid pin_output_mode_e");
 	int electricalValue = getElectricalValue(logicValue, m_mode);
 
 #if EFI_PROD_CODE
 #if (BOARD_EXT_GPIOCHIPS > 0)
 	if (!this->ext) {
-		setOnchipValue(electricalValue);
+		palWritePad(m_port, m_pin, electricalValue);
 	} else {
 		/* external pin */
 		gpiochips_writePad(m_brainPin, logicValue);
 		/* TODO: check return value */
 	}
 #else
-	setOnchipValue(electricalValue);
+	palWritePad(m_port, m_pin, electricalValue);
 #endif
 #else  /* EFI_PROD_CODE */
 	setMockState(m_brainPin, electricalValue);
