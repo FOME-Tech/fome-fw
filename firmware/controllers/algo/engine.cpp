@@ -76,8 +76,13 @@ void Engine::periodicSlowCallback() {
 	}
 
 	// If it's been too long since the last trigger event, the engine has stopped.
-	if (!triggerCentral.engineMovedRecently(getTimeNowNt()) && !rpmCalculator.isStopped()) {
-		OnTriggerSynchronizationLost();
+	if (!triggerCentral.engineMovedRecently(getTimeNowNt())) {
+		if (!rpmCalculator.isStopped()) {
+			OnTriggerSynchronizationLost();
+		}
+
+		// Not part of OnTriggerSynchronizationLost, as that also happens when sync is lost while still turning
+		lambdaMonitor.onEngineStopped();
 	}
 #endif // EFI_SHAFT_POSITION_INPUT
 

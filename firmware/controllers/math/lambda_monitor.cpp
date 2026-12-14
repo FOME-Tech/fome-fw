@@ -19,6 +19,11 @@ bool LambdaMonitorBase::isCut() const {
 	return lambdaMonitorCut;
 }
 
+void LambdaMonitorBase::onEngineStopped() {
+	lambdaMonitorCut = false;
+	m_timeSinceGoodLambda.reset();
+}
+
 void LambdaMonitorBase::update(float rpm, float load) {
 	bool isGood = isCurrentlyGood(rpm, load);
 	lambdaCurrentlyGood = isGood;
@@ -28,7 +33,8 @@ void LambdaMonitorBase::update(float rpm, float load) {
 
 	lambdaTimeSinceGood = m_timeSinceGoodLambda.getElapsedSeconds();
 
-	if (m_timeSinceGoodLambda.hasElapsedSec(getTimeout())) {
+	// Only check the timer if lambda is bad: with a timeout of 0, it has always elapsed
+	if (!isGood && m_timeSinceGoodLambda.hasElapsedSec(getTimeout())) {
 		// Things have been bad long enough, cut!
 		lambdaMonitorCut = true;
 	}

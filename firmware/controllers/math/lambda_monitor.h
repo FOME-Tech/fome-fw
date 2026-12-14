@@ -6,6 +6,10 @@ struct LambdaMonitorBase : public lambda_monitor_s {
 	void update(float rpm, float load);
 	bool isCut() const;
 
+	// Cancel any cut once the engine has stopped. Load is high while stopped and cranking (MAP is near
+	// atmospheric), so the restore conditions may never be met, and the engine couldn't be restarted.
+	void onEngineStopped();
+
 protected:
 	// Returns whether lambda checking should happen at all
 	bool shouldCheckLambda(float rpm, float load) const;
