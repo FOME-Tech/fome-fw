@@ -207,7 +207,8 @@ function getPersistentValue(index) end
 ---@param value number
 function storePersistentValue(index, value) end
 
----Measures elapsed time. A new timer reads as a very long time until its first `reset`.
+---Measures elapsed time, up to about 1070 seconds (just under 18 minutes), then stays there. A new timer reads that
+---maximum until its first `reset`.
 ---@class Timer
 Timer = {}
 
