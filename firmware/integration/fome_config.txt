@@ -506,8 +506,6 @@ int8_t gapTrackingLengthOverride;How many consecutive gap ratios have to match t
 uint8_t autoscale inhibitIdleAfterCrankingTime;For this long after cranking, the idle controller does not consider the engine idling: closed loop idle and closed loop idle timing stay off. Applies in open loop idle mode too.;"sec", 0.1, 0, 0, 10, 1
 uint8_t autoscale idleReturnRampDuration;How long the return to idle ramp takes. Longer catches the engine earlier, higher above the idle target, but too long can leave the idle hanging high before it settles.;"sec", 0.1, 0, 0.1, 10, 1
 
-angle_t fixedModeTiming;This value is the ignition timing used when in 'fixed timing' mode, i.e. constant timing\nThis mode is useful when adjusting distributor location.;"RPM", 1, 0, 0, 3000, 0
-
 angle_t globalTriggerAngleOffset;Angle from the trigger sync point to TDC of cylinder 1 on its compression stroke. Positive if the sync point is before TDC.\nAlways confirm it with a timing light using fixed timing.;"deg btdc", 1, 0, -720, 720, 0
 
 
