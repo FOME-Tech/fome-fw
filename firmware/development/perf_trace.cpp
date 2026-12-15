@@ -113,6 +113,15 @@ void perfEventInstantGlobalImpl(PE event) {
 	perfEventImpl(event, EPhase::InstantGlobal);
 }
 
+// For ON_LOCK_HOOK and ON_UNLOCK_HOOK in chconf_common.h, which only call these while tracing
+void perfTraceOnLock() {
+	perfEventInstantGlobalImpl(PE::GlobalLock);
+}
+
+void perfTraceOnUnlock() {
+	perfEventInstantGlobalImpl(PE::GlobalUnlock);
+}
+
 void perfTraceEnable() {
 	s_traceBuffer = getBigBuffer(BigBufferUser::PerfTrace);
 	perfTraceIsActive = true;

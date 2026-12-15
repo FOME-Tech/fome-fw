@@ -76,7 +76,7 @@ enum class PE : uint8_t {
 
 // Whether a trace is being recorded. Events are raised very often - on every interrupt, kernel lock and context
 // switch - so they check this inline before calling in, which makes them nearly free when nobody is tracing.
-extern volatile bool perfTraceIsActive;
+extern "C" volatile bool perfTraceIsActive;
 
 void perfEventBeginImpl(PE event);
 void perfEventEndImpl(PE event);

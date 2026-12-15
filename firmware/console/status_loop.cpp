@@ -75,7 +75,6 @@ extern WaveChart waveChart;
 #endif /* EFI_ENGINE_SNIFFER */
 
 extern int maxTriggerReentrant;
-extern uint32_t maxLockedDuration;
 
 /**
  * Time when the firmware version was last reported
@@ -522,9 +521,7 @@ void updateTunerStudioState() {
 
 	tsOutputChannels->revolutionCounterSinceStart = engine->rpmCalculator.getRevolutionCounterSinceStart();
 
-#if EFI_CLOCK_LOCKS
-	tsOutputChannels->maxLockedDuration = NT2US(maxLockedDuration);
-#endif /* EFI_CLOCK_LOCKS */
+	tsOutputChannels->maxLockedDuration = getMaxLockedDurationUs();
 
 #if EFI_SHAFT_POSITION_INPUT
 	tsOutputChannels->maxTriggerReentrant = maxTriggerReentrant;

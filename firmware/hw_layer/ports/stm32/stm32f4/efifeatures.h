@@ -40,10 +40,6 @@
 #define EFI_ENABLE_CRITICAL_ENGINE_STOP TRUE
 #define EFI_ENABLE_ENGINE_WARNING TRUE
 
-#ifndef EFI_CLOCK_LOCKS
-#define EFI_CLOCK_LOCKS TRUE
-#endif
-
 /**
  * TunerStudio support.
  */

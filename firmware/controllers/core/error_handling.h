@@ -46,6 +46,9 @@ extern bool hasFirmwareErrorFlag;
 
 const char* getCriticalErrorMessage();
 
+// The longest the kernel has been locked since the last reset of the max values, see ON_LOCK_HOOK
+uint32_t getMaxLockedDurationUs();
+
 // todo: better place for this shared declaration?
 int getRusEfiVersion();
 
