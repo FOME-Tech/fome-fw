@@ -693,6 +693,7 @@ enum class DtcSeverity : uint8_t {
 enum class VeTableType : uint8_t {
 	SpeedDensity = 0,
 	AlphaN = 1,
+	Maf = 2,
 };
 
 typedef enum __attribute__((__packed__)) {

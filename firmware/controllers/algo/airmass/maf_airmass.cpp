@@ -65,7 +65,7 @@ expected<AirmassResult> MafAirmass::getAirmass(float rpm, bool postState) {
 		cylinderAirmass = m_filteredAirmass;
 	}
 
-	return makeResult(cylinderAirmass, rpm);
+	return makeResult(cylinderAirmass, rpm, postState);
 }
 
 /**
@@ -110,7 +110,7 @@ expected<AirmassResult> MafAirmass::getAirmassImpl(float massAirFlow, float rpm)
 		return unexpected;
 	}
 
-	return makeResult(getMeasuredCylinderAirmass(massAirFlow, rpm), rpm);
+	return makeResult(getMeasuredCylinderAirmass(massAirFlow, rpm), rpm, false);
 }
 
 mass_t MafAirmass::getMeasuredCylinderAirmass(float massAirFlow, float rpm) const {
@@ -139,15 +139,17 @@ mass_t MafAirmass::getMeasuredCylinderAirmass(float massAirFlow, float rpm) cons
 	return cylinderAirmass;
 }
 
-AirmassResult MafAirmass::makeResult(mass_t cylinderAirmass, float rpm) const {
+AirmassResult MafAirmass::makeResult(mass_t cylinderAirmass, float rpm, bool postState) const {
 	// Create % load for fuel table using relative naturally aspirated cylinder filling
 	float airChargeLoad = 100 * cylinderAirmass / getStandardAirCharge();
 
-	// Correct air mass by MAF trim table
-	mass_t correctedAirmass =
-			cylinderAirmass *
+	// Correct air mass by MAF trim table, and any VE blends applied to it
+	float trim =
 			interpolate3d(config->mafTrimTable, config->mafTrimLoadBins, airChargeLoad, config->mafTrimRpmBins, rpm) *
 			PERCENT_DIV;
+	trim *= getBlendMultiplier(rpm, airChargeLoad, postState, VeTableType::Maf);
+
+	mass_t correctedAirmass = cylinderAirmass * trim;
 
 	return AirmassResult{
 			correctedAirmass,
