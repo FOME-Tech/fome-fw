@@ -36,24 +36,6 @@ bool KnockSpectrum::isWanted(uint8_t cylinder) const {
 	return m_state == State::Wanted && (m_wantedCylinder == AnyCylinder || m_wantedCylinder == cylinder);
 }
 
-void KnockSpectrum::initTwiddles() {
-	if (m_hasTwiddles) {
-		return;
-	}
-
-	for (size_t i = 0; i < FftSize / 2; i++) {
-		float angle = 2 * CONST_PI * i / FftSize;
-
-		m_realTwiddles[2 * i] = sinf(angle);
-		m_realTwiddles[2 * i + 1] = cosf(angle);
-
-		m_complexTwiddles[2 * i] = cosf(2 * angle);
-		m_complexTwiddles[2 * i + 1] = sinf(2 * angle);
-	}
-
-	m_hasTwiddles = true;
-}
-
 // Add the power spectrum of up to FftSize samples to m_power
 void KnockSpectrum::addSegmentPower(const uint16_t* samples, size_t count, float mean) {
 	// Hann window: 0.5 - 0.5 * cos(2 * pi * i / count), where the cosine comes from rotating a unit vector by a fixed
@@ -80,9 +62,9 @@ void KnockSpectrum::addSegmentPower(const uint16_t* samples, size_t count, float
 	// A real FFT of 1024 points is done as a complex one of 512
 	static_assert(FftSize == 1024);
 	const arm_rfft_fast_instance_f32 fft = {
-			{FftSize / 2, m_complexTwiddles, armBitRevIndexTable512, ARMBITREVINDEXTABLE_512_TABLE_LENGTH},
+			{FftSize / 2, twiddleCoef_512, armBitRevIndexTable512, ARMBITREVINDEXTABLE_512_TABLE_LENGTH},
 			FftSize,
-			m_realTwiddles};
+			twiddleCoef_rfft_1024};
 
 	// This destroys m_fftInput
 	arm_rfft_fast_f32(&fft, m_fftInput, m_fftOutput, 0);
@@ -107,9 +89,6 @@ void KnockSpectrum::process(
 		return;
 	}
 
-	initTwiddles();
-
-	// Only the work done for each spectrum: the sine tables above are calculated once
 	Timer computeTimer;
 	computeTimer.reset();
 

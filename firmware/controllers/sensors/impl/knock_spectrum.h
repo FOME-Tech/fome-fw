@@ -85,7 +85,6 @@ public:
 			const KnockSpectrumHeader& header);
 
 private:
-	void initTwiddles();
 	void addSegmentPower(const uint16_t* samples, size_t count, float mean);
 
 	enum class State : uint8_t {
@@ -99,12 +98,6 @@ private:
 
 	// Belongs to the knock thread while Wanted, and to the communication thread while Ready
 	KnockSpectrumPacket m_packet{};
-
-	// Sine tables for the FFT, the same as CMSIS-DSP's twiddleCoef_512 and twiddleCoef_rfft_1024. Calculated the first
-	// time they're needed, since 8KB of flash is harder to find than 8KB of RAM.
-	bool m_hasTwiddles = false;
-	float m_complexTwiddles[FftSize];
-	float m_realTwiddles[FftSize];
 
 	float m_fftInput[FftSize];
 	float m_fftOutput[FftSize];
