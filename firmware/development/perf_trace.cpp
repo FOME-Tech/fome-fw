@@ -36,10 +36,10 @@ static_assert(sizeof(TraceEntry) == 8);
 static BigBufferHandle s_traceBuffer;
 static size_t s_nextIdx = 0;
 
-static bool s_isTracing = false;
+volatile bool perfTraceIsActive = false;
 
 static void stopTrace() {
-	s_isTracing = false;
+	perfTraceIsActive = false;
 	s_nextIdx = 0;
 }
 
@@ -49,8 +49,9 @@ static void perfEventImpl(PE event, EPhase phase) {
 		return;
 	}
 
-	// Bail if we aren't tracing
-	if (!s_isTracing || !s_traceBuffer) {
+	// Bail if we aren't tracing. The callers already checked, but it may have stopped since: another event can
+	// interrupt this one and fill the buffer.
+	if (!perfTraceIsActive || !s_traceBuffer) {
 		return;
 	}
 
@@ -100,21 +101,21 @@ static void perfEventImpl(PE event, EPhase phase) {
 	entry.Timestamp = timestamp;
 }
 
-void perfEventBegin(PE event) {
+void perfEventBeginImpl(PE event) {
 	perfEventImpl(event, EPhase::Start);
 }
 
-void perfEventEnd(PE event) {
+void perfEventEndImpl(PE event) {
 	perfEventImpl(event, EPhase::End);
 }
 
-void perfEventInstantGlobal(PE event) {
+void perfEventInstantGlobalImpl(PE event) {
 	perfEventImpl(event, EPhase::InstantGlobal);
 }
 
 void perfTraceEnable() {
 	s_traceBuffer = getBigBuffer(BigBufferUser::PerfTrace);
-	s_isTracing = true;
+	perfTraceIsActive = true;
 }
 
 static inline uint32_t ticksToNs(uint32_t ticks) {
