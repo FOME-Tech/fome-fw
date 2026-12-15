@@ -1,7 +1,6 @@
 package com.rusefi.test;
 
 import com.rusefi.ReaderStateImpl;
-import com.rusefi.output.GetOutputValueConsumer;
 import org.junit.Ignore;
 import org.junit.Test;
 

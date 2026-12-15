@@ -100,7 +100,7 @@ public class LiveDataProcessor {
 
         SdLogWriter sdLogWriter = new SdLogWriter("generated/log_fields_generated.h");
 
-        OutputLookupWriter outputLookupWriter = new OutputLookupWriter("generated/output_lookup_generated.cpp", "getOutputValueByName");
+        OutputLookupWriter outputLookupWriter = new OutputLookupWriter("generated/output_lookup_generated.cpp");
 
         EntryHandler handler = (name, javaName, folder, prepend, outputNames, conditional) -> {
             int startingPosition = outputChannelWriter.getSize();

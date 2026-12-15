@@ -43,11 +43,7 @@ public class CStructsVisitor extends ILayoutVisitor {
     public void visit(ScalarLayout scalar, PrintStream ps, StructNamePrefixer prefixer, int offsetAdd, int[] arrayDims) {
         scalar.writeCOffsetHeader(ps, scalar.options.comment, scalar.options.units);
 
-        String cTypeName = scalar.type.cType.replaceAll("^int32_t$", "int");
-
-        if (scalar.autoscale) {
-            cTypeName = "scaled_channel<" + cTypeName + ", " + scalar.makeScaleString() + ">";
-        }
+        String cTypeName = scalar.makeCTypeName();
 
         ps.print("\t" + cTypeName + " " + scalar.name);
 

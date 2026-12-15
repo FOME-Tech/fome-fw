@@ -9,10 +9,9 @@ import java.io.IOException;
 import java.io.PrintStream;
 
 /**
- * New-parser driven generator for {@code value_lookup_generated.cpp/.md}
- * (the Lua getConfigValueByName/setConfigValueByName lookup). It walks the parsed
- * layout and feeds {@link GetConfigValueConsumer}, reusing its getter/setter/markdown
- * emission so output matches the legacy parser.
+ * New-parser driven generator for {@code value_lookup_generated.cpp/.md}: the table that the Lua
+ * getCalibration/setCalibration lookup (getConfigValueByName/setConfigValueByName) searches. It walks
+ * the parsed layout and feeds {@link GetConfigValueConsumer}.
  */
 public class ConfigValueLookupWriter {
     private static final String EC_PREFIX = "engineConfiguration.";
@@ -36,18 +35,12 @@ public class ConfigValueLookupWriter {
         consumer.endFile();
     }
 
-    private void add(String dottedPath, String cType, boolean isScaled, String comment) {
-        String userName;
-        String fullName;
-        if (dottedPath.startsWith(EC_PREFIX)) {
-            String rest = dottedPath.substring(EC_PREFIX.length());
-            userName = rest;
-            fullName = "engineConfiguration->" + rest;
-        } else {
-            userName = dottedPath;
-            fullName = "config->" + dottedPath;
-        }
-        consumer.addConfigValue(userName, fullName, cType, isScaled, comment == null ? "" : comment);
+    /**
+     * @param dottedPath the member's path from the start of persistent_config_s
+     * @return the name Lua uses: settings in engineConfiguration go without that prefix
+     */
+    private static String getUserName(String dottedPath) {
+        return dottedPath.startsWith(EC_PREFIX) ? dottedPath.substring(EC_PREFIX.length()) : dottedPath;
     }
 
     private class Visitor extends ILayoutVisitor {
@@ -74,7 +67,11 @@ public class ConfigValueLookupWriter {
             if (scalar.name.contains(UNUSED)) {
                 return;
             }
-            add(prefixer.get(scalar.name), scalar.type.cType, scalar.autoscale, scalar.options != null ? scalar.options.comment : null);
+            String path = prefixer.get(scalar.name);
+            long[] mulDiv = scalar.autoscale ? scalar.getScaleMulDiv() : new long[]{1, 1};
+            String comment = scalar.options != null && scalar.options.comment != null ? scalar.options.comment : "";
+            consumer.addConfigValue(getUserName(path), path, scalar.offset + offsetAdd, scalar.type.tsType,
+                    scalar.makeCTypeName(), mulDiv[0], mulDiv[1], comment);
         }
 
         @Override
@@ -82,11 +79,13 @@ public class ConfigValueLookupWriter {
             if (arrayDims.length > 0) {
                 return;
             }
-            for (BitGroupLayout.BitLayout bit : bitGroup.bits) {
+            for (int i = 0; i < bitGroup.bits.size(); i++) {
+                BitGroupLayout.BitLayout bit = bitGroup.bits.get(i);
                 if (bit.name.contains(UNUSED)) {
                     continue;
                 }
-                add(prefixer.get(bit.name), "bool", false, bit.comment);
+                consumer.addConfigBit(getUserName(prefixer.get(bit.name)), bitGroup.offset + offsetAdd, i,
+                        bit.comment == null ? "" : bit.comment);
             }
         }
 

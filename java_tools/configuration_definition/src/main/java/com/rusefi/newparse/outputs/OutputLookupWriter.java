@@ -8,49 +8,38 @@ import com.rusefi.newparse.layout.StructLayout;
 import com.rusefi.newparse.layout.StructNamePrefixer;
 import com.rusefi.newparse.parsing.FieldOptions;
 import com.rusefi.newparse.parsing.Struct;
-import com.rusefi.output.GetOutputValueConsumer;
-import com.rusefi.output.variables.VariableRecord;
+import com.rusefi.output.ValueLookupTable;
 import com.rusefi.util.LazyOutputStream;
 
 import java.io.IOException;
 import java.io.PrintStream;
-import java.util.ArrayList;
-import java.util.List;
 
+/**
+ * Generates the table that getOutputValueByName() searches, for Lua getOutput() (see value_lookup.cpp). Each output
+ * channel is found by its offset into the output channel space that the TunerStudio log uses, so no compile time
+ * address is needed.
+ */
 public class OutputLookupWriter {
-    private final PrintStream ps;
+    private final String outputFile;
+    private final ValueLookupTable table = new ValueLookupTable();
 
-    // private final Map<String, String> mappings = new TreeMap<>();
-    private final List<VariableRecord> getterPairs = new ArrayList<>();
-
-    public OutputLookupWriter(final String outputFile, final String functionName) throws IOException {
-        ps = new PrintStreamAlwaysUnix(new LazyOutputStream(outputFile));
-
-        ps.println("#if !EFI_UNIT_TEST");
-        ps.println("#include \"pch.h\"");
-        ps.println("#include \"value_lookup.h\"");
-        ps.print("expected<float> ");
-        ps.print(functionName);
-        ps.println("(const char *name) {");
-        ps.println("\tint hash = djb2lowerCase(name);");
-        ps.println("\tswitch(hash) {");
+    public OutputLookupWriter(final String outputFile) {
+        this.outputFile = outputFile;
     }
 
-    public void endFile() {
-        StringBuilder switchBody = new StringBuilder();
-        GetOutputValueConsumer.getGetters(switchBody, getterPairs);
-        ps.print(switchBody);
-
-        ps.println("\t}");
-        ps.println("\treturn unexpected;");
-        ps.println("}");
-        ps.println("#endif");
-        ps.close();
+    public void endFile() throws IOException {
+        try (PrintStream ps = new PrintStreamAlwaysUnix(new LazyOutputStream(outputFile))) {
+            ps.println("#include \"pch.h\"");
+            ps.println("#include \"value_lookup.h\"");
+            ps.println();
+            ps.println("// Output channels getOutputValueByName() can find, see value_lookup.cpp");
+            ps.print(table.getScales("float", "outputLookupMultipliers"));
+            ps.print(table.getTable("outputLookups"));
+            ps.println("const size_t outputLookupCount = efi::size(outputLookups);");
+        }
     }
 
-    // baseOffset is the offset of this struct within the whole output channel space, so each field
-    // can be looked up by absolute offset via getOutputChannelValue/getOutputChannelBit at runtime -
-    // no compile-time address (constexpr) required.
+    // baseOffset is the offset of this struct within the whole output channel space
     public void addOutputLookups(ParseState parser, int baseOffset, String conditional) {
         // Assume the last struct is the one we want...
         Struct s = parser.getStructs().get(parser.getStructs().size() - 1);
@@ -60,7 +49,7 @@ public class OutputLookupWriter {
         OutputLookupVisitor visitor = new OutputLookupVisitor(conditional);
         StructNamePrefixer prefixer = new StructNamePrefixer('.');
 
-        visitor.visitRoot(sl, ps, prefixer, baseOffset);
+        visitor.visitRoot(sl, null, prefixer, baseOffset);
     }
 
     private class OutputLookupVisitor extends ILayoutVisitor {
@@ -89,21 +78,15 @@ public class OutputLookupWriter {
                 return;
             }
 
-            String userName = prefixer.get(scalar.name);
-            String lookup = "getOutputChannelValue(" + (scalar.offset + offsetAdd) + ", LogField::Type::"
-                    + scalar.type.tsType + ", " + FieldOptions.tryRound(scalar.options.scale) + ")";
-
-            getterPairs.add(new VariableRecord(userName, lookup, null, conditional));
+            int multiplier = table.getScaleIndex(FieldOptions.tryRound(scalar.options.scale));
+            table.add(prefixer.get(scalar.name), scalar.offset + offsetAdd, scalar.type.tsType, multiplier, conditional);
         }
 
         @Override
         public void visit(EnumLayout e, PrintStream ps, StructNamePrefixer prefixer, int offsetAdd, int[] arrayDims) {
             // Enums are read as plain integers (no scaling)
-            String userName = prefixer.get(e.name);
-            String lookup = "getOutputChannelValue(" + (e.offset + offsetAdd) + ", LogField::Type::"
-                    + e.type.tsType + ", 1)";
-
-            getterPairs.add(new VariableRecord(userName, lookup, null, conditional));
+            int multiplier = table.getScaleIndex("1");
+            table.add(prefixer.get(e.name), e.offset + offsetAdd, e.type.tsType, multiplier, conditional);
         }
 
         public void visit(BitGroupLayout bitGroup, PrintStream ps, StructNamePrefixer prefixer, int offsetAdd, int[] arrayDims) {
@@ -113,9 +96,7 @@ public class OutputLookupWriter {
 
             for (int i = 0; i < bitGroup.bits.size(); i++) {
                 String userName = prefixer.get(bitGroup.bits.get(i).name);
-                String lookup = "getOutputChannelBit(" + (bitGroup.offset + offsetAdd) + ", " + i + ")";
-
-                getterPairs.add(new VariableRecord(userName, lookup, null, conditional));
+                table.add(userName, bitGroup.offset + offsetAdd, ValueLookupTable.BIT_TYPE, i, conditional);
             }
         }
     }
