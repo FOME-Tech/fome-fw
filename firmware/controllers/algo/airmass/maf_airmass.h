@@ -19,8 +19,8 @@ private:
 	// Per-cylinder airmass implied by a flow and engine speed, limited by the max load curve
 	mass_t getMeasuredCylinderAirmass(float massAirFlow, float rpm) const;
 
-	// Apply the MAF trim table, and compute the load for this airmass
-	AirmassResult makeResult(mass_t cylinderAirmass, float rpm) const;
+	// Apply the MAF trim table and VE blends, and compute the load for this airmass
+	AirmassResult makeResult(mass_t cylinderAirmass, float rpm, bool postState) const;
 
 	// Intake manifold filter, see getAirmass()
 	mass_t filter(mass_t measuredAirmass, float rpm);

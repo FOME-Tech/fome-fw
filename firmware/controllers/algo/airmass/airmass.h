@@ -21,6 +21,10 @@ public:
 
 	virtual float getVeImpl(float /*rpm*/, percent_t /*load*/) const;
 
+protected:
+	// Product of the VE blends that apply to this consumer, 1 when none do
+	static float getBlendMultiplier(float rpm, float load, bool postState, VeTableType consumer);
+
 private:
 	const ValueProvider3D* const m_veTable;
 };

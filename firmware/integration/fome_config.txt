@@ -1704,7 +1704,7 @@ int16_t[4 x 4] autoscale ALSFuelAdjustment;;"percent", 0.1, 0, 0, 500, 1
 uint16_t[4] alsFuelAdjustmentLoadBins;;"TPS", 1, 0, 0, 100, 0
 uint16_t[4] alsFuelAdjustmentrpmBins;;"RPM",	1, 0, 0, 25000, 0
 
-custom VeTableType 1 bits, S08, @OFFSET@, [0:0], "Speed density (MAP)", "Alpha-N"
+custom VeTableType 1 bits, S08, @OFFSET@, [0:1], "Speed density (MAP)", "Alpha-N", "MAF (trim table)"
 
 struct blend_table_s
 	int16_t[8 x 8] autoscale table;Adjustment made when the bias is 100%. At a lower bias, that share of it is applied.;"", 0.1, 0, -100, 100, 1

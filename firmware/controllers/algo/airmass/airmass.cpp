@@ -45,7 +45,20 @@ float AirmassVeModelBase::getVe(float rpm, float load, bool postState, VeTableTy
 	}
 #endif // EFI_IDLE_CONTROL
 
-	// Add any adjustments if configured
+	ve *= getBlendMultiplier(rpm, load, postState, consumer);
+
+	if (postState) {
+		engine->engineState.currentVe = ve;
+		engine->engineState.veTableYAxis = load;
+		engine->engineState.idleVeTableYAxis = idleVeLoad;
+	}
+
+	return ve * PERCENT_DIV;
+}
+
+/*static*/ float AirmassVeModelBase::getBlendMultiplier(float rpm, float load, bool postState, VeTableType consumer) {
+	float multiplier = 1;
+
 	for (size_t i = 0; i < efi::size(config->veBlends); i++) {
 		const auto& blend = config->veBlends[i];
 		if (blend.veTableSelect != consumer) {
@@ -69,16 +82,10 @@ float AirmassVeModelBase::getVe(float rpm, float load, bool postState, VeTableTy
 
 		// Apply as a multiplier, not as an adder
 		// Value of +5 means add 5%, aka multiply by 1.05
-		ve *= ((100 + result.Value) * 0.01f);
+		multiplier *= ((100 + result.Value) * 0.01f);
 	}
 
-	if (postState) {
-		engine->engineState.currentVe = ve;
-		engine->engineState.veTableYAxis = load;
-		engine->engineState.idleVeTableYAxis = idleVeLoad;
-	}
-
-	return ve * PERCENT_DIV;
+	return multiplier;
 }
 
 float AirmassVeModelBase::getVeImpl(float rpm, percent_t load) const {
