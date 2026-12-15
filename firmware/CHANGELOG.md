@@ -28,6 +28,11 @@ or
 
 # Changelog
 
+## Unreleased
+
+### Added
+ - Knock spectrogram: a new "Knock Spectrogram" tab in the FOME console shows the frequency content of the knock sensor signal after each spark. Capture a run with knock and one without, and it shows which knock filter frequency tells them apart best. STM32F7 and H7 ECUs only, with software knock enabled.
+
 ## December 2026 Release
 
 ### Breaking Changes

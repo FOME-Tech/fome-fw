@@ -1994,6 +1994,9 @@ end_struct
 #define TS_PERF_TRACE_BEGIN '_'
 #define TS_PERF_TRACE_GET_BUFFER 'b'
 
+! Latest knock sensor spectrum, for the console's knock spectrogram
+#define TS_GET_KNOCK_SPECTRUM 'K'
+
 ! 0x46
 #define TS_COMMAND_F 'F'
 #define TS_GET_PROTOCOL_VERSION_COMMAND_F 'F'

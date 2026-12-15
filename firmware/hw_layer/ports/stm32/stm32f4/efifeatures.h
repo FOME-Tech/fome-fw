@@ -23,6 +23,9 @@
 
 #define EFI_TEXT_LOGGING TRUE
 
+// Needs ~17KB of RAM
+#define EFI_KNOCK_SPECTRUM FALSE
+
 #ifndef EFI_MC33816
 #define EFI_MC33816 TRUE
 #endif

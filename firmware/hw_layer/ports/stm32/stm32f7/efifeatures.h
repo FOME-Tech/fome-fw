@@ -20,6 +20,9 @@
 #undef ENABLE_PERF_TRACE
 #define ENABLE_PERF_TRACE TRUE
 
+#undef EFI_KNOCK_SPECTRUM
+#define EFI_KNOCK_SPECTRUM TRUE
+
 // F7 may have dual bank, so flash on its own (low priority) thread so as to not block any other operations
 #define EFI_FLASH_WRITE_THREAD TRUE
 
