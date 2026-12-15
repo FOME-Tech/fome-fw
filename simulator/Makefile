@@ -136,6 +136,9 @@ $(error SHORT_BOARD_NAME not set, something wrong with your board.mk file)
 endif
 DDEFS += -DSHORT_BOARD_NAME=$(SHORT_BOARD_NAME)
 
+# Not an ARM target: build CMSIS-DSP without CMSIS-Core
+DDEFS += -D__GNUC_PYTHON__
+
 
 # Imported source files and paths
 
