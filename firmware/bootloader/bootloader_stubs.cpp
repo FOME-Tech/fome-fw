@@ -56,6 +56,8 @@ void efiExtiDisablePin(brain_pin_e brainPin) {
 	palDisableLineEvent(line);
 }
 
+// The bootloader never traces
+volatile bool perfTraceIsActive = false;
 void perfEventBeginImpl(PE) {}
 void perfEventEndImpl(PE) {}
 void perfEventInstantGlobalImpl(PE) {}
