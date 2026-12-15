@@ -3,6 +3,8 @@ BOARDCPPSRC =  $(BOARD_DIR)/board_configuration.cpp
 
 ifeq ($(PROJECT_CPU),ARCH_STM32F4)
   IS_STM32F429 = yes
+  # The F429's extra RAM has room for the knock spectrum, which F7 and H7 have anyway
+  DDEFS += -DEFI_KNOCK_SPECTRUM=TRUE
 endif
 
 # see also openblt/board.mk STATUS_LED
