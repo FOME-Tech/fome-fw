@@ -30,7 +30,7 @@ ALLCSRC += \
 	$(LUA_EXT)/lstring.c \
 	$(LUA_EXT)/ltable.c \
 	$(LUA_EXT)/ltm.c \
-	$(LUA_EXT)/lundump.c \
+	$(LUA_DIR)/lundump_stub.c \
 	$(LUA_EXT)/lvm.c \
 	$(LUA_EXT)/lzio.c \
 	$(LUA_EXT)/lauxlib.c \
