@@ -56,6 +56,6 @@ void efiExtiDisablePin(brain_pin_e brainPin) {
 	palDisableLineEvent(line);
 }
 
-void perfEventBegin(PE) {}
-void perfEventEnd(PE) {}
-void perfEventInstantGlobal(PE) {}
+void perfEventBeginImpl(PE) {}
+void perfEventEndImpl(PE) {}
+void perfEventInstantGlobalImpl(PE) {}
