@@ -9,7 +9,9 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.rusefi.output.GetOutputValueConsumer.getHashConflicts;
@@ -31,6 +33,10 @@ public class GetConfigValueConsumer {
     private static final String SET_METHOD_HEADER = "void setConfigValueByName(const char *name, float value) {\n";
     private static final String SET_METHOD_FOOTER = "}\n";
     private final List<VariableRecord> variables = new ArrayList<>();
+    /**
+     * Full names of the fields stored as scaled_channel: they take the float as it is, and scale and round it themselves
+     */
+    private final Set<String> scaledFullNames = new HashSet<>();
     private final String outputFileName;
     private final String mdOutputFileName;
 
@@ -57,9 +63,13 @@ public class GetConfigValueConsumer {
      * {@code com.rusefi.newparse.outputs.ConfigValueLookupWriter}. Mirrors what
      * {@link #processConfig} records for the legacy parser so the generated getter/setter
      * (and markdown) are produced by the same code for both parsers.
+     *
+     * @param isScaled the field is a scaled_channel (autoscale)
      */
-    public void addConfigValue(String userName, String fullName, String cType, String comment) {
+    public void addConfigValue(String userName, String fullName, String cType, boolean isScaled, String comment) {
         variables.add(new VariableRecord(userName, fullName, cType, null));
+        if (isScaled)
+            scaledFullNames.add(fullName);
 
         mdContent.append("### " + userName + "\n");
         mdContent.append(comment + "\n\n");
@@ -114,7 +124,9 @@ public class GetConfigValueConsumer {
         HashMap<Integer, AtomicInteger> hashConflicts = getHashConflicts(variables);
 
         for (VariableRecord pair : variables) {
-            String cast = isFloat(pair.type) ? "" : "(int)";
+            // Not for a scaled field: that would drop the fraction before scaling, so 2.37 volts would be set as 2
+            boolean takesFloat = isFloat(pair.type) || scaledFullNames.contains(pair.getFullName());
+            String cast = takesFloat ? "" : "(int)";
 
             int hash = HashUtil.hash(pair.getUserName());
             String str = getAssignment(cast, pair.getFullName());

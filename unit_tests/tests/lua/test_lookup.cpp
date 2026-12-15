@@ -30,4 +30,11 @@ TEST(LuaBasic, configLookup) {
 		setConfigValueByName(name, 13);
 		ASSERT_EQ(13.0, getConfigValueByName(name).value_or(-1));
 	}
+
+	// A scaled field keeps its fraction: it used to be truncated to a whole number before scaling
+	{
+		const char* name = "clutchPositionDownVoltage";
+		setConfigValueByName(name, 2.37);
+		ASSERT_NEAR(2.37, getConfigValueByName(name).value_or(-1), EPS3D);
+	}
 }

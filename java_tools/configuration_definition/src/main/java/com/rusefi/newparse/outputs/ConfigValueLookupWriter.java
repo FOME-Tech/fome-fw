@@ -36,7 +36,7 @@ public class ConfigValueLookupWriter {
         consumer.endFile();
     }
 
-    private void add(String dottedPath, String cType, String comment) {
+    private void add(String dottedPath, String cType, boolean isScaled, String comment) {
         String userName;
         String fullName;
         if (dottedPath.startsWith(EC_PREFIX)) {
@@ -47,7 +47,7 @@ public class ConfigValueLookupWriter {
             userName = dottedPath;
             fullName = "config->" + dottedPath;
         }
-        consumer.addConfigValue(userName, fullName, cType, comment == null ? "" : comment);
+        consumer.addConfigValue(userName, fullName, cType, isScaled, comment == null ? "" : comment);
     }
 
     private class Visitor extends ILayoutVisitor {
@@ -74,7 +74,7 @@ public class ConfigValueLookupWriter {
             if (scalar.name.contains(UNUSED)) {
                 return;
             }
-            add(prefixer.get(scalar.name), scalar.type.cType, scalar.options != null ? scalar.options.comment : null);
+            add(prefixer.get(scalar.name), scalar.type.cType, scalar.autoscale, scalar.options != null ? scalar.options.comment : null);
         }
 
         @Override
@@ -86,7 +86,7 @@ public class ConfigValueLookupWriter {
                 if (bit.name.contains(UNUSED)) {
                     continue;
                 }
-                add(prefixer.get(bit.name), "bool", bit.comment);
+                add(prefixer.get(bit.name), "bool", false, bit.comment);
             }
         }
 
