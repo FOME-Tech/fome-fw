@@ -4,6 +4,7 @@
 #include "thread_controller.h"
 #include "knock_logic.h"
 #include "software_knock.h"
+#include "knock_spectrum.h"
 
 #if EFI_SOFTWARE_KNOCK
 
@@ -13,6 +14,7 @@
 static uint8_t currentCylinderNumber = 0;
 static uint8_t currentChannelIdx = 0;
 static efitick_t lastKnockSampleTime;
+static efitick_t lastKnockCompleteTime;
 static Biquad knockFilter;
 
 static bool knockNeedsProcess = false;
@@ -23,6 +25,7 @@ chibios_rt::BinarySemaphore knockSem(/* taken =*/true);
 static NamedOutputPin knockSnifferPin("knock window", "kn");
 
 void onKnockSamplingComplete() {
+	lastKnockCompleteTime = getTimeNowNt();
 	knockSnifferPin.setLow();
 
 	knockNeedsProcess = true;
@@ -69,7 +72,10 @@ void onStartKnockSampling(uint8_t cylinderNumber, float samplingSeconds, uint8_t
 	knockSnifferPin.setHigh();
 }
 
-class KnockThread : public ThreadController<512> {
+// The FFT needs more stack
+static constexpr int knockStackSize = EFI_KNOCK_SPECTRUM ? 1024 : 512;
+
+class KnockThread : public ThreadController<knockStackSize> {
 public:
 	KnockThread()
 		: ThreadController("knock", PRIO_KNOCK_PROCESS) {}
@@ -163,6 +169,18 @@ static void processLastKnockEvent() {
 
 	size_t localCount = sampleCount;
 
+	// Check that the ADC really samples at the rate everything here assumes. The time is from just after starting to
+	// the end of the last sample, which leaves it a few microseconds short of the real time, in a window of at least
+	// 100 samples.
+	float sampleTimeUs = NT2US(lastKnockCompleteTime - lastKnockSampleTime);
+	float measuredSampleRate = sampleTimeUs > 0 ? localCount / sampleTimeUs * 1e6f : 0;
+	if (std::abs(measuredSampleRate - KNOCK_SAMPLE_RATE) > 0.05f * KNOCK_SAMPLE_RATE) {
+		warning(ObdCode::CUSTOM_OBD_KNOCK_PROCESSOR,
+				"Knock ADC sampled at %.0f Hz, expected %d Hz",
+				measuredSampleRate,
+				static_cast<int>(KNOCK_SAMPLE_RATE));
+	}
+
 	// Follow a filter frequency change from a burn, between events
 	float filterHz = wantedFilterHz;
 
@@ -190,12 +208,6 @@ static void processLastKnockEvent() {
 		sumSq += filtered * filtered;
 	}
 
-	// take a local copy
-	auto lastKnockTime = lastKnockSampleTime;
-
-	// We're done with inspecting the buffer, another sample can be taken
-	knockNeedsProcess = false;
-
 	// mean of squares (not yet root)
 	float meanSquares = sumSq / localCount;
 
@@ -205,8 +217,27 @@ static void processLastKnockEvent() {
 	// clamp to reasonable range
 	db = std::clamp<float>(db, -100, 100);
 
-	engine->module<KnockController>()->onKnockSenseCompleted(
-			currentCylinderNumber, currentChannelIdx, db, lastKnockTime);
+	[[maybe_unused]] bool isKnock = engine->module<KnockController>()->onKnockSenseCompleted(
+			currentCylinderNumber, currentChannelIdx, db, lastKnockSampleTime);
+
+#if EFI_KNOCK_SPECTRUM
+	// This holds on to the buffer for longer, so at high RPM the next event may be skipped. That's only once per
+	// spectrum the console asks for, so detection barely notices.
+	if (getKnockSpectrum().isWanted(currentCylinderNumber)) {
+		KnockSpectrumHeader header{};
+		header.filterHz = filterHz;
+		header.rpm = Sensor::getOrZero(SensorType::Rpm);
+		header.cylinder = currentCylinderNumber;
+		header.channel = currentChannelIdx;
+		header.isKnock = isKnock;
+		header.measuredSampleRateHz = measuredSampleRate;
+
+		getKnockSpectrum().process(knockSampleBuffer, localCount, ratio, KNOCK_SAMPLE_RATE, header);
+	}
+#endif // EFI_KNOCK_SPECTRUM
+
+	// We're done with the buffer (and the details of this event), another sample can be taken
+	knockNeedsProcess = false;
 }
 
 void KnockThread::ThreadTask() {

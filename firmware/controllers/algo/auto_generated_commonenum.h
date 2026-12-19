@@ -134,6 +134,8 @@ constexpr inline const char* getVeTableType(VeTableType value) {
 	switch (value) {
 		case VeTableType::AlphaN:
 			return "AlphaN";
+		case VeTableType::Maf:
+			return "Maf";
 		case VeTableType::SpeedDensity:
 			return "SpeedDensity";
 	}

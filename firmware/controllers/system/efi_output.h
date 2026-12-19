@@ -75,7 +75,6 @@ public:
 private:
 	// todo: inline this method?
 	void setDefaultPinState(pin_output_mode_e mode);
-	void setOnchipValue(int electricalValue);
 
 	pin_output_mode_e m_mode = OM_DEFAULT;
 };

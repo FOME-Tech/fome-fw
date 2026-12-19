@@ -57,8 +57,13 @@ else
   echo "create_ini_image.sh says [${current_date}]"
 fi
 
-# Put the zip inside the filesystem
-mcopy -i $IMAGE $FULL_INI ::
+# Put the ini inside the filesystem, without its comments and spacing: TunerStudio doesn't need them, and the image
+# is compressed in to flash. Same file name as the original.
+STRIPPED_DIR=$(mktemp -d)
+STRIPPED_INI=$STRIPPED_DIR/$(basename $FULL_INI)
+python3 -I tunerstudio/strip_ini.py $FULL_INI $STRIPPED_INI
+mcopy -i $IMAGE $STRIPPED_INI ::
+rm -rf $STRIPPED_DIR
 # Put a readme text file in there too
 mcopy -i $IMAGE hw_layer/mass_storage/readme.temp ::README-${current_date}.txt
 mcopy -i $IMAGE hw_layer/mass_storage/filesystem_contents/FOME\ Wiki.url ::

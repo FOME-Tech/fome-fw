@@ -23,6 +23,12 @@
 
 #define EFI_TEXT_LOGGING TRUE
 
+// Needs ~9KB of RAM and ~12KB of flash, and the FFT takes a while on an F4: only for boards that have room, which
+// turn it on in their board.mk
+#ifndef EFI_KNOCK_SPECTRUM
+#define EFI_KNOCK_SPECTRUM FALSE
+#endif
+
 #ifndef EFI_MC33816
 #define EFI_MC33816 TRUE
 #endif
@@ -33,10 +39,6 @@
 
 #define EFI_ENABLE_CRITICAL_ENGINE_STOP TRUE
 #define EFI_ENABLE_ENGINE_WARNING TRUE
-
-#ifndef EFI_CLOCK_LOCKS
-#define EFI_CLOCK_LOCKS TRUE
-#endif
 
 /**
  * TunerStudio support.

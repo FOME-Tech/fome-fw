@@ -875,3 +875,61 @@ TEST(FuelMath, VeBlends) {
 	EXPECT_NEAR(dut.getVe(1000, 50, false, VeTableType::SpeedDensity), 0.5f, EPS4D);
 	EXPECT_NEAR(dut.getVe(1000, 50, false, VeTableType::AlphaN), 0.5f * 1.05f * 0.9f, EPS4D);
 }
+
+TEST(FuelMath, VeBlendsMaf) {
+	EngineTestHelper eth(engine_type_e::FORD_ASPIRE_1996);
+	engineConfiguration->fuelAlgorithm = LM_REAL_MAF;
+
+	for (auto& blend : config->veBlends) {
+		blend.blendParameter = GPPWM_Zero;
+	}
+
+	Sensor::setMockValue(SensorType::Clt, 50);
+
+	MafAirmass dut;
+
+	// Default trim table is all 100%, so no blends gives the plain measured airmass
+	float plainAirmass = dut.getAirmassImpl(200, 6000).value_or(AirmassResult{}).CylinderAirmass;
+	EXPECT_NEAR(0.277777f, plainAirmass, EPS4D);
+
+	// Blends for the other fuel strategies don't affect MAF
+	setupVeBlend(config->veBlends[0], VeTableType::SpeedDensity, 10);
+	setupVeBlend(config->veBlends[1], VeTableType::AlphaN, 10);
+	EXPECT_NEAR(plainAirmass, dut.getAirmassImpl(200, 6000).value_or(AirmassResult{}).CylinderAirmass, EPS4D);
+
+	// CLT 50 -> 50% blend, so +5% and -10% stack multiplicatively on the MAF trim
+	setupVeBlend(config->veBlends[2], VeTableType::Maf, 10);
+	setupVeBlend(config->veBlends[3], VeTableType::Maf, -20);
+	auto result = dut.getAirmassImpl(200, 6000).value_or(AirmassResult{});
+	EXPECT_NEAR(plainAirmass * 1.05f * 0.9f, result.CylinderAirmass, EPS4D);
+
+	// Blends don't affect load, same as the trim table
+	EXPECT_NEAR(70.9814f, result.EngineLoadPercent, EPS4D);
+
+	// Stacks with the trim table
+	setTable(config->mafTrimTable, 110);
+	EXPECT_NEAR(
+			plainAirmass * 1.1f * 1.05f * 0.9f,
+			dut.getAirmassImpl(200, 6000).value_or(AirmassResult{}).CylinderAirmass,
+			EPS4D);
+
+	// The fuel calculation reports the blends, with MAF load as the Y axis
+	Sensor::setMockValue(SensorType::Maf, 200);
+	auto fuelResult = dut.getAirmass(6000, true);
+	ASSERT_TRUE(fuelResult.Valid);
+	EXPECT_NEAR(plainAirmass * 1.1f * 1.05f * 0.9f, fuelResult.Value.CylinderAirmass, EPS4D);
+	EXPECT_NEAR(engine->outputChannels.veBlendBias[2], 50, EPS2D);
+	EXPECT_NEAR(engine->outputChannels.veBlendOutput[2], 5, EPS2D);
+	EXPECT_NEAR(engine->outputChannels.veBlendOutput[3], -10, EPS2D);
+	EXPECT_NEAR(engine->outputChannels.veBlendYAxis[2], 71, 0.1);
+
+	// MAF blends don't affect the VE table
+	MockAirmass veDut;
+	EXPECT_CALL(veDut.veTable, getValue(_, _)).WillRepeatedly(Return(50));
+	engineConfiguration->veOverrideMode = VE_None;
+	engineConfiguration->useSeparateVeForIdle = false;
+	config->veBlends[0].blendParameter = GPPWM_Zero;
+	config->veBlends[1].blendParameter = GPPWM_Zero;
+	EXPECT_NEAR(veDut.getVe(1000, 50, false, VeTableType::SpeedDensity), 0.5f, EPS4D);
+	EXPECT_NEAR(veDut.getVe(1000, 50, false, VeTableType::AlphaN), 0.5f, EPS4D);
+}

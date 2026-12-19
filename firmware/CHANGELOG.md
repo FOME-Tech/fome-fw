@@ -28,11 +28,17 @@ or
 
 # Changelog
 
+## Unreleased
+
+### Added
+ - Knock spectrogram: a new "Knock Spectrogram" tab in the FOME console shows the frequency content of the knock sensor signal after each spark. Capture a run with knock and one without, and it shows which knock filter frequency tells them apart best. STM32F7 and H7 ECUs only, with software knock enabled.
+
 ## December 2026 Release
 
 ### Breaking Changes
  - Removed the explicit threshold for the closed loop fuel idle region. Instead, the idle region is used whenever the idle controller decides the engine is idling, as this better matches behaviors like idle-up when cold, return to idle, etc.
  - MAF trim is split out as its own table, rather than sharing the VE table. Most setups should have this table set to all 100, but if yours isn't, just copy values over from the VE table.
+ - VE blends now apply only to the fuel strategy chosen by their new "Apply to table" setting, which defaults to "Speed density (MAP)". If you use VE blends with Alpha-N or MAF, set "Apply to table" on each blend to match your fuel strategy, or the blend has no effect. MAF blends now adjust the MAF trim table.
  - "Extra idle air if throttle pressed" is replaced by "Dashpot air". The extra air is now also held while coasting (unless the coasting table is used), and is ramped out on return to idle instead of being removed at once. If you used it, re-enter the value under the new name. The hidden "air by RPM taper" settings are removed.
 
 ### Added

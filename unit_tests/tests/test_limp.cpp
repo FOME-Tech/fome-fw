@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "limp_manager.h"
+#include "fuel_math.h"
 
 TEST(limp, testFatalError) {
 	LimpManager dut;
@@ -536,4 +537,59 @@ TEST(limp, oilPressureRunning) {
 	Sensor::setMockValue(SensorType::OilPressure, 110);
 	dut.updateState(1000, getTimeNowNt());
 	ASSERT_TRUE(dut.allowInjection());
+}
+
+// On a real ECU some time always passes between sampling the time passed to updateState() and checking the
+// timers. The test clock stands still, so pass a timestamp slightly in the past to get the same effect.
+static void updateWithRealisticTime(LimpManager& dut, float rpm) {
+	advanceTimeUs(1000);
+	dut.updateState(rpm, getTimeNowNt() - US2NT(10));
+}
+
+TEST(limp, oilPressureZeroTimeout) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->oilPressureProtectionStartDelay = 0;
+	engineConfiguration->enableOilPressureProtect = true;
+	engineConfiguration->minimumOilPressureTimeout = 0;
+	setArrayValues(config->minimumOilPressureValues, 100);
+
+	LimpManager dut;
+	engine->rpmCalculator.setRpmValue(1000);
+
+	// Good pressure must never cut
+	Sensor::setMockValue(SensorType::OilPressure, 110);
+	updateWithRealisticTime(dut, 1000);
+	EXPECT_TRUE(dut.allowInjection());
+
+	// Low pressure cuts without any delay
+	Sensor::setMockValue(SensorType::OilPressure, 90);
+	updateWithRealisticTime(dut, 1000);
+	EXPECT_FALSE(dut.allowInjection());
+	EXPECT_EQ(ClearReason::OilPressure, dut.allowInjection().reason);
+}
+
+TEST(limp, injectorDutyZeroSustainedDelay) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->maxInjectorDutyInstant = 110;
+	engineConfiguration->maxInjectorDutySustained = 90;
+	engineConfiguration->maxInjectorDutySustainedTimeout = 0;
+
+	LimpManager dut;
+
+	constexpr float rpm = 3000;
+	auto setDuty = [](float duty) {
+		engine->engineState.injectionDuration =
+				duty / 100 * getEngineCycleDuration(rpm) / getNumberOfInjections(getCurrentInjectionMode());
+	};
+
+	// Below the limit must never cut
+	setDuty(50);
+	updateWithRealisticTime(dut, rpm);
+	EXPECT_TRUE(dut.allowInjection());
+
+	// Over the sustained limit, but not the instantaneous one: cuts without any delay
+	setDuty(100);
+	updateWithRealisticTime(dut, rpm);
+	EXPECT_FALSE(dut.allowInjection());
+	EXPECT_EQ(ClearReason::InjectorDutyCycle, dut.allowInjection().reason);
 }

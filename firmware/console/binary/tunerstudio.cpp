@@ -58,6 +58,7 @@
 #include "trigger_scope.h"
 #include "electronic_throttle.h"
 #include "live_data.h"
+#include "knock_spectrum.h"
 #include "crc_accelerator.h"
 
 #include <string.h>
@@ -217,7 +218,8 @@ static bool isKnownCommand(char command) {
 		   command == TS_BURN_COMMAND || command == TS_CHUNK_WRITE_COMMAND || command == TS_EXECUTE ||
 		   command == TS_IO_TEST_COMMAND || command == TS_SET_LOGGER_SWITCH || command == TS_GET_TEXT ||
 		   command == TS_CRC_CHECK_COMMAND || command == TS_GET_FIRMWARE_VERSION || command == TS_PERF_TRACE_BEGIN ||
-		   command == TS_PERF_TRACE_GET_BUFFER || command == TS_GET_CONFIG_ERROR || command == TS_QUERY_BOOTLOADER;
+		   command == TS_PERF_TRACE_GET_BUFFER || command == TS_GET_CONFIG_ERROR || command == TS_QUERY_BOOTLOADER ||
+		   command == TS_GET_KNOCK_SPECTRUM;
 }
 
 /**
@@ -598,6 +600,18 @@ int TunerStudio::handleCrcCommand(TsChannelBase* tsChannel, uint8_t* data, int i
 
 		break;
 #endif /* ENABLE_PERF_TRACE */
+#if EFI_KNOCK_SPECTRUM
+		case TS_GET_KNOCK_SPECTRUM: {
+			// Optionally followed by the cylinder to get the next spectrum from
+			uint8_t cylinder = incomingPacketSize > 1 ? data[0] : KnockSpectrum::AnyCylinder;
+
+			// Empty response if there's nothing new
+			KnockSpectrumPacket packet;
+			size_t size = getKnockSpectrum().read(cylinder, packet) ? sizeof(packet) : 0;
+			tsChannel->copyAndWriteSmallCrcPacket(reinterpret_cast<const uint8_t*>(&packet), size);
+			break;
+		}
+#endif // EFI_KNOCK_SPECTRUM
 		case TS_GET_CONFIG_ERROR: {
 			const char* configError = getCriticalErrorMessage();
 			tsChannel->writeCrcPacketLocked(reinterpret_cast<const uint8_t*>(configError), strlen(configError));

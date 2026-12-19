@@ -23,8 +23,6 @@ void irqEnterHook() {}
 void irqExitHook() {}
 void contextSwitchHook() {}
 void threadInitHook(void*) {}
-void onLockHook() {}
-void onUnlockHook() {}
 void onIdleEnterHook() {}
 void onIdleExitHook() {}
 
@@ -56,6 +54,12 @@ void efiExtiDisablePin(brain_pin_e brainPin) {
 	palDisableLineEvent(line);
 }
 
-void perfEventBegin(PE) {}
-void perfEventEnd(PE) {}
-void perfEventInstantGlobal(PE) {}
+// The bootloader never traces
+volatile bool perfTraceIsActive = false;
+void perfTraceOnLock() {}
+void perfTraceOnUnlock() {}
+uint32_t lastLockTime;
+uint32_t maxLockedDuration;
+void perfEventBeginImpl(PE) {}
+void perfEventEndImpl(PE) {}
+void perfEventInstantGlobalImpl(PE) {}

@@ -95,10 +95,10 @@ static void adc_callback(ADCDriver* adcp) {
 	assertInterruptPriority(__func__, EFI_IRQ_ADC_PRIORITY);
 }
 
-// ADC Clock is 25MHz
-// 16.5 sampling + 7.5 conversion = 24 cycles per sample total
-// 16 channels * 4x oversample = 64 samples per batch
-// (24 * 64) / 25MHz -> 61.4 microseconds to sample all channels
+// The ADC runs at half its 40MHz kernel clock: 20MHz
+// 16.5 sampling + 8.5 conversion (16 bits) = 25 cycles per sample total
+// 10 channels on each of ADC1 and ADC2 at once * 4x oversample = 40 samples per batch
+// (25 * 40) / 20MHz -> 50 microseconds to sample all channels
 // We sample at 10khz, or a period of 100us
 #define ADC_SAMPLING_SLOW ADC_SMPR_SMP_16P5
 

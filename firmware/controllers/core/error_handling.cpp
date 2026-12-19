@@ -162,49 +162,17 @@ bool warning(ObdCode code, const char* fmt, ...) {
 	return false;
 }
 
-#if EFI_CLOCK_LOCKS
+// For ON_LOCK_HOOK and ON_UNLOCK_HOOK in chconf_common.h: the longest the kernel has been locked, in CPU cycles
 uint32_t lastLockTime;
-/**
- * Maximum time before requesting lock and releasing lock at the end of critical section
- */
 uint32_t maxLockedDuration = 0;
 
-/**
- * this depends on chdebug.h patch
- #if CH_DBG_SYSTEM_STATE_CHECK == TRUE
--#define _dbg_enter_lock() (ch.dbg.lock_cnt = (cnt_t)1)
--#define _dbg_leave_lock() (ch.dbg.lock_cnt = (cnt_t)0)
-+#define _dbg_enter_lock() {(ch.dbg.lock_cnt = (cnt_t)1);  ON_LOCK_HOOK;}
-+#define _dbg_leave_lock() {ON_UNLOCK_HOOK;(ch.dbg.lock_cnt = (cnt_t)0);}
- #endif
- */
-#endif /* EFI_CLOCK_LOCKS */
-
-void onLockHook() {
-#if ENABLE_PERF_TRACE
-	perfEventInstantGlobal(PE::GlobalLock);
-#endif /* ENABLE_PERF_TRACE */
-
-#if EFI_CLOCK_LOCKS
-	lastLockTime = getTimeNowLowerNt();
-#endif /* EFI_CLOCK_LOCKS */
-}
-
-void onUnlockHook() {
-#if EFI_CLOCK_LOCKS
-	uint32_t lockedDuration = getTimeNowLowerNt() - lastLockTime;
-	if (lockedDuration > maxLockedDuration) {
-		maxLockedDuration = lockedDuration;
-	}
-//	if (lockedDuration > 2800) {
-//		// un-comment this if you want a nice stop for a breakpoint
-//		maxLockedDuration = lockedDuration + 1;
-//	}
-#endif /* EFI_CLOCK_LOCKS */
-
-#if ENABLE_PERF_TRACE
-	perfEventInstantGlobal(PE::GlobalUnlock);
-#endif /* ENABLE_PERF_TRACE */
+uint32_t getMaxLockedDurationUs() {
+#if EFI_PROD_CODE
+	return maxLockedDuration / (STM32_SYSCLK / 1000000);
+#else
+	// The simulator's counter isn't in CPU cycles
+	return 0;
+#endif
 }
 
 #if EFI_SIMULATOR || EFI_UNIT_TEST
