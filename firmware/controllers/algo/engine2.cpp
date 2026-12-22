@@ -220,14 +220,20 @@ void EngineState::updateTChargeK(float rpm, float tps) {
 		// control the rate of change or just fill with the initial value
 		efitick_t nowNt = getTimeNowNt();
 		float secsPassed = timeSinceLastTChargeK.getElapsedSeconds(nowNt);
-		sd.tCharge = (sd.tChargeK == 0) ? newTCharge
-										: limitRateOfChange(
-												  newTCharge,
-												  sd.tCharge,
-												  engineConfiguration->tChargeAirIncrLimit,
-												  engineConfiguration->tChargeAirDecrLimit,
-												  secsPassed);
-		sd.tChargeK = convertCelsiusToKelvin(sd.tCharge);
+		float newTChargeK = convertCelsiusToKelvin(newTCharge);
+
+		// The limiter's state must be the full precision float: sd.tCharge is a scaled integer, so small steps would
+		// round away and the estimate would never move
+		sd.tChargeK = (sd.tChargeK == 0) ? newTChargeK
+										 : limitRateOfChange(
+												   newTChargeK,
+												   sd.tChargeK,
+												   engineConfiguration->tChargeAirIncrLimit,
+												   engineConfiguration->tChargeAirDecrLimit,
+												   secsPassed);
+
+		// Only for display/logging
+		sd.tCharge = convertKelvinToCelcius(sd.tChargeK);
 		timeSinceLastTChargeK.reset(nowNt);
 	}
 #endif

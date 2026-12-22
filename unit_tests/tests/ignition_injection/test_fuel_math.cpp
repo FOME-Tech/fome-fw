@@ -507,6 +507,45 @@ TEST(AirmassModes, MafDual) {
 	EXPECT_FALSE(dut.getAirmass(6000, false).Valid);
 }
 
+TEST(FuelMath, ChargeTemperatureSlowRateLimit) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	// Slow enough that each 4ms step is well below the resolution of the logged sd.tCharge
+	engineConfiguration->tChargeAirIncrLimit = 1;
+	engineConfiguration->tChargeAirDecrLimit = 0.5f;
+
+	auto& state = engine->engineState;
+
+	// Only IAT is valid, so the charge temperature target is exactly IAT
+	Sensor::setInvalidMockValue(SensorType::Clt);
+
+	auto runOneSecond = [&]() {
+		for (int i = 0; i < 250; i++) {
+			advanceTimeUs(4000);
+			state.updateTChargeK(1000, 0);
+		}
+	};
+
+	// First update jumps straight to the target
+	state.sd.tChargeK = 0;
+	Sensor::setMockValue(SensorType::Iat, 20);
+	state.updateTChargeK(1000, 0);
+	EXPECT_NEAR(state.sd.tChargeK, 273.15f + 20, 0.001f);
+	EXPECT_NEAR(state.sd.tCharge, 20, 0.01f);
+
+	// Rises at 1 deg/s
+	Sensor::setMockValue(SensorType::Iat, 50);
+	runOneSecond();
+	EXPECT_NEAR(state.sd.tChargeK, 273.15f + 21, 0.02f);
+	EXPECT_NEAR(state.sd.tCharge, 21, 0.02f);
+
+	// Falls at 0.5 deg/s
+	Sensor::setMockValue(SensorType::Iat, 0);
+	runOneSecond();
+	EXPECT_NEAR(state.sd.tChargeK, 273.15f + 20.5f, 0.02f);
+	EXPECT_NEAR(state.sd.tCharge, 20.5f, 0.02f);
+}
+
 TEST(AirmassModes, SpeedDensityFailed) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
