@@ -89,44 +89,44 @@ struct boost_control_s {
 	// percent
 	// offset 16
 	scaled_channel<uint8_t, 2, 1> openLoopPart = (uint8_t)0;
+	// offset 17
+	uint8_t alignmentFill_at_17[1];
 	// Closed loop
 	// %
-	// offset 17
-	scaled_channel<int8_t, 2, 1> boostControllerClosedLoopPart = (int8_t)0;
+	// offset 18
+	scaled_channel<int16_t, 100, 1> boostControllerClosedLoopPart = (int16_t)0;
 	// Output
 	// percent
-	// offset 18
-	scaled_channel<int16_t, 100, 1> boostOutput = (int16_t)0;
 	// offset 20
+	scaled_channel<int16_t, 100, 1> boostOutput = (int16_t)0;
+	// offset 22
 	scaled_channel<int16_t, 10, 1> boostOpenLoopBlendParameter[2];
 	// %
-	// offset 24
+	// offset 26
 	scaled_channel<uint8_t, 2, 1> boostOpenLoopBlendBias[2];
 	// %
-	// offset 26
-	int8_t boostOpenLoopBlendOutput[2];
 	// offset 28
+	int8_t boostOpenLoopBlendOutput[2];
+	// offset 30
 	int16_t boostOpenLoopBlendYAxis[2];
-	// offset 32
+	// offset 34
 	scaled_channel<int16_t, 10, 1> boostClosedLoopBlendParameter[2];
 	// %
-	// offset 36
+	// offset 38
 	scaled_channel<uint8_t, 2, 1> boostClosedLoopBlendBias[2];
 	// %
-	// offset 38
+	// offset 40
 	scaled_channel<int16_t, 10, 1> boostClosedLoopBlendOutput[2];
-	// offset 42
+	// offset 44
 	int16_t boostClosedLoopBlendYAxis[2];
-	// offset 46
-	int16_t boostOpenLoopXAxisValue = (int16_t)0;
 	// offset 48
-	int16_t boostOpenLoopYAxisValue = (int16_t)0;
+	int16_t boostOpenLoopXAxisValue = (int16_t)0;
 	// offset 50
-	int16_t boostClosedLoopXAxisValue = (int16_t)0;
+	int16_t boostOpenLoopYAxisValue = (int16_t)0;
 	// offset 52
-	int16_t boostClosedLoopYAxisValue = (int16_t)0;
+	int16_t boostClosedLoopXAxisValue = (int16_t)0;
 	// offset 54
-	uint8_t alignmentFill_at_54[2];
+	int16_t boostClosedLoopYAxisValue = (int16_t)0;
 };
 static_assert(sizeof(boost_control_s) == 56);
 static_assert(offsetof(boost_control_s, luaTargetMult) == 4);
@@ -134,17 +134,17 @@ static_assert(offsetof(boost_control_s, luaTargetAdd) == 8);
 static_assert(offsetof(boost_control_s, boostControlTarget) == 10);
 static_assert(offsetof(boost_control_s, luaOpenLoopAdd) == 12);
 static_assert(offsetof(boost_control_s, openLoopPart) == 16);
-static_assert(offsetof(boost_control_s, boostControllerClosedLoopPart) == 17);
-static_assert(offsetof(boost_control_s, boostOutput) == 18);
-static_assert(offsetof(boost_control_s, boostOpenLoopBlendParameter) == 20);
-static_assert(offsetof(boost_control_s, boostOpenLoopBlendBias) == 24);
-static_assert(offsetof(boost_control_s, boostOpenLoopBlendOutput) == 26);
-static_assert(offsetof(boost_control_s, boostOpenLoopBlendYAxis) == 28);
-static_assert(offsetof(boost_control_s, boostClosedLoopBlendParameter) == 32);
-static_assert(offsetof(boost_control_s, boostClosedLoopBlendBias) == 36);
-static_assert(offsetof(boost_control_s, boostClosedLoopBlendOutput) == 38);
-static_assert(offsetof(boost_control_s, boostClosedLoopBlendYAxis) == 42);
-static_assert(offsetof(boost_control_s, boostOpenLoopXAxisValue) == 46);
-static_assert(offsetof(boost_control_s, boostOpenLoopYAxisValue) == 48);
-static_assert(offsetof(boost_control_s, boostClosedLoopXAxisValue) == 50);
-static_assert(offsetof(boost_control_s, boostClosedLoopYAxisValue) == 52);
+static_assert(offsetof(boost_control_s, boostControllerClosedLoopPart) == 18);
+static_assert(offsetof(boost_control_s, boostOutput) == 20);
+static_assert(offsetof(boost_control_s, boostOpenLoopBlendParameter) == 22);
+static_assert(offsetof(boost_control_s, boostOpenLoopBlendBias) == 26);
+static_assert(offsetof(boost_control_s, boostOpenLoopBlendOutput) == 28);
+static_assert(offsetof(boost_control_s, boostOpenLoopBlendYAxis) == 30);
+static_assert(offsetof(boost_control_s, boostClosedLoopBlendParameter) == 34);
+static_assert(offsetof(boost_control_s, boostClosedLoopBlendBias) == 38);
+static_assert(offsetof(boost_control_s, boostClosedLoopBlendOutput) == 40);
+static_assert(offsetof(boost_control_s, boostClosedLoopBlendYAxis) == 44);
+static_assert(offsetof(boost_control_s, boostOpenLoopXAxisValue) == 48);
+static_assert(offsetof(boost_control_s, boostOpenLoopYAxisValue) == 50);
+static_assert(offsetof(boost_control_s, boostClosedLoopXAxisValue) == 52);
+static_assert(offsetof(boost_control_s, boostClosedLoopYAxisValue) == 54);
