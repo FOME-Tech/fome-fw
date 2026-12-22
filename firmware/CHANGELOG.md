@@ -36,6 +36,7 @@ or
 ### Fixed
  - Charge temperature rate limits below 2.5 deg/s now work as set. Previously, limits below 1.25 deg/s stopped the charge temperature estimate from moving at all.
  - Closed loop boost corrections larger than about 63% no longer wrap around to the opposite direction. This could only happen with "Min adjustment" or "Max adjustment" set beyond that, and could add wastegate duty during a large overboost.
+ - Ignition coils are no longer sometimes left charging for a whole engine cycle or more when the engine speeds up suddenly between trigger teeth. This mostly affected cranking, and trigger wheels with few teeth.
 
 ## December 2026 Release
 

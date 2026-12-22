@@ -179,17 +179,6 @@ static const std::set<trigger_type_e> skippedTriggers = {
 		trigger_type_e::TT_RENIX_66_2_2_2,
 };
 
-// On these low tooth count patterns, accelerating makes a tooth arrive earlier than
-// predicted by more than the dwell time, the spark fires before its coil is charged, and the coil is
-// then left charging for a whole cycle.
-static const std::set<trigger_type_e> coilHangsWhenAccelerating = {
-		trigger_type_e::TT_DAIHATSU,
-		trigger_type_e::TT_VVT_MAZDA_SKYACTIV,
-		trigger_type_e::TT_3_1_CAM,
-		trigger_type_e::TT_MAZDA_MIATA_VVT_TEST,
-		trigger_type_e::TT_FORD_TFI_PIP,
-};
-
 TEST_P(EngineInvariantsAllTriggers, SteadyThenAccelerate) {
 	auto triggerType = (trigger_type_e)GetParam();
 
@@ -236,12 +225,7 @@ TEST_P(EngineInvariantsAllTriggers, SteadyThenAccelerate) {
 	EXPECT_TRUE(staysSynced(sim, accelerating));
 	EXPECT_TRUE(rpmNeverZero(sim, accelerating));
 
-	if (coilHangsWhenAccelerating.count(triggerType)) {
-		EXPECT_FALSE(noOverdwell(recorder, 10, accelerating))
-				<< "Coil hang no longer reproduces here: remove this trigger from coilHangsWhenAccelerating";
-	} else {
-		EXPECT_TRUE(noOverdwell(recorder, 10, accelerating));
-	}
+	EXPECT_TRUE(noOverdwell(recorder, 10, accelerating));
 }
 
 // ---------------------------------------------------------------------------------------------
