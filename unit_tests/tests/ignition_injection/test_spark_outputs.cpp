@@ -7,6 +7,8 @@
 
 #include "pch.h"
 
+#include "spark_logic.h"
+
 #include "harness/engine_invariants.h"
 
 using ::testing::_;
@@ -229,4 +231,37 @@ TEST(SparkOutputs, ChargeOverlappingPreviousSparkIsSkipped) {
 	EXPECT_GT(sparksSince(recorder, 0, from), 400u);
 	EXPECT_TRUE(noOverdwell(recorder, 8, from));
 	EXPECT_TRUE(noSparkWithoutCharge(recorder));
+}
+
+// At cranking speed the charge starts by time, a while after the tooth before it. If the next tooth comes
+// sooner than expected, the spark can be due before the charge has started. The spark must wait for the
+// charge, rather than firing an empty coil and then leaving it charging with nothing to turn it off.
+TEST(SparkOutputs, SparkDueBeforeChargeStarts) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->isIgnitionEnabled = true;
+	engineConfiguration->isInjectionEnabled = false;
+	engine->ignitionState.sparkDwell = 4;
+	engine->ignitionState.dwellAngle = 2;
+
+	OutputRecorder recorder;
+
+	auto& event = engine->ignitionEvents.elements[0];
+	event.sparkDwell = 4;
+
+	IgnitionContext ctx;
+	ctx.outputsMask = 1;
+	ctx.eventIndex = 0;
+	ctx.sparksRemaining = 0;
+
+	// The spark is due 1ms before the charge starts
+	efitick_t nowNt = getTimeNowNt();
+	engine->scheduler.schedule("dwell", &event.dwellStartTimer, nowNt + efidur_t{MS2NT(3)}, {turnSparkPinHigh, ctx});
+	engine->scheduler.schedule(
+			"firing", &event.sparkEvent.scheduling, nowNt + efidur_t{MS2NT(2)}, {fireSparkAndPrepareNextSchedule, ctx});
+
+	eth.moveTimeForwardAndInvokeEventsUs(MS2US(100));
+
+	// One spark, with at least the minimum dwell and no more than nominal
+	ASSERT_EQ(1u, recorder.pulses(OutputKind::Coil, 0).size());
+	EXPECT_TRUE(dwellWithin(recorder, 0.75f * 4, 4));
 }
