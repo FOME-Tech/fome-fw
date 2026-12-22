@@ -264,6 +264,13 @@ static void scheduleSparkEvent(
 		EngPhase dwellAngle,
 		EngPhase sparkAngle,
 		const EnginePhaseInfo& phase) {
+	if (event.sparkEvent.scheduling.action) {
+		// This event's previous spark is still waiting on its timer, which the new spark needs too. Charging
+		// now could leave the coil on with nothing scheduled to turn it off, so let the old spark finish and
+		// skip this one.
+		return;
+	}
+
 	float angleOffset = dwellAngle - phase.currentEngPhase;
 	if (angleOffset < 0) {
 		angleOffset += engine->engineState.engineCycle;
