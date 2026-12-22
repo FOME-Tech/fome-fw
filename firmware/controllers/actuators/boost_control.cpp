@@ -162,11 +162,14 @@ percent_t BoostController::getClosedLoopImpl(float target, float manifoldPressur
 }
 
 expected<percent_t> BoostController::getClosedLoop(float target, float manifoldPressure) {
-	boostControllerClosedLoopPart = getClosedLoopImpl(target, manifoldPressure);
+	float closedLoop = getClosedLoopImpl(target, manifoldPressure);
+
+	// Only for display/logging: don't use it for control, since it's a scaled integer
+	boostControllerClosedLoopPart = closedLoop;
 
 	m_pid.postState(engine->outputChannels.boostStatus);
 
-	return (float)boostControllerClosedLoopPart;
+	return closedLoop;
 }
 
 void BoostController::setOutput(expected<float> output) {
