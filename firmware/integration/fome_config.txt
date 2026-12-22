@@ -1229,8 +1229,8 @@ gppwm_note_t[SCRIPT_SETTING_COUNT iterate] scriptSettingName;
 float tChargeAirCoefMin;Heat transfer coefficient at zero flow.\n0 means the air charge is fully heated to the same temperature as CLT.\n1 means the air charge gains no heat, and enters the cylinder at the temperature measured by IAT.;"", 1, 0, 0, 1, 3
 float tChargeAirCoefMax;Heat transfer coefficient at high flow, as defined by 'Max air flow'.\n0 means the air charge is fully heated to the same temperature as CLT.\n1 means the air charge gains no heat, and enters the cylinder at the temperature measured by IAT.;"", 1, 0, 0, 1, 3
 float tChargeAirFlowMax;High flow point for heat transfer estimation.\nSet this to perhaps 50-75% of your maximum airflow at wide open throttle.;"kg/h", 1, 0, 0, 1000, 1
-float tChargeAirIncrLimit;Fastest the charge temperature estimate may rise. 0 means no limit.;"deg/sec", 1, 0, 0, 100, 1
-float tChargeAirDecrLimit;Fastest the charge temperature estimate may fall. 0 means no limit.;"deg/sec", 1, 0, 0, 100, 1
+float tChargeAirIncrLimit;Fastest the charge temperature estimate may rise. 0 means no limit.\nUse 0 or at least 2.5. The estimate is stored at 0.01 deg resolution and updated every 4 ms, so a limit below 1.25 stops it from rising at all, and a limit from 1.25 to 2.5 acts as 2.5.;"deg/sec", 1, 0, 0, 100, 1
+float tChargeAirDecrLimit;Fastest the charge temperature estimate may fall. 0 means no limit.\nUse 0 or at least 2.5. The estimate is stored at 0.01 deg resolution and updated every 4 ms, so a limit below 1.25 stops it from falling at all, and a limit from 1.25 to 2.5 acts as 2.5.;"deg/sec", 1, 0, 0, 100, 1
 
 	int16_t etb_iTermMin;Lower limit of the ETB PID integral (I) term, in % duty.;"", 1, 0, -30000, 30000, 0
 	int16_t etb_iTermMax;Upper limit of the ETB PID integral (I) term, in % duty.;"", 1, 0, -30000, 30000, 0
