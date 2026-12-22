@@ -40,7 +40,7 @@ static void cam_callback(void* arg, efitick_t stamp, bool rise) {
 /* Exported functions.														*/
 /*==========================================================================*/
 
-int extiTriggerTurnOnInputPin(const char* msg, int index, bool isTriggerShaft) {
+bool extiTriggerTurnOnInputPin(const char* msg, int index, bool isTriggerShaft) {
 	brain_pin_e brainPin =
 			isTriggerShaft ? engineConfiguration->triggerInputPins[index] : engineConfiguration->camInputs[index];
 
@@ -49,10 +49,8 @@ int extiTriggerTurnOnInputPin(const char* msg, int index, bool isTriggerShaft) {
 	/* TODO:
 	 * * do not set to both edges if we need only one
 	 * * simplify callback in case of one edge */
-	efiExtiEnablePin(
+	return efiExtiEnablePin(
 			msg, brainPin, PAL_EVENT_MODE_BOTH_EDGES, isTriggerShaft ? shaft_callback : cam_callback, (void*)index);
-
-	return 0;
 }
 
 void extiTriggerTurnOffInputPin(brain_pin_e brainPin) {

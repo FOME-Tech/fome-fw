@@ -15,14 +15,13 @@ void detectGear(float gear1, float finalDrive) {
 	engineConfiguration->totalGearsCount = 1;
 	engineConfiguration->gearRatio[0] = gear1;
 
-	auto& gd = engine->module<GearDetector>().unmock();
-	gd.onConfigurationChange(nullptr);
+	incrementGlobalConfigurationVersion();
 
 	// wheelRpm = 50 * 600 / 60 = 500; driveshaftRpm = 500 * finalDrive
 	// gearboxRatio = engineRpm / driveshaftRpm = gear1  => engineRpm = gear1 * 500 * finalDrive
 	Sensor::setMockValue(SensorType::VehicleSpeed, 50);
 	Sensor::setMockValue(SensorType::Rpm, gear1 * 500 * finalDrive);
-	gd.onSlowCallback();
+	engine->module<GearDetector>().unmock().onSlowCallback();
 }
 
 // Force the gear detector into neutral (vehicle stopped -> no ratio available).
@@ -32,12 +31,11 @@ void detectNeutral() {
 	engineConfiguration->totalGearsCount = 1;
 	engineConfiguration->gearRatio[0] = 2;
 
-	auto& gd = engine->module<GearDetector>().unmock();
-	gd.onConfigurationChange(nullptr);
+	incrementGlobalConfigurationVersion();
 
 	Sensor::setMockValue(SensorType::VehicleSpeed, 0);
 	Sensor::setMockValue(SensorType::Rpm, 800);
-	gd.onSlowCallback();
+	engine->module<GearDetector>().unmock().onSlowCallback();
 }
 } // namespace
 

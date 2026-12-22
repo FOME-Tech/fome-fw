@@ -70,8 +70,6 @@ static void setupVbatt() {
 
 	// Battery sense on PA7
 	engineConfiguration->vbattAdcChannel = EFI_ADC_0;
-
-	engineConfiguration->adcVcc = 3.3f;
 }
 
 static void setStepperConfig() {

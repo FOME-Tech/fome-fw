@@ -6,19 +6,17 @@ import com.rusefi.core.SensorCentral;
 import com.rusefi.enums.engine_type_e;
 import org.junit.Test;
 
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
-
 import static com.rusefi.config.generated.Fields.*;
 import static com.rusefi.IoUtil.*;
 import static org.junit.Assert.*;
 
 /*
- This test requires a particular hardware setup connected to a Proteus board.
+ This test requires a particular hardware setup connected to a Proteus (or Atlas) board.
     - External power supplied to the 12v_IGN pin, nominal 12 volts (but 11-13 will work, see testVbatt).
         Go buy some cheapie $8 12v power supply, cut the barrel jack off, and crimp pins on.
     - A jumper wire with a 1k resistor in series from Ignition output 10 to Analog volt 2 (TPS, see testTpsAnalogInput) and 100uF capacitor from AV2 to GND.
+ The rest of the HW CI loopback rig (trigger and frequency loops, CAN) is described in com.rusefi.Rig and the
+ HW_CI_RIG preset (setHwCiRig() in firmware/config/engines/test_engine.cpp).
  */
 public class ProteusAnalogTest extends RusefiTestBase {
     @Test
@@ -28,24 +26,6 @@ public class ProteusAnalogTest extends RusefiTestBase {
         // allow some tolerance for the supply voltage...
         assertTrue(vbatt > 11);
         assertTrue(vbatt < 13);
-    }
-
-    // not really 'analog' test. Not the best placement since we are unable to rebuild discovery HW CI :(
-    @Test
-    public void testTextPull() throws InterruptedException {
-        requestText();
-    }
-
-    private void requestText() throws InterruptedException {
-        CountDownLatch latch = new CountDownLatch(1);
-        AtomicReference<String> textReference = new AtomicReference<>();
-        ecu.getLinkManager().submit(() -> {
-            String pendingTextMessages = ecu.getLinkManager().getBinaryProtocol().requestPendingTextMessages();
-            textReference.set(pendingTextMessages);
-            latch.countDown();
-        });
-        latch.await(60, TimeUnit.SECONDS);
-        assertNotNull("Not null text protocol response expected", textReference.get());
     }
 
     private void setIdlePositionAndAssertTps(int idle, int expectedTps) {
@@ -62,10 +42,9 @@ public class ProteusAnalogTest extends RusefiTestBase {
 
     @Test
     public void testTpsAnalogInput() {
-        ecu.setEngineType(engine_type_e.PROTEUS_ANALOG_PWM_TEST); // proteus analog input PWM tester
-        ecu.changeRpm(1000);
+        ecu.setEngineType(engine_type_e.HW_CI_RIG); // IGN10 RC loop into AV2 as TPS1
         // engine has to be spinning for idle valve to work
-        ecu.sendCommand(getEnableCommand(CMD_SELF_STIMULATION));
+        ecu.startEngine(1000);
 
         // 0% duty -> failed TPS (voltage too low)
         setIdlePositionAndAssertTps(2, 0);

@@ -9,7 +9,11 @@
 
 #include "efifeatures.h"
 
-void initCan();
+// Configuration sequence step, see config_steps.cpp. The peripherals and threads are only started at
+// startup, so a change needs a reboot.
+void startCan(bool isStartup);
+bool canNeedsReboot();
+
 void setCanType(int type);
 void setCanVss(int type);
 

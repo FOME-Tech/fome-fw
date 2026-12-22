@@ -58,6 +58,31 @@ void efiSetPadMode(const char* msg, brain_pin_e brainPin, iomode_t mode) {
 	}
 }
 
+void ConfiguredInputPin::stopUnlessConfiguredAs(brain_pin_e pin, pin_input_mode_e mode) {
+	if (!isBrainPinValid(m_pin) || (m_pin == pin && m_mode == mode)) {
+		return;
+	}
+
+	efiSetPadUnused(m_pin);
+	m_pin = Gpio::Unassigned;
+}
+
+void ConfiguredInputPin::start(brain_pin_e pin, pin_input_mode_e mode) {
+	if (!isBrainPinValid(pin) || m_pin == pin) {
+		return;
+	}
+
+#if EFI_PROD_CODE
+	iomode_t ioMode = getInputMode(mode);
+#else
+	iomode_t ioMode = 0;
+#endif
+
+	efiSetPadMode(m_name, pin, ioMode);
+	m_pin = pin;
+	m_mode = mode;
+}
+
 void efiSetPadModeWithoutOwnershipAcquisition(const char* msg, brain_pin_e brainPin, iomode_t mode) {
 #if EFI_PROD_CODE
 	/*check if on-chip pin or external */

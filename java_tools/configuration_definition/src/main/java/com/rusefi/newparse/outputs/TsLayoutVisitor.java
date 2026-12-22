@@ -4,6 +4,8 @@ import com.rusefi.newparse.layout.*;
 import com.rusefi.newparse.parsing.FieldOptions;
 
 import java.io.PrintStream;
+import java.util.ArrayList;
+import java.util.List;
 
 public class TsLayoutVisitor extends ILayoutVisitor {
     private final TsMetadata meta;
@@ -87,16 +89,26 @@ public class TsLayoutVisitor extends ILayoutVisitor {
             printAfterArrayLength(options, ps);
         } else {
             printBeforeArrayLength(scalar, ps, meta, prefixer, "array", offsetAdd, addComment);
-            ps.print("[");
-            ps.print(arrayDims[0]);
 
+            // Inner dimensions of 1 add nothing to the shape
+            List<Integer> dims = new ArrayList<>();
+            dims.add(arrayDims[0]);
             for (int i = 1; i < arrayDims.length; i++) {
-                if (arrayDims[i] == 1) {
-                    continue;
+                if (arrayDims[i] != 1) {
+                    dims.add(arrayDims[i]);
                 }
+            }
 
-                ps.print('x');
-                ps.print(arrayDims[i]);
+            // The config (and C) declares [rows x cols], C's [rows][cols] with the column index varying
+            // fastest. TunerStudio's shape is [columns x rows] (ECU Definition spec, "Shape" - array),
+            // with the same memory order, so the dimensions go out in reverse. Square tables don't care,
+            // but a non-square one comes out transposed in TunerStudio otherwise.
+            ps.print("[");
+            for (int i = dims.size() - 1; i >= 0; i--) {
+                ps.print(dims.get(i));
+                if (i > 0) {
+                    ps.print('x');
+                }
             }
 
             ps.print("], ");

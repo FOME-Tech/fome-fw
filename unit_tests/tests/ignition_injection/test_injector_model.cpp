@@ -288,12 +288,12 @@ TEST(InjectorModel, FailedPressureSensor) {
 	// Reference pressure is 350kpa
 	engineConfiguration->injectorCompensationMode = ICM_SensedRailPressure;
 
-	// Sensor is broken!
-	// We have to register a broken sensor because the fuel pressure comp system
-	// has different logic for missing sensor
-	MockSensor ms(SensorType::FuelPressureInjector);
-	ms.invalidate();
-	ms.Register();
+	// Sensor is broken! Present but failed, which the fuel pressure comp system handles
+	// differently from a missing sensor. Injector pressure is a proxy for the low pressure
+	// sensor (injectorPressureType), so that's the one that fails.
+	ASSERT_EQ(IPT_Low, engineConfiguration->injectorPressureType);
+	Sensor::setInvalidMockValue(SensorType::FuelPressureLow);
+	ASSERT_TRUE(Sensor::hasSensor(SensorType::FuelPressureInjector));
 
 	EXPECT_EQ(1.0f, dut.getInjectorFlowRatio());
 }

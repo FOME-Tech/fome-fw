@@ -376,11 +376,10 @@ static int isoTpPacketCounter = 0;
 void CanTsListener::decodeFrame(const CANRxFrame& frame, efitick_t /*nowNt*/) {
 	// CAN ID filtering happens in base class, by the time we are here we know it's the CAN_ECU_SERIAL_RX_ID packet
 	// todo: what if the FIFO is full?
-	CanRxMessage msg(frame);
 	if (engineConfiguration->verboseIsoTp) {
 		PRINT("*** INFO: CanTsListener decodeFrame %d" PRINT_EOL, isoTpPacketCounter++);
 	}
-	if (!rxFifo.put(msg)) {
+	if (!rxFifo.put(frame)) {
 		warning(ObdCode::CUSTOM_ERR_CAN_COMMUNICATION, "CAN sendDataTimeout() problems");
 	}
 }
@@ -398,12 +397,7 @@ can_msg_t CanStreamer::transmit(canmbx_t /*mailbox*/, const CanTxMessage* /*ctfp
 
 can_msg_t CanStreamer::receive(canmbx_t /*mailbox*/, CANRxFrame* crfp, can_sysinterval_t timeout) {
 	// see CanTsListener and processCanRxMessage()
-	CanRxMessage msg;
-	if (listener.get(msg, timeout)) {
-		*crfp = msg.frame;
-		return CAN_MSG_OK;
-	}
-	return CAN_MSG_TIMEOUT;
+	return listener.get(*crfp, timeout) ? CAN_MSG_OK : CAN_MSG_TIMEOUT;
 }
 
 void canStreamInit() {

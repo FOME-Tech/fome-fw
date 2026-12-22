@@ -7,7 +7,10 @@
 
 #pragma once
 
-void initCanVssSupport();
+// Configuration sequence step, see config_steps.cpp
+void stopCanVss();
+void startCanVss(bool isStartup);
+
 void setCanVss(int type);
 
 #if EFI_CAN_SUPPORT

@@ -37,8 +37,8 @@ _OpenBLT_Shared_Params_Size = DEFINED(HAS_BOOTLOADER) || DEFINED(IS_BOOTLOADER) 
 MEMORY
 {
     bl          : org = 0x08000000, len = bootloader_size
-    flash0 (rx) : org = flash_start, len = flash_size    /* Flash bank1+bank2 */
-    flash1 (rx) : org = flash_start, len = flash_size    /* Flash bank 1 (code) */
+    flash0 (rx) : org = flash_start, len = image_size    /* Flash bank 1 (image) */
+    flash1 (rx) : org = flash_start, len = image_size    /* Flash bank 1 (code) */
     flash2 (rx) : org = 0x08100000, len = 1M             /* Flash bank 2 (engine config) */
     flash3 (rx) : org = 0x00000000, len = 0
     flash4 (rx) : org = 0x00000000, len = 0
@@ -54,6 +54,7 @@ MEMORY
     ram5   (wx) : org = 0x20000000, len = 128k      /* DTCM-RAM */
     ram6   (wx) : org = 0x00000000, len = 64k       /* ITCM-RAM */
     ram7   (wx) : org = 0x38800000, len = 4k        /* BCKP SRAM */
+    heap        : org = 0x00000000, len = 0     /* empty: we don't use the default heap, see below */
 }
 
 __backup_sram_addr__ = ORIGIN(ram7);
@@ -99,8 +100,12 @@ REGION_ALIAS("DATA_RAM_LMA", flash0);
 /* RAM region to be used for BSS segment.*/
 REGION_ALIAS("BSS_RAM", ram0);
 
-/* RAM region to be used for the default heap.*/
-REGION_ALIAS("HEAP_RAM", ram0);
+/* RAM region to be used for the default heap.
+   Nothing uses the ChibiOS default heap (or newlib malloc), so give it an empty
+   region rather than letting it soak up the unused remainder of a RAM bank.
+   This keeps the linker memory usage report honest, and means any stray
+   allocation fails (returns NULL) rather than quietly eating RAM. */
+REGION_ALIAS("HEAP_RAM", heap);
 
 /* Stack rules inclusion.*/
 INCLUDE rules_stacks.ld

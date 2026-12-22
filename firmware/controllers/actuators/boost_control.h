@@ -20,9 +20,9 @@ public:
 	void onFastCallback() override;
 	void resetLua();
 
-	// Called when the configuration may have changed.  Controller will
-	// reset if necessary.
-	void onConfigurationChange(engine_configuration_s const* previousConfig) override;
+	bool hasInit() const {
+		return m_hasInitBoost;
+	}
 
 	// Helpers for individual parts of boost control
 	expected<float> observePlant() const override;
@@ -33,9 +33,18 @@ public:
 
 	void setOutput(expected<percent_t> outputValue) override;
 
+	// Most recently computed closed loop target. Kept current even while the
+	// RPM/TPS/MAP thresholds hold the controller at its safe duty.
+	expected<float> getLastTarget() const {
+		return m_lastTarget;
+	}
+
 private:
+	expected<float> getSetpointImpl();
+
+	expected<float> m_lastTarget = unexpected;
+
 	bool m_hasInitBoost = false;
-	bool m_shouldResetPid = false;
 
 	percent_t getClosedLoopImpl(float target, float manifoldPressure);
 
@@ -46,6 +55,7 @@ private:
 	IPwm* m_pwm = nullptr;
 };
 
-void startBoostPin();
-void initBoostCtrl();
+// Configuration sequence step, see config_steps.cpp: the controller and its output pin
+void stopBoostControl();
+void startBoostControl(bool isStartup);
 void setDefaultBoostParameters();

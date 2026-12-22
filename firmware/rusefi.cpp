@@ -116,6 +116,7 @@
 #include "trigger_emulator_algo.h"
 #include "rusefi_lua.h"
 #include "bootloader_updater.h"
+#include "config_steps.h"
 
 #include <setjmp.h>
 
@@ -190,6 +191,13 @@ void runRusEfi() {
 
 	engine->engineModules.apply_all([](auto& m) { m.initNoConfiguration(); });
 
+#if EFI_USE_OPENBLT
+	// Before USB starts: on H7, rewriting the bootloader erases a sector in the bank we run from,
+	// which stalls every instruction fetch (USB IRQ included) for the length of the erase. Done
+	// with USB already up, the ECU never enumerated until the next reset.
+	updateBootloader();
+#endif
+
 #if EFI_USB_SERIAL
 	startUsbConsole();
 #endif
@@ -198,26 +206,28 @@ void runRusEfi() {
 	initUsbMsd();
 #endif
 
-	/**
-	 * Next we should initialize serial port console, it's important to know what's going on
-	 */
-	initializeConsole();
+	{
+		// Burns from the console, TunerStudio and Lua wait until startup has finished (or stopped short),
+		// so a burn always meets a fully started ECU
+		ConfigChangeLock lock;
 
-	// Read configuration from flash memory
-	loadConfiguration();
+		/**
+		 * Next we should initialize serial port console, it's important to know what's going on
+		 */
+		initializeConsole();
+
+		// Read configuration from flash memory
+		loadConfiguration();
 
 #if EFI_TUNER_STUDIO
-	startTunerStudioConnectivity();
+		startTunerStudioConnectivity();
 #endif /* EFI_TUNER_STUDIO */
 
-	runRusEfiWithConfig();
+		runRusEfiWithConfig();
+	}
 
 	// periodic events need to be initialized after fuel&spark pins to avoid a warning
 	initMainLoop();
-
-#if EFI_USE_OPENBLT
-	updateBootloader();
-#endif
 
 	runMainLoop();
 }
@@ -264,17 +274,11 @@ void runRusEfiWithConfig() {
 		 */
 		initEngineController();
 
-#ifdef MODULE_GEAR_DETECT
-		engine->module<GearDetector>()->onConfigurationChange(nullptr);
-#endif
-
 #if EFI_ENGINE_EMULATOR
 		initEngineEmulator();
 #endif
 
-		// This has to happen after RegisteredOutputPins are init'd: otherwise no change will be detected, and no init
-		// will happen
-		rememberCurrentConfiguration();
+		configStepsStartupFinished();
 	}
 }
 

@@ -7,10 +7,12 @@
 
 #pragma once
 
-void initTachometer();
+#include "pwm_generator_logic.h"
 
 class TachometerModule : public EngineModule {
 public:
+	void onConfigurationStop() override;
+	void onConfigurationChange() override;
 	// TODO: can/should this be slow callback instead?
 	void onFastCallback() override;
 	void onIgnitionStateChanged(bool ignitionOn) override;
@@ -28,4 +30,7 @@ private:
 
 	TachState m_state = TachState::Normal;
 	Timer m_stateChangeTimer;
+
+	SimplePwm m_pwm{"tach"};
+	ConfiguredPwm m_output{m_pwm};
 };

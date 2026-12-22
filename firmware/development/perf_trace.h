@@ -74,9 +74,39 @@ enum class PE : uint8_t {
 	// please note that the tool requires a comma at the end of last value
 };
 
-void perfEventBegin(PE event);
-void perfEventEnd(PE event);
-void perfEventInstantGlobal(PE event);
+// Whether a trace is being recorded. Events are raised very often - on every interrupt, kernel lock and context
+// switch - so they check this inline before calling in, which makes them nearly free when nobody is tracing.
+extern "C" volatile bool perfTraceIsActive;
+
+void perfEventBeginImpl(PE event);
+void perfEventEndImpl(PE event);
+void perfEventInstantGlobalImpl(PE event);
+
+#if ENABLE_PERF_TRACE
+inline void perfEventBegin(PE event) {
+	if (perfTraceIsActive) {
+		perfEventBeginImpl(event);
+	}
+}
+
+inline void perfEventEnd(PE event) {
+	if (perfTraceIsActive) {
+		perfEventEndImpl(event);
+	}
+}
+
+inline void perfEventInstantGlobal(PE event) {
+	if (perfTraceIsActive) {
+		perfEventInstantGlobalImpl(event);
+	}
+}
+#else  // ENABLE_PERF_TRACE
+inline void perfEventBegin(PE) {}
+
+inline void perfEventEnd(PE) {}
+
+inline void perfEventInstantGlobal(PE) {}
+#endif // ENABLE_PERF_TRACE
 
 // Enable one buffer's worth of perf tracing, and retrieve the buffer size in bytes
 void perfTraceEnable();

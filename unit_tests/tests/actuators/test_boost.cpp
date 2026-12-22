@@ -113,6 +113,75 @@ TEST(BoostControl, TestClosedLoop) {
 	EXPECT_FLOAT_EQ(0, bc.getClosedLoop(150, 175).value_or(-1000));
 }
 
+// The logged closed loop part is a scaled integer, which must not limit the range or resolution of the real output
+TEST(BoostControl, ClosedLoopFullRange) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	BoostController bc;
+
+	pid_s pidCfg = {
+			1,
+			0,
+			0, // P controller, easier to test
+			0, // no offset
+			-100,
+			100, // min/max output
+			0	 // alignment pad
+	};
+
+	bc.init(nullptr, nullptr, nullptr, &pidCfg);
+	engineConfiguration->boostType = CLOSED_LOOP;
+	engineConfiguration->minimumBoostClosedLoopMap = 75;
+	Sensor::setMockValue(SensorType::Rpm, 3000);
+
+	// Far below target: full positive correction
+	EXPECT_FLOAT_EQ(100, bc.getClosedLoop(300, 150).value_or(-1000));
+	EXPECT_FLOAT_EQ(100, bc.boostControllerClosedLoopPart);
+
+	// Far above target: the correction must not wrap around to positive
+	EXPECT_FLOAT_EQ(-70, bc.getClosedLoop(150, 220).value_or(-1000));
+	EXPECT_FLOAT_EQ(-70, bc.boostControllerClosedLoopPart);
+	EXPECT_FLOAT_EQ(-100, bc.getClosedLoop(150, 300).value_or(-1000));
+	EXPECT_FLOAT_EQ(-100, bc.boostControllerClosedLoopPart);
+
+	// Small corrections aren't rounded away
+	EXPECT_NEAR(0.2f, bc.getClosedLoop(150, 149.8f).value_or(-1000), 1e-3);
+}
+
+// Averaged MAP updates slower than the boost loop, so D comes from MAP's own rate of change
+TEST(BoostControl, DTermFromMapRate) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	BoostController bc;
+
+	pid_s pidCfg = {
+			0,
+			0,
+			0.1f, // D only
+			0,	  // no offset
+			-100,
+			100, // min/max output
+			0	 // alignment pad
+	};
+
+	bc.init(nullptr, nullptr, nullptr, &pidCfg);
+	engineConfiguration->boostType = CLOSED_LOOP;
+	engineConfiguration->minimumBoostClosedLoopMap = 75;
+	Sensor::setMockValue(SensorType::Rpm, 3000);
+	Sensor::setMockValue(SensorType::Map, 140);
+
+	// MAP rising at 200 kPa/s: error falling at 200/s, D = 0.1 * -200
+	Sensor::setMockRate(SensorType::Map, 200);
+	EXPECT_NEAR(-20, bc.getClosedLoop(150, 140).value_or(-1000), 1e-3);
+	// Held while MAP's reading doesn't change: not zero between readings
+	EXPECT_NEAR(-20, bc.getClosedLoop(150, 140).value_or(-1000), 1e-3);
+
+	// Without a MAP rate, the PID differentiates the error itself: unchanged error, no D
+	Sensor::resetMockValue(SensorType::Map);
+	Sensor::setMockValue(SensorType::Map, 140);
+	EXPECT_NEAR(0, bc.getClosedLoop(150, 140).value_or(-1000), 1e-3);
+}
+
 TEST(BoostControl, SetOutput) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
@@ -134,4 +203,39 @@ TEST(BoostControl, SetOutput) {
 	engine->etbControllers[0] = &etb;
 
 	bc.setOutput(25.0f);
+}
+
+TEST(BoostControl, TargetTrackedWhileInactive) {
+	MockVp3d targetMap;
+
+	// Just pass TPS input to output
+	EXPECT_CALL(targetMap, getValue(_, _)).WillRepeatedly([](float xRpm, float tps) { return tps; });
+
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->boostType = CLOSED_LOOP;
+	engineConfiguration->boostControlMinRpm = 2000;
+
+	BoostController bc;
+
+	// No target computed yet
+	EXPECT_EQ(bc.getLastTarget(), unexpected);
+
+	bc.init(nullptr, nullptr, &targetMap, nullptr);
+
+	// Below min RPM: controller sits at safe duty, but the target still follows the table
+	Sensor::setMockValue(SensorType::Rpm, 1000);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 40);
+	bc.onFastCallback();
+	EXPECT_FLOAT_EQ(40, bc.getLastTarget().value_or(-1));
+	EXPECT_NEAR(40, bc.boostControlTarget, 0.1f);
+
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 60);
+	bc.onFastCallback();
+	EXPECT_FLOAT_EQ(60, bc.getLastTarget().value_or(-1));
+	EXPECT_NEAR(60, bc.boostControlTarget, 0.1f);
+
+	// Target lookup fails -> target invalid, not stale
+	Sensor::resetMockValue(SensorType::DriverThrottleIntent);
+	bc.onFastCallback();
+	EXPECT_EQ(bc.getLastTarget(), unexpected);
 }

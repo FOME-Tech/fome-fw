@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "cyclic_buffer.h"
+#include "fifo_buffer.h"
 
 #include "malfunction_central.h"
 #include "cli_registry.h"
@@ -89,6 +90,60 @@ TEST(util, cyclicBuffer) {
 		ASSERT_EQ(2, sb.minValue(3)) << "minValue(3)";
 		ASSERT_EQ(1, sb.minValue(113));
 	}
+}
+
+namespace {
+// Counts how many times it gets copied
+struct CopyCounter {
+	CopyCounter() = default;
+	explicit CopyCounter(int v)
+		: value(v) {}
+	CopyCounter(const CopyCounter& other)
+		: value(other.value) {
+		copies++;
+	}
+	CopyCounter& operator=(const CopyCounter& other) {
+		value = other.value;
+		copies++;
+		return *this;
+	}
+
+	int value = 0;
+	static int copies;
+};
+
+int CopyCounter::copies = 0;
+} // namespace
+
+// The CAN threads pass whole frames through this on a small stack, so there can't be any temporary copies
+TEST(util, fifoBufferDoesntMakeExtraCopies) {
+	fifo_buffer_sync<CopyCounter, 2> fifo;
+	const CopyCounter first(10), second(20), third(30);
+	CopyCounter::copies = 0;
+
+	// Only the copy in to the buffer
+	EXPECT_TRUE(fifo.put(first));
+	EXPECT_EQ(1, CopyCounter::copies);
+	EXPECT_TRUE(fifo.put(second));
+	EXPECT_EQ(2, CopyCounter::copies);
+
+	// Full: not added, and not copied
+	EXPECT_FALSE(fifo.put(third));
+	EXPECT_EQ(2, CopyCounter::copies);
+
+	// Only the copy out of the buffer
+	CopyCounter result;
+	EXPECT_TRUE(fifo.get(result, 0));
+	EXPECT_EQ(10, result.value);
+	EXPECT_EQ(3, CopyCounter::copies);
+
+	// Wraps around
+	EXPECT_TRUE(fifo.put(third));
+	EXPECT_TRUE(fifo.get(result, 0));
+	EXPECT_EQ(20, result.value);
+	EXPECT_TRUE(fifo.get(result, 0));
+	EXPECT_EQ(30, result.value);
+	EXPECT_TRUE(fifo.isEmpty());
 }
 
 TEST(util, forEachSetBit) {
@@ -249,15 +304,26 @@ TEST(misc, testConsoleLogic) {
 
 	ASSERT_EQ(10, tokenLength(UNKNOWN_COMMAND));
 
-	// handling invalid token should work
+	// handling invalid token should work, and report failure
 	strcpy(buffer, "sdasdafasd asd");
-	handleConsoleLine(buffer);
+	EXPECT_FALSE(handleConsoleLine(buffer));
 
 	printf("\r\naddConsoleActionI\r\n");
 	addConsoleActionI("echoi", testEchoI);
 	strcpy(buffer, "echoi 239");
-	handleConsoleLine(buffer);
+	EXPECT_TRUE(handleConsoleLine(buffer));
 	ASSERT_EQ(239, lastInteger);
+
+	// wrong argument count fails
+	strcpy(buffer, "echoi 1 2");
+	EXPECT_FALSE(handleConsoleLine(buffer));
+
+	// a handler can reject its arguments, and that doesn't stick to the next command
+	addConsoleActionI("echoi_reject", [](int) { failConsoleCommand(); });
+	strcpy(buffer, "echoi_reject 1");
+	EXPECT_FALSE(handleConsoleLine(buffer));
+	strcpy(buffer, "echoi 239");
+	EXPECT_TRUE(handleConsoleLine(buffer));
 
 	printf("\r\naddConsoleActionI 240 with two spaces\r\n");
 	strcpy(buffer, "echoi  240");

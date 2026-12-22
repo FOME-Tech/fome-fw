@@ -57,7 +57,9 @@ public:
 	// GND input pins instead of leaving them floating
 	bool hwTriggerInputEnabled = true;
 
-	cyclic_buffer<int> triggerErrorDetection;
+	// Whether each recent primary sync point (reached while synchronized) had the wrong number of teeth
+	// since the last one. Only the last 6 are ever looked at, see isTriggerDecoderError()
+	cyclic_buffer<uint8_t, 6> triggerErrorDetection;
 
 	/**
 	 * See also triggerSimulatorRpm
@@ -139,7 +141,13 @@ public:
 	// synchronization event position
 	struct VvtPos {
 		angle_t angle;
+		// How fast the cam moved between the last two measurements, deg/sec. Zero
+		// if there's no recent previous measurement to compare against.
+		float rate;
 		Timer t;
+
+		void update(angle_t newAngle, efitick_t nowNt);
+		void invalidate();
 	};
 	VvtPos vvtPosition[BANKS_COUNT][CAMS_PER_BANK];
 
@@ -147,7 +155,7 @@ public:
 	PrimaryTriggerDecoder triggerState;
 #endif // EFI_SHAFT_POSITION_INPUT
 
-	TriggerWaveform triggerShape;
+	PrimaryTriggerWaveform triggerShape;
 
 	VvtTriggerDecoder vvtState[BANKS_COUNT][CAMS_PER_BANK] = {
 			{"VVT B1 Int",
@@ -164,7 +172,7 @@ public:
 #endif
 	};
 
-	TriggerWaveform vvtShape[CAMS_PER_BANK];
+	CamTriggerWaveform vvtShape[CAMS_PER_BANK];
 
 	TriggerFormDetails triggerFormDetails;
 
@@ -206,8 +214,6 @@ void hwHandleVvtCamSignal(bool isRising, efitick_t timestamp, int index);
 void validateTriggerInputs();
 
 void initTriggerCentral();
-
-void onConfigurationChangeTriggerCallback();
 
 #define SYMMETRICAL_CRANK_SENSOR_DIVIDER 4
 #define SYMMETRICAL_THREE_TIMES_CRANK_SENSOR_DIVIDER 6

@@ -31,11 +31,13 @@ static bool isPrimeInjectionPulseSkipped() {
 		return true;
 	}
 
-	// Skip if cylinder cleanup is active
-	return engineConfiguration->isCylinderCleanupEnabled && (Sensor::getOrZero(SensorType::Tps1) > CLEANUP_MODE_TPS);
+	// Skip if flood clear is active
+	return engineConfiguration->isCylinderCleanupEnabled &&
+		   (Sensor::getOrZero(SensorType::DriverThrottleIntent) > CLEANUP_MODE_TPS);
 }
 
 void PrimeController::onIgnitionStateChanged(bool ignitionOn) {
+	m_ignitionOn = ignitionOn;
 	if (!ignitionOn) {
 		// don't prime on ignition-off
 		return;
@@ -90,6 +92,11 @@ void PrimeController::setKeyCycleCounter(uint32_t) {}
 #endif
 
 void PrimeController::onPrimeStart() {
+	// Skip if the ignition was turned off during the prime delay
+	if (!m_ignitionOn) {
+		return;
+	}
+
 	auto durationMs = getPrimeDuration();
 
 	// Don't prime a zero-duration pulse
@@ -109,7 +116,11 @@ void PrimeController::onPrimeStart() {
 	ctx.outputsMask = (1 << engine->engineState.cylinderCount) - 1;
 
 	startInjection(ctx);
-	getScheduler()->schedule("prime end", nullptr, endTime, {onPrimeEndAdapter, this});
+
+	if (!getScheduler()->schedule("prime end", nullptr, endTime, {onPrimeEndAdapter, this})) {
+		// Nothing will close the injectors, so don't leave them open
+		onPrimeEnd();
+	}
 }
 
 void PrimeController::onPrimeEnd() {

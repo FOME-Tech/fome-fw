@@ -64,23 +64,27 @@ void AlternatorController::setOutput(expected<percent_t> outputValue) {
 	}
 }
 
-void AlternatorController::onConfigurationChange(engine_configuration_s const* previousConfiguration) {
-	if (!previousConfiguration || !alternatorPid.isSame(&previousConfiguration->alternatorControl)) {
-		alternatorPid.reset();
-	}
+static ConfiguredPwm alternatorOutput(alternatorControl);
+
+static bool isAlternatorOutputWanted() {
+	return isBrainPinValid(engineConfiguration->alternatorControlPin) &&
+		   engineConfiguration->alternatorPwmFrequency >= 1;
 }
 
-void initAlternatorCtrl() {
-	if (!isBrainPinValid(engineConfiguration->alternatorControlPin)) {
-		return;
-	}
+void stopAlternatorOutput() {
+	alternatorOutput.stopIfUnwanted(isAlternatorOutputWanted());
+}
 
-	startSimplePwm(
-			&alternatorControl,
-			"Alternator control",
-			&enginePins.alternatorPin,
-			engineConfiguration->alternatorPwmFrequency,
-			0);
+void startAlternatorOutput(bool isStartup) {
+	float frequency = engineConfiguration->alternatorPwmFrequency;
+
+	alternatorOutput.startIfWanted(
+			isStartup, isAlternatorOutputWanted(), "Alternator control", &enginePins.alternatorPin, frequency, 0);
+
+	if (alternatorOutput.isRunning()) {
+		// Already running: follow a frequency change
+		alternatorControl.setFrequency(frequency);
+	}
 }
 
 #endif /* EFI_ALTERNATOR_CONTROL */

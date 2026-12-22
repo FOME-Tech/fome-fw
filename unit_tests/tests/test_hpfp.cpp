@@ -312,3 +312,143 @@ TEST(HPFP, Schedule) {
 	// The off event goes directly to scheduleByAngle and is tested by the last EXPECT_CALL
 	// above.
 }
+
+TEST(HPFP, ResumesAfterEngineStop) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->hpfpValvePin = Gpio::A2; });
+
+	setCylinderCount(4);
+	engineConfiguration->hpfpCamLobes = 3;
+	engineConfiguration->hpfpPumpVolume = 0.2;
+
+	engineConfiguration->trigger.customTotalToothCount = 16;
+	engineConfiguration->trigger.customSkippedToothCount = 0;
+	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL);
+	setCamOperationMode();
+	engineConfiguration->isFasterEngineSpinUpEnabled = true;
+
+	eth.smartFireTriggerEvents2(/*count*/ 40, /*delay*/ 4);
+
+	for (int i = 0; i < 50; i++) {
+		eth.smartFireTriggerEvents2(/*count*/ 1, /*delay*/ 4);
+		engine->periodicFastCallback();
+	}
+
+	int beforeStop = enginePins.hpfpValve.unitTestTurnedOnCounter;
+	ASSERT_GT(beforeStop, 0) << "pump should be running before the stop";
+
+	// Stopping clears the queue, which drops the pending link in HPFP's on/off/on chain.
+	// HpfpController has to notice and start a fresh chain rather than sit there thinking it's
+	// still running.
+	engine->OnTriggerSynchronizationLost();
+
+	eth.smartFireTriggerEvents2(/*count*/ 40, /*delay*/ 4);
+
+	for (int i = 0; i < 50; i++) {
+		eth.smartFireTriggerEvents2(/*count*/ 1, /*delay*/ 4);
+		engine->periodicFastCallback();
+	}
+
+	ASSERT_GT(enginePins.hpfpValve.unitTestTurnedOnCounter, beforeStop) << "pump should resume after restart";
+}
+
+// Run the pump until the next valve opening is armed on a timer
+static void runUntilHpfpOpenArmed(EngineTestHelper& eth) {
+	setCylinderCount(4);
+	engineConfiguration->hpfpCamLobes = 3;
+	engineConfiguration->hpfpPumpVolume = 0.2;
+	engineConfiguration->hpfpActivationAngle = 90;
+
+	// The default profile is all zeros, which never opens the valve
+	setLinearCurve(config->hpfpLobeProfileQuantityBins, 0, 100, 1);
+	setArrayValues(config->hpfpLobeProfileAngle, 60);
+
+	engineConfiguration->trigger.customTotalToothCount = 16;
+	engineConfiguration->trigger.customSkippedToothCount = 0;
+	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL);
+	setCamOperationMode();
+	engineConfiguration->isFasterEngineSpinUpEnabled = true;
+
+	eth.smartFireTriggerEvents2(/*count*/ 40, /*delay*/ 4);
+
+	auto& hpfp = *engine->module<HpfpController>();
+	for (int i = 0; i < 200 && !(hpfp.m_event.scheduling.action && hpfp.angleAboveMin); i++) {
+		eth.smartFireTriggerEvents2(/*count*/ 1, /*delay*/ 4);
+		engine->periodicFastCallback();
+	}
+
+	ASSERT_EQ(hpfp.m_event.scheduling.action, action_s(HpfpController::pinTurnOn, &hpfp));
+	ASSERT_EQ(0, engine->module<TriggerScheduler>()->getQueueSizeForUnitTest());
+}
+
+// Run the armed opening now, leaving the valve open with its close armed on a timer
+static void openHpfpValve() {
+	auto& hpfp = *engine->module<HpfpController>();
+
+	engine->scheduler.cancel(&hpfp.m_event.scheduling);
+	// The test executor stores momentX in us, but pinTurnOn needs nt to schedule the close
+	hpfp.m_event.scheduling.momentX = getTimeNowNt();
+	HpfpController::pinTurnOn(&hpfp);
+
+	ASSERT_TRUE(enginePins.hpfpValve.getLogicValue());
+	ASSERT_EQ(hpfp.m_event.scheduling.action, action_s(HpfpController::pinTurnOff, &hpfp));
+}
+
+static bool hasReAddingWarning(EngineTestHelper& eth) {
+	return eth.recentWarnings()->find(ObdCode::CUSTOM_RE_ADDING_INTO_EXECUTION_QUEUE) != nullptr;
+}
+
+TEST(HPFP, CloseAfterEngineStopDoesntRearm) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->hpfpValvePin = Gpio::A2; });
+	ASSERT_NO_FATAL_FAILURE(runUntilHpfpOpenArmed(eth));
+	ASSERT_NO_FATAL_FAILURE(openHpfpValve());
+
+	engine->OnTriggerSynchronizationLost();
+	eth.moveTimeForwardAndInvokeEventsSec(1);
+
+	// The valve still has to close, but the next lobe isn't coming
+	EXPECT_FALSE(enginePins.hpfpValve.getLogicValue());
+	EXPECT_EQ(0, engine->module<TriggerScheduler>()->getQueueSizeForUnitTest());
+
+	// Restarting starts exactly one new chain
+	eth.recentWarnings()->clear();
+	engine->rpmCalculator.setRpmValue(1000);
+	engine->periodicFastCallback();
+	EXPECT_EQ(1, engine->module<TriggerScheduler>()->getQueueSizeForUnitTest());
+	EXPECT_FALSE(hasReAddingWarning(eth));
+}
+
+TEST(HPFP, RestartWaitsForPendingClose) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->hpfpValvePin = Gpio::A2; });
+	ASSERT_NO_FATAL_FAILURE(runUntilHpfpOpenArmed(eth));
+	ASSERT_NO_FATAL_FAILURE(openHpfpValve());
+
+	engine->OnTriggerSynchronizationLost();
+	eth.recentWarnings()->clear();
+
+	// Turning again before the old close has run: it owns the event, so no new chain yet
+	engine->rpmCalculator.setRpmValue(1000);
+	engine->periodicFastCallback();
+	EXPECT_EQ(0, engine->module<TriggerScheduler>()->getQueueSizeForUnitTest());
+
+	eth.moveTimeForwardAndInvokeEventsSec(1);
+	EXPECT_FALSE(enginePins.hpfpValve.getLogicValue());
+
+	// Now the event is free, and the pump resumes
+	engine->periodicFastCallback();
+	EXPECT_EQ(1, engine->module<TriggerScheduler>()->getQueueSizeForUnitTest());
+	EXPECT_FALSE(hasReAddingWarning(eth));
+}
+
+TEST(HPFP, OpenAfterEngineStopIsDropped) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->hpfpValvePin = Gpio::A2; });
+	ASSERT_NO_FATAL_FAILURE(runUntilHpfpOpenArmed(eth));
+
+	engine->OnTriggerSynchronizationLost();
+
+	int before = enginePins.hpfpValve.unitTestTurnedOnCounter;
+	eth.moveTimeForwardAndInvokeEventsSec(1);
+
+	// Nothing touched the valve: it neither opened nor needed closing
+	EXPECT_EQ(before, enginePins.hpfpValve.unitTestTurnedOnCounter);
+	EXPECT_FALSE(enginePins.hpfpValve.getLogicValue());
+}

@@ -33,7 +33,7 @@ struct traction_control_state_s {
 	// Slip speed rate of change
 	// kph/s
 	// offset 14
-	int16_t slipRate = (int16_t)0;
+	scaled_channel<int16_t, 10, 1> slipRate = (int16_t)0;
 };
 static_assert(sizeof(traction_control_state_s) == 16);
 static_assert(offsetof(traction_control_state_s, slipMeasured) == 0);

@@ -50,7 +50,8 @@ class Sensor {
 public:
 	// Register this sensor in the sensor registry.
 	// Returns true if registration succeeded, or false if
-	// another sensor of the same type is already registered.
+	// another sensor of the same type is already registered,
+	// or if this sensor would end up reading itself.
 	bool Register();
 
 	// Print information about this sensor
@@ -74,6 +75,13 @@ public:
 	 * Get a reading from the specified sensor.
 	 */
 	static SensorResult get(SensorType type);
+
+	/*
+	 * Get the rate of change of the specified sensor's reading, in its units per second. Only sensors
+	 * that track their rate provide one (see RateSensor); for the rest, and whenever the reading itself
+	 * is invalid, the result is unexpected.
+	 */
+	static SensorResult getRate(SensorType type);
 
 	/*
 	 * Get a reading from the specified sensor, or zero if unavailable.
@@ -105,6 +113,12 @@ public:
 	static void setInvalidMockValue(SensorType type);
 
 	/*
+	 * Mock the rate of change of a particular sensor. Only reported while the sensor's reading is valid
+	 * (mocked or real). Cleared by resetMockValue() and resetAllMocks().
+	 */
+	static void setMockRate(SensorType type, float rate);
+
+	/*
 	 * Reset mock for a particular sensor.
 	 */
 	static void resetMockValue(SensorType type);
@@ -115,8 +129,9 @@ public:
 	static void resetAllMocks();
 
 	/*
-	 * Inhibit sensor timeouts. Used if you're doing something that will block sensor updates, such as
-	 * erasing flash memory (which stalls the CPU on some MCUs)
+	 * Inhibit sensor timeouts. Used around something that blocks sensor updates, such as erasing flash memory
+	 * (which stalls the CPU on some MCUs): the time in between doesn't count towards the age of a reading
+	 * taken before it.
 	 */
 	static void inhibitTimeouts(bool inhibit);
 
@@ -135,6 +150,11 @@ public:
 	// it is unwise to synchronously read the sensor or do anything otherwise costly here.  At the most,
 	// this should be field lookup and simple math.
 	virtual SensorResult get() const = 0;
+
+	// Rate of change of this sensor's reading, per second. Sensors that track it override this.
+	virtual SensorResult getRate() const {
+		return unexpected;
+	}
 
 	// Retrieve whether the sensor is present.  Some sensors may be registered but not present, i.e. if initialization
 	// failed.
@@ -157,6 +177,21 @@ public:
 		return false;
 	}
 
+	/*
+	 * Get whether this sensor gets its reading from another type of sensor, directly or through others.
+	 *
+	 * Composite sensors must override this: it's what stops them from being set up to read themselves, which
+	 * would recurse forever.
+	 */
+	virtual bool dependsOn(SensorType /*other*/) const {
+		return false;
+	}
+
+	/*
+	 * Get whether reading one type of sensor involves reading another, or they're the same.
+	 */
+	static bool dependsOn(SensorType type, SensorType other);
+
 	void unregister();
 
 	SensorType type() const {
@@ -168,7 +203,10 @@ protected:
 	explicit Sensor(SensorType type)
 		: m_type(type) {}
 
-	static bool s_inhibitSensorTimeouts;
+	// The latest stall (inhibitTimeouts()): when it began, and ended (stallOngoing until it does)
+	static constexpr efitick_t stallOngoing = INT64_MAX;
+	static efitick_t s_stallStartNt;
+	static efitick_t s_stallEndNt;
 
 private:
 	const SensorType m_type;

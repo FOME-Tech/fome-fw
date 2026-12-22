@@ -62,6 +62,11 @@ float getMCUInternalTemperature();
 #define GPT_PERIOD_FAST 10	 /* PWM period (in PWM ticks).    */
 #endif						 /* GPT_FREQ_FAST GPT_PERIOD_FAST */
 
+// ADC reference voltage. A board with a different reference overrides this.
+#ifndef ADC_VCC
+#define ADC_VCC 3.3f
+#endif
+
 /* Depth of the conversion buffer, channels are sampled X times each.*/
 #ifndef ADC_BUF_DEPTH_FAST
 #define ADC_BUF_DEPTH_FAST 4
@@ -72,7 +77,14 @@ void onFastAdcComplete(adcsample_t* samples);
 
 using FastAdcToken = size_t;
 
+// What enableFastAdcChannel() returns for no channel. getFastAdc() reads it as 0.
+inline constexpr FastAdcToken InvalidFastAdcToken = static_cast<FastAdcToken>(-1);
+
+// Add a channel to the fast ADC sampling list. Each call adds one: to change the list, reset it first.
 FastAdcToken enableFastAdcChannel(const char* msg, adc_channel_e channel);
+// Empty the fast ADC sampling list, invalidating every token. Call with the system locked, together with
+// the enableFastAdcChannel() calls that rebuild it, so the fast ADC never samples a half-built list.
+void resetFastAdcChannels();
 float getFastAdc(FastAdcToken token);
 const ADCConversionGroup* getKnockConversionGroup(uint8_t channelIdx);
 void onKnockSamplingComplete();

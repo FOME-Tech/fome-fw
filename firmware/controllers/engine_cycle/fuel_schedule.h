@@ -26,16 +26,20 @@ public:
 	}
 
 	uint16_t calculateInjectorOutputMask() const;
+	bool shouldFireInjectorAtIndex(size_t otherIndex) const;
+
+	// Work out the start angle from scratch at the next update
+	void forgetStartAngle() {
+		m_hasStartAngle = false;
+	}
 
 private:
 	// Update the injection start angle
 	bool updateInjectionAngle(injection_mode_e mode);
 
-	/**
-	 * This is a performance optimization for IM_SIMULTANEOUS fuel strategy.
-	 * It's more efficient to handle all injectors together if that's the case
-	 */
-	bool isSimultaneous = false;
+	// Whether injectionStartAngle has been worked out since the schedule was last invalidated
+	bool m_hasStartAngle = false;
+
 	uint8_t ownIndex = 0;
 	uint8_t cylinderNumber = 0;
 	injection_mode_e m_injectionMode = IM_SEQUENTIAL;

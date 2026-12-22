@@ -120,3 +120,67 @@ TEST(DcMotor, PwmDirectionPinsModeNegative) {
 	dut.configure(enable, dir1, dir2, false);
 	dut.set(-0.5f);
 }
+
+TEST(DcMotor, ZeroBatteryVoltageDisableIsNotNan) {
+	// ECU powered over USB: the battery input reads 0V, and the ETB disables its motor every loop
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	Sensor::setMockValue(SensorType::BatteryVoltage, 0);
+
+	NiceMock<MockOutputPin> dpin;
+	TwoPinDcMotor dut(dpin);
+	dut.setType(TwoPinDcMotor::ControlType::PwmEnablePin);
+
+	MockPwm enable;
+	MockPwm dir1;
+	MockPwm dir2;
+
+	EXPECT_CALL(enable, setSimplePwmDutyCycle(0));
+	EXPECT_CALL(dir1, setSimplePwmDutyCycle(0));
+	EXPECT_CALL(dir2, setSimplePwmDutyCycle(1));
+
+	dut.configure(enable, dir1, dir2, false);
+	dut.set(0);
+}
+
+TEST(DcMotor, LowBatteryVoltageCompensationIsBounded) {
+	// Ignition off, ECU kept on: a few mV on the battery input mustn't turn a small duty into 100%
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	Sensor::setMockValue(SensorType::BatteryVoltage, 0.015f);
+
+	NiceMock<MockOutputPin> dpin;
+	TwoPinDcMotor dut(dpin);
+	dut.setType(TwoPinDcMotor::ControlType::PwmEnablePin);
+
+	MockPwm enable;
+	MockPwm dir1;
+	MockPwm dir2;
+
+	// Compensated as if at 5V: 0.1 * 14 / 5
+	EXPECT_CALL(enable, setSimplePwmDutyCycle(testing::FloatNear(0.28f, 1e-5f)));
+	EXPECT_CALL(dir1, setSimplePwmDutyCycle(1));
+	EXPECT_CALL(dir2, setSimplePwmDutyCycle(0));
+
+	dut.configure(enable, dir1, dir2, false);
+	dut.set(0.1f);
+}
+
+TEST(DcMotor, CompensatesLowCrankingVoltage) {
+	// Above the floor, compensation is unchanged: half battery voltage doubles the duty
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	Sensor::setMockValue(SensorType::BatteryVoltage, 7);
+
+	NiceMock<MockOutputPin> dpin;
+	TwoPinDcMotor dut(dpin);
+	dut.setType(TwoPinDcMotor::ControlType::PwmEnablePin);
+
+	MockPwm enable;
+	MockPwm dir1;
+	MockPwm dir2;
+
+	EXPECT_CALL(enable, setSimplePwmDutyCycle(testing::FloatNear(0.5f, 1e-5f)));
+	EXPECT_CALL(dir1, setSimplePwmDutyCycle(1));
+	EXPECT_CALL(dir2, setSimplePwmDutyCycle(0));
+
+	dut.configure(enable, dir1, dir2, false);
+	dut.set(0.25f);
+}

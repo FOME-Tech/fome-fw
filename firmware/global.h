@@ -56,16 +56,20 @@ typedef unsigned int time_t;
  * with DMA.
  *
  * Please note that DMA does not work with CCM memory
+ *
+ * CCM_OPTIONAL uses the "_clear" subsection, which startup zeroes like .bss. The plain ".ramN" sections
+ * are left as they were at reset, and an object whose initial state is all zeroes gets no constructor
+ * call: the compiler counts on it starting out zeroed.
  */
 #if defined(STM32F4XX)
 // CCM memory is 64k
-#define CCM_OPTIONAL __attribute__((section(".ram4")))
+#define CCM_OPTIONAL __attribute__((section(".ram4_clear")))
 #define SDRAM_OPTIONAL __attribute__((section(".ram7")))
 #define NO_CACHE				// F4 has no cache, do nothing
 #define DMA_BUFFER_MEMORY(size) // F4 has no cache, do nothing
 #elif defined(STM32F7XX)
 // DTCM memory is 128k
-#define CCM_OPTIONAL __attribute__((section(".ram3")))
+#define CCM_OPTIONAL __attribute__((section(".ram3_clear")))
 // TODO: update LD file!
 #define SDRAM_OPTIONAL __attribute__((section(".ram7")))
 // SRAM2 is 16k and set to disable dcache
@@ -74,7 +78,7 @@ typedef unsigned int time_t;
 #define DMA_BUFFER_MEMORY(size) __attribute__((section(".ram0"))) __attribute__((aligned(size)))
 #elif defined(STM32H7XX)
 // DTCM memory is 128k
-#define CCM_OPTIONAL __attribute__((section(".ram5")))
+#define CCM_OPTIONAL __attribute__((section(".ram5_clear")))
 // TODO: update LD file!
 #define SDRAM_OPTIONAL __attribute__((section(".ram8")))
 // SRAM3 is 32k and set to disable dcache

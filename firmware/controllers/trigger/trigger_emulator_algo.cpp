@@ -61,6 +61,9 @@ PwmConfig triggerSignal;
 
 static int atTriggerVersion = 0;
 
+// The RPM the stimulator was last set to, by a burn, the console or Lua
+static int appliedRpm = 0;
+
 /**
  * todo: why is this method NOT reciprocal to getCrankDivider?!
  * todo: oh this method has only one usage? there must me another very similar method!
@@ -86,6 +89,7 @@ static float getRpmMultiplier(operation_mode_e mode) {
 
 void setTriggerEmulatorRPM(int rpm) {
 	engineConfiguration->triggerSimulatorRpm = rpm;
+	appliedRpm = rpm;
 	/**
 	 * All we need to do here is to change the periodMs
 	 * togglePwmState() would see that the periodMs has changed and act accordingly
@@ -169,25 +173,13 @@ void disableTriggerStimulator() {
 	incrementGlobalConfigurationVersion();
 }
 
-void initTriggerEmulatorLogic() {
-	addConsoleActionI(CMD_RPM, setTriggerEmulatorRPM);
-}
-
-void onConfigurationChangeRpmEmulatorCallback(engine_configuration_s* previousConfiguration) {
-	if (engineConfiguration->triggerSimulatorRpm == previousConfiguration->triggerSimulatorRpm) {
-		return;
-	}
-	setTriggerEmulatorRPM(engineConfiguration->triggerSimulatorRpm);
-}
-
 void initTriggerEmulator() {
-	startTriggerEmulatorPins();
-	initTriggerEmulatorLogic();
+	addConsoleActionI(CMD_RPM, setTriggerEmulatorRPM);
 }
 
 #endif /* EFI_UNIT_TEST */
 
-void startTriggerEmulatorPins() {
+void startTriggerEmulator(bool isStartup) {
 	hasStimPins = false;
 	for (size_t i = 0; i < efi::size(emulatorOutputs); i++) {
 		triggerSignal.outputPins[i] = &emulatorOutputs[i];
@@ -199,22 +191,32 @@ void startTriggerEmulatorPins() {
 			hasStimPins = true;
 		}
 
-#if EFI_PROD_CODE
-		if (isConfigurationChanged(triggerSimulatorPins[i])) {
-			triggerSignal.outputPins[i]->initPin("Trigger emulator", pin);
+		if (!emulatorOutputs[i].isConfiguredAs(pin, OM_DEFAULT)) {
+			emulatorOutputs[i].initPin("Trigger emulator", pin);
 		}
-#endif // EFI_PROD_CODE
+	}
+
+	// At startup the stimulator isn't running: it takes the configured RPM when it starts
+	int rpm = engineConfiguration->triggerSimulatorRpm;
+	if (isStartup) {
+		appliedRpm = rpm;
+	} else if (rpm != appliedRpm) {
+		setTriggerEmulatorRPM(rpm);
 	}
 }
 
-void stopTriggerEmulatorPins() {
-#if EFI_PROD_CODE
+void stopTriggerEmulator() {
 	for (size_t i = 0; i < efi::size(emulatorOutputs); i++) {
-		if (isConfigurationChanged(triggerSimulatorPins[i])) {
-			triggerSignal.outputPins[i]->deInit();
+		if (!emulatorOutputs[i].isConfiguredAs(engineConfiguration->triggerSimulatorPins[i], OM_DEFAULT)) {
+			emulatorOutputs[i].deInit();
 		}
 	}
-#endif // EFI_PROD_CODE
 }
+
+#if EFI_UNIT_TEST
+const OutputPin& getTriggerEmulatorOutput(size_t index) {
+	return emulatorOutputs[index];
+}
+#endif
 
 #endif /* EFI_EMULATE_POSITION_SENSORS */

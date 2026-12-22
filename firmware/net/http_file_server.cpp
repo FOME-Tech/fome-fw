@@ -3,6 +3,7 @@
 #if EFI_WIFI && EFI_FILE_LOGGING && !defined(EFI_BOOTLOADER)
 
 #include "http_file_server.h"
+#include "directory_walker.h"
 #include "wifi_socket.h"
 #include "socket/include/socket.h"
 #include "ff.h"
@@ -86,6 +87,30 @@ struct ZipRecord {
 
 #define MAX_ZIP_FILES 64
 static ZipRecord zipRecords[MAX_ZIP_FILES];
+
+struct FatFsDirectories {
+	using Dir = DIR;
+	using Info = FILINFO;
+
+	static bool open(DIR& dir, const char* path) {
+		return f_opendir(&dir, path) == FR_OK;
+	}
+
+	static bool read(DIR& dir, FILINFO& info) {
+		return f_readdir(&dir, &info) == FR_OK && info.fname[0] != 0;
+	}
+
+	static void close(DIR& dir) {
+		f_closedir(&dir);
+	}
+
+	static bool isDirectory(const FILINFO& info) {
+		return info.fattrib & AM_DIR;
+	}
+};
+
+// Static because it's too big for the stack. Only used from the HTTP server thread.
+static DirectoryWalker<FatFsDirectories> zipWalker;
 
 static NO_CACHE ServerSocket httpServer;
 
@@ -456,28 +481,6 @@ static void handleIniDownload(BufferedSender& sender) {
 	handleFileDownload(sender, path, fno.fname, fno.fsize);
 }
 
-// Check if a filename appears in a comma-separated filter list.
-// If filter is null, all files are included ("download all" mode).
-static bool isNameSelected(const char* name, const char* filter) {
-	if (!filter) {
-		return true;
-	}
-	size_t nameLen = strlen(name);
-	const char* p = filter;
-	while (*p) {
-		const char* comma = strchr(p, ',');
-		size_t segLen = comma ? (size_t)(comma - p) : strlen(p);
-		if (segLen == nameLen && strncmp(p, name, segLen) == 0) {
-			return true;
-		}
-		p += segLen;
-		if (*p == ',') {
-			p++;
-		}
-	}
-	return false;
-}
-
 static void addFileToZip(
 		BufferedSender& sender,
 		const char* fullPath,
@@ -542,60 +545,11 @@ static void addFileToZip(
 	fileCount++;
 }
 
-static void addDirectoryToZip(
-		BufferedSender& sender,
-		const char* dirPath,
-		const char* zipPrefix,
-		const char* nameFilter,
-		uint32_t& streamOffset,
-		uint16_t& fileCount) {
-	DIR dir;
-	if (f_opendir(&dir, dirPath) != FR_OK) {
-		return;
-	}
-
-	FILINFO fno;
-	while (f_readdir(&dir, &fno) == FR_OK && fno.fname[0] != 0 && fileCount < MAX_ZIP_FILES) {
-		if (fno.fname[0] == '.' || strEqualCi(fno.fname, "System Volume Information")) {
-			continue;
-		}
-
-		bool selected = isNameSelected(fno.fname, nameFilter);
-		if (!selected && nameFilter != nullptr) {
-			continue;
-		}
-
-		char fullPath[128];
-		if (strcmp(dirPath, "/") == 0) {
-			snprintf(fullPath, sizeof(fullPath), "/%s", fno.fname);
-		} else {
-			snprintf(fullPath, sizeof(fullPath), "%s/%s", dirPath, fno.fname);
-		}
-
-		char zipPath[128];
-		if (zipPrefix && zipPrefix[0] != '\0') {
-			snprintf(zipPath, sizeof(zipPath), "%s/%s", zipPrefix, fno.fname);
-		} else {
-			snprintf(zipPath, sizeof(zipPath), "%s", fno.fname);
-		}
-
-		if (fno.fattrib & AM_DIR) {
-			addDirectoryToZip(sender, fullPath, zipPath, nullptr, streamOffset, fileCount);
-		} else {
-			addFileToZip(sender, fullPath, zipPath, fno, streamOffset, fileCount);
-		}
-	}
-	f_closedir(&dir);
-}
-
 static void streamDirectoryAsZip(BufferedSender& sender, const char* dirPath, const char* nameFilter) {
-	DIR dir;
-	FRESULT res = f_opendir(&dir, dirPath);
-	if (res != FR_OK) {
+	if (!zipWalker.open(dirPath, nameFilter)) {
 		sendHttpError(sender, 404, "Directory Not Found");
 		return;
 	}
-	f_closedir(&dir);
 
 	// Create a friendly zip filename from path, e.g. /2026/09/29 -> logs_2026_09_29.zip
 	char zipName[64];
@@ -630,7 +584,11 @@ static void streamDirectoryAsZip(BufferedSender& sender, const char* dirPath, co
 	uint32_t streamOffset = 0;
 	uint16_t fileCount = 0;
 
-	addDirectoryToZip(sender, dirPath, "", nameFilter, streamOffset, fileCount);
+	FILINFO fno;
+	while (fileCount < MAX_ZIP_FILES && zipWalker.next(fno)) {
+		addFileToZip(sender, zipWalker.fullPath(), zipWalker.relativePath(), fno, streamOffset, fileCount);
+	}
+	zipWalker.close();
 
 	// 4. Send Central Directory
 	uint32_t cdStart = streamOffset;

@@ -11,7 +11,6 @@
 #pragma once
 
 void initBenchTest();
-void onConfigurationChangeBenchTest();
 
 bool isRunningBenchTest();
 

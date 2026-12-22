@@ -146,7 +146,7 @@ expected<float> TorqueModel::idleDemand(float driverDemand) {
 	}
 
 	float rpm = engine->triggerCentral.instantRpm.getInstantRpm();
-	float rpmRate = engine->rpmCalculator.getRpmAcceleration();
+	float rpmRate = Sensor::getRate(SensorType::Rpm).value_or(0);
 
 	// Clamp the integrator to the configured output authority so it can't wind up past it.
 	m_idleTorquePid.iTermMin = engineConfiguration->torqueModel.idlePid.minValue;

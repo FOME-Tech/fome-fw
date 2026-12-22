@@ -13,6 +13,7 @@ public class ScalarLayout extends Layout {
     public final FieldOptions options;
     public final boolean autoscale;
     public final boolean autotemp;
+    public final boolean noLog;
 
     public ScalarLayout(ScalarField field) {
         this.name = field.name;
@@ -20,6 +21,7 @@ public class ScalarLayout extends Layout {
         this.type = field.type;
         this.autoscale = field.autoscale;
         this.autotemp = field.autotemp;
+        this.noLog = field.noLog;
     }
 
     @Override
@@ -32,7 +34,28 @@ public class ScalarLayout extends Layout {
         return "Scalar " + type.cType + " " + name + " " + super.toString();
     }
 
+    /**
+     * @return the C++ type of the member, including the scaled_channel of an autoscale field
+     */
+    public String makeCTypeName() {
+        String cTypeName = type.cType.replaceAll("^int32_t$", "int");
+
+        if (autoscale) {
+            cTypeName = "scaled_channel<" + cTypeName + ", " + makeScaleString() + ">";
+        }
+
+        return cTypeName;
+    }
+
     public String makeScaleString() {
+        long[] mulDiv = getScaleMulDiv();
+        return mulDiv[0] + ", " + mulDiv[1];
+    }
+
+    /**
+     * @return the scaled_channel's multiplier and divider for an autoscale field
+     */
+    public long[] getScaleMulDiv() {
         double scale = this.options.scale;
 
         long mul, div;
@@ -51,7 +74,7 @@ public class ScalarLayout extends Layout {
             throw new RuntimeException("assertion failure: scale string generation failure for " + this.name + " mul " + mul + " div " + div + " (unnecessary autoscale?)");
         }
 
-        return mul + ", " + div;
+        return new long[]{mul, div};
     }
 
     @Override

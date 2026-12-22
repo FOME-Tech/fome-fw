@@ -13,12 +13,14 @@ public class BitGroupLayout extends Layout {
         public final String comment;
         public final String trueValue;
         public final String falseValue;
+        public final boolean noLog;
 
-        public BitLayout(String name, String comment, String trueValue, String falseValue) {
+        public BitLayout(String name, String comment, String trueValue, String falseValue, boolean noLog) {
             this.name = name;
             this.comment = comment;
             this.trueValue = trueValue;
             this.falseValue = falseValue;
+            this.noLog = noLog;
         }
     }
 
@@ -30,7 +32,7 @@ public class BitGroupLayout extends Layout {
             throw new RuntimeException("tried to create bit group starting with " + bitGroup.bitFields.get(0).name + " but it contained " + size + " which is more than the maximum of 32.");
         }
 
-        this.bits = bitGroup.bitFields.stream().map(bf -> new BitLayout(bf.name, bf.comment, bf.trueValue, bf.falseValue)).collect(Collectors.toList());
+        this.bits = bitGroup.bitFields.stream().map(bf -> new BitLayout(bf.name, bf.comment, bf.trueValue, bf.falseValue, bf.noLog)).collect(Collectors.toList());
     }
 
     @Override

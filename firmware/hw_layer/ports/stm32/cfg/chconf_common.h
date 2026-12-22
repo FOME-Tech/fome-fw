@@ -15,21 +15,50 @@ extern "C"
 {
 #endif /* __cplusplus */
  #ifndef __ASSEMBLER__
+ #include <stdbool.h>
+ #include <stdint.h>
+
  void irqEnterHook(void);
  void irqExitHook(void);
  void contextSwitchHook(void);
  void threadInitHook(void* tp);
- void onLockHook(void);
- void onUnlockHook(void);
  void onIdleEnterHook(void);
  void onIdleExitHook(void);
+
+ // For the lock hooks below, see perf_trace.cpp and error_handling.cpp
+ extern volatile bool perfTraceIsActive;
+ void perfTraceOnLock(void);
+ void perfTraceOnUnlock(void);
+ extern uint32_t lastLockTime;
+ extern uint32_t maxLockedDuration;
  #endif /* __ASSEMBLER__ */
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */
 
-#define ON_LOCK_HOOK onLockHook()
-#define ON_UNLOCK_HOOK onUnlockHook()
+/*
+ * Called on every kernel lock and unlock (from FOME's patch to chdebug.h), so they're macros and kept cheap: the
+ * perf trace is only called in to while recording, and the longest time locked is measured in CPU cycles, from the
+ * core's own counter rather than a timer peripheral.
+ */
+#define ON_LOCK_HOOK                                                        \
+  do {                                                                      \
+    if (perfTraceIsActive) {                                                \
+      perfTraceOnLock();                                                    \
+    }                                                                       \
+    lastLockTime = (uint32_t)port_rt_get_counter_value();                   \
+  } while (0)
+
+#define ON_UNLOCK_HOOK                                                      \
+  do {                                                                      \
+    uint32_t lockedCycles = (uint32_t)port_rt_get_counter_value() - lastLockTime; \
+    if (lockedCycles > maxLockedDuration) {                                 \
+      maxLockedDuration = lockedCycles;                                     \
+    }                                                                       \
+    if (perfTraceIsActive) {                                                \
+      perfTraceOnUnlock();                                                  \
+    }                                                                       \
+  } while (0)
 
 #if !defined(_FROM_ASM_)
 #ifdef __cplusplus

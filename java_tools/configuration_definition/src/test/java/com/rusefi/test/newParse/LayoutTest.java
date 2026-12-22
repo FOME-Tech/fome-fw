@@ -5,6 +5,8 @@ import org.junit.Test;
 
 import java.io.IOException;
 
+import static com.rusefi.test.newParse.NewParseHelper.parse;
+import static com.rusefi.test.newParse.NewParseHelper.parseToC;
 import static com.rusefi.test.newParse.NewParseHelper.parseToOutputChannels;
 import static com.rusefi.test.newParse.NewParseHelper.parseToTs;
 import static org.junit.Assert.assertEquals;
@@ -204,7 +206,33 @@ public class LayoutTest {
     }
 
     @Test
+    public void noLogDoesNotChangeLayout() throws IOException {
+        // nolog only affects the datalogs, and may sit anywhere among the other modifiers
+        String plain = "struct_no_prefix myStruct\n" +
+                "int16_t autoscale autotemp t;;\"C\", 0.01, 0, -40, 200, 1\n" +
+                "int16_t[4] autoscale arr;;\"C\", 0.01, 0, -40, 200, 1\n" +
+                "bit b\n" +
+                "end_struct";
+        String noLog = "struct_no_prefix myStruct\n" +
+                "int16_t autoscale nolog autotemp t;;\"C\", 0.01, 0, -40, 200, 1\n" +
+                "int16_t[4] nolog autoscale arr;;\"C\", 0.01, 0, -40, 200, 1\n" +
+                "bit nolog b\n" +
+                "end_struct";
+
+        Assert.assertEquals(parseToTs(plain), parseToTs(noLog));
+        Assert.assertEquals(parseToC(plain), parseToC(noLog));
+    }
+
+    @Test(expected = IllegalStateException.class)
+    public void duplicateModifierRejected() {
+        parse("struct_no_prefix myStruct\n" +
+                "int16_t nolog nolog t;;\"C\", 1, 0, -40, 200, 1\n" +
+                "end_struct");
+    }
+
+    @Test
     public void singleFieldMultiDimArray() throws IOException {
+        // 10 rows of 5 in C (abc[10][5]). TunerStudio's shape is [columns x rows].
         String ts = parseToTs("struct_no_prefix myStruct\n" +
                 "int8_t[10 x 5] abc;;\"\", 1, 2, 3, 4, 5\n" +
                 "end_struct");
@@ -212,7 +240,7 @@ public class LayoutTest {
         Assert.assertEquals(
                 "pageSize            = 52\n" +
                         "page = 1\n" +
-                        "abc = array, S08, 0, [10x5], \"\", 1, 2, 3, 4, 5\n" +
+                        "abc = array, S08, 0, [5x10], \"\", 1, 2, 3, 4, 5\n" +
                         "; unused 2 bytes at offset 50\n" +
                         "; total TS size = 52\n" +
                         "[SettingContextHelp]\n", ts);

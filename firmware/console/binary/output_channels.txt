@@ -5,19 +5,17 @@
 !
 
 struct_no_prefix output_channels_s
-	bit sd_present;SD: Present
-	bit sd_logging_internal;SD: Logging
-	bit triggerScopeReady
-	bit antilagTriggered
+	bit nolog sd_present;SD: Present
+	bit nolog sd_logging_internal;SD: Logging
+	bit nolog triggerScopeReady
 	bit isO2HeaterOn;
 	bit checkEngine;
-	bit needBurn;
-	bit sd_msd;SD: MSD
+	bit nolog needBurn;
+	bit nolog sd_msd;SD: MSD
 	bit acrActive;Harley ACR: Active
-	bit toothLogReady;Tooth Logger Ready
+	bit nolog toothLogReady;Tooth Logger Ready
 	bit isTpsError;Error: TPS1
 	bit isCltError;Error: CLT
-	bit isMapError;Error: MAP
 	bit isIatError;Error: IAT
 	bit isTriggerError;Error: Trigger
 	bit hasCriticalError;Error: Active
@@ -27,8 +25,11 @@ struct_no_prefix output_channels_s
 	bit isTps2Error;Error: TPS2
 	bit injectorFault;Error: Injector Fault
 	bit ignitionFault;Error: Ignition Fault
-	bit isUsbConnected;isUsbConnected\nOriginal reason for this is to check if USB is connected from Lua
+	bit nolog isUsbConnected;
 	bit dfcoActive;DFCO: Active
+	bit mafAirmassLimited;Air: MAF airmass limited
+	bit crankingFirstMotionPulse;Fuel: First motion pulse\nThe first cranking cycle was injected when the engine started to turn
+	bit nolog rebootRequired;Reboot required\nA setting burned since the ECU started only takes effect after it restarts
 
 
 	uint16_t RPMValue;@@GAUGE_NAME_RPM@@;"RPM",1, 0, 0, 8000, 0
@@ -47,7 +48,7 @@ struct_no_prefix output_channels_s
 
 ! Throttles etc
 	int16_t autoscale TPSValue;@@GAUGE_NAME_TPS@@;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 0, 2
-	uint16_t tpsADC;;"ADC", 1, 0, 0, 0, 0
+	uint16_t nolog tpsADC;;"ADC", 1, 0, 0, 0, 0
 	int16_t autoscale TPS2Value;@@GAUGE_NAME_TPS2@@;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 0, 2
 	int16_t autoscale throttlePedalPosition;@@GAUGE_NAME_THROTTLE_PEDAL@@;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 0, 2
 
@@ -88,25 +89,28 @@ struct_no_prefix output_channels_s
 
 ! Fuel measurements
 	int16_t autoscale lowFuelPressure;@@GAUGE_NAME_FUEL_PRESSURE_LOW@@;"kpa",{1/@@PACK_MULT_PRESSURE@@}, 0, 0, 0, 0
-	int16_t autoscale highFuelPressure;@@GAUGE_NAME_FUEL_PRESSURE_HIGH@@;"bar",{1/@@PACK_MULT_HIGH_PRESSURE@@}, 0, 0, 0, 0
-	int16_t autoscale fuelTankLevel;Fuel level;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 0, 0
 	uint8_t autoscale flexPercent;@@GAUGE_NAME_FLEX@@;"%",{1/2}, 0, 0, 0, 1
 
 ! Vehicle speed
 	uint8_t vehicleSpeedKph;@@GAUGE_NAME_VVS@@;"kph",1, 0, 0, 0, 1
-	uint16_t autoscale speedToRpmRatio;@@GAUGE_NAME_GEAR_RATIO@@;"value",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 0, 2
 
-	uint8_t wheelSpeedLf;@@GAUGE_NAME_WHEEL_SPEED_LF@@
-	uint8_t wheelSpeedRf;@@GAUGE_NAME_WHEEL_SPEED_RF@@
-	uint8_t wheelSpeedLr;@@GAUGE_NAME_WHEEL_SPEED_LR@@
-	uint8_t wheelSpeedRr;@@GAUGE_NAME_WHEEL_SPEED_RR@@
+	uint16_t autoscale wheelSpeedLf;@@GAUGE_NAME_WHEEL_SPEED_LF@@;"kph", 0.01, 0, 0, 655, 2
+	uint16_t autoscale wheelSpeedRf;@@GAUGE_NAME_WHEEL_SPEED_RF@@;"kph", 0.01, 0, 0, 655, 2
+	uint16_t autoscale wheelSpeedLr;@@GAUGE_NAME_WHEEL_SPEED_LR@@;"kph", 0.01, 0, 0, 655, 2
+	uint16_t autoscale wheelSpeedRr;@@GAUGE_NAME_WHEEL_SPEED_RR@@;"kph", 0.01, 0, 0, 655, 2
 
 ! VVT
 	int16_t autoscale vvtPositionB1I;@@GAUGE_NAME_VVT_B1I@@;"deg",{1/@@PACK_MULT_ANGLE@@}, 0, 0, 0, 1
 
+	uint8_t maxTriggerReentrant;;"", 1, 0, 0, 100, 0
+	uint8_t autoscale veValue;@@GAUGE_NAME_FUEL_VE@@;"ratio",{1/2}, 0, 0, 100, 2
+
 ! todo: this not needed in light of TS_SIGNATURE but rusEFI console still uses it. Need to migrate
 ! rusEFI console from TS_FILE_VERSION to TS_SIGNATURE :(
-	uint32_t tsConfigVersion;;"", 1, 0, 0, 0, 0
+	uint32_t nolog tsConfigVersion;;"", 1, 0, 0, 0, 0
+
+	int16_t autoscale highFuelPressure;@@GAUGE_NAME_FUEL_PRESSURE_HIGH@@;"bar",{1/@@PACK_MULT_HIGH_PRESSURE@@}, 0, 0, 0, 0
+	int16_t autoscale fuelTankLevel;Fuel level;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 0, 0
 
 	int16_t autoscale vvtPositionB1E;@@GAUGE_NAME_VVT_B1E@@;"deg",{1/@@PACK_MULT_ANGLE@@}, 0, 0, 0, 1
 	int16_t autoscale vvtPositionB2I;@@GAUGE_NAME_VVT_B2I@@;"deg",{1/@@PACK_MULT_ANGLE@@}, 0, 0, 0, 1
@@ -149,13 +153,6 @@ struct_no_prefix output_channels_s
 	uint16_t engineRunTime;;"sec", 1, 0, 0, 0, 1
 	uint16_t autoscale distanceTraveled;;"km", 0.1, 0, 0, 0, 1
 
-	uint16_t autoscale wallFuelAmount;Fuel: Wall amount;"mg",{1/@@PACK_MULT_FUEL_MASS@@}, 0, 0, 0, 3
-	int16_t autoscale wallFuelCorrectionValue;Fuel: Wall correction;"mg",{1/@@PACK_MULT_FUEL_MASS@@}, 0, 0, 0, 3
-	uint8_t autoscale veValue;@@GAUGE_NAME_FUEL_VE@@;"ratio",{1/2}, 0, 0, 100, 2
-
-! Gear detect
-	uint8_t detectedGear;@@GAUGE_NAME_DETECTED_GEAR@@;"", 1, 0, 0, @@GEARS_COUNT@@, 0
-	uint8_t maxTriggerReentrant;;"", 1, 0, 0, 100, 0
 
 ! Lua
 	float[LUA_GAUGE_COUNT iterate] luaGauges;Lua: Gauge;"value",1, 0, 0, 50000, 3
@@ -163,8 +160,8 @@ struct_no_prefix output_channels_s
 	uint8_t luaInvocationCounter;Lua: Tick counter;"count",1, 0, 0, 0, 0
 
 
-	uint8_t widebandUpdateProgress;;"%", 1, 0, 0, 100, 0
-	uint8_t widebandUpdateState;;"", 1, 0, 0, 0, 0
+	uint8_t nolog widebandUpdateProgress;;"%", 1, 0, 0, 100, 0
+	uint8_t nolog widebandUpdateState;;"", 1, 0, 0, 0, 0
 	uint8_t orderingErrorCounter;;"",1, 0, 0, 0, 0
 
 	int8_t internalMcuTemperature;@@GAUGE_NAME_ECU_TEMPERATURE@@;"C",1, 0, 0, 0, 0
@@ -189,7 +186,11 @@ struct_no_prefix output_channels_s
 	uint8_t currentInjectionMode;@@GAUGE_NAME_INJECTION_MODE@@
 	uint8_t idleStepperTargetPosition;Idle: Stepper target position;"", 1, 0, 0, 0, 0
 
+	uint8_t fuelClosedLoopBinIdx;;"", 1, 0, 0, 0, 0
+
 	uint16_t autoscale coilDutyCycle;@@GAUGE_NAME_DWELL_DUTY@@;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 100, 1
+
+	uint16_t mapAveragingSamples
 
 ! integration magic: TS requires exact 'seconds' name
 	uint32_t seconds;@@GAUGE_NAME_UPTIME@@;"sec", 1, 0, 0, 0, 0
@@ -208,9 +209,9 @@ struct_no_prefix output_channels_s
 	! back to TunerStudio, getting around the problem of setting values on the controller without TS's knowledge.
 	! The ECU simply has to sequentially set a mode/value, wait briefly, then repeat until all the values
 	! it wants to send have been sent.
-	float calibrationValue;;"", 1, 0, 0, 0, 0
-	float calibrationValue2;;"", 1, 0, 0, 0, 0
-	uint8_t calibrationMode;;"", 1, 0, 0, 0, 0
+	float nolog calibrationValue;;"", 1, 0, 0, 0, 0
+	float nolog calibrationValue2;;"", 1, 0, 0, 0, 0
+	uint8_t nolog calibrationMode;;"", 1, 0, 0, 0, 0
 
 	uint8_t schedulingUsedCount;;"", 1, 0, 0, 0, 0
 
@@ -222,23 +223,20 @@ struct_no_prefix output_channels_s
 
 	uint16_t[EGT_CHANNEL_COUNT iterate] autotemp egt;EGT;"C", 1, 0, 0, 0, 0
 
-	uint8_t fuelClosedLoopBinIdx;;"", 1, 0, 0, 0, 0
-
 	int16_t autoscale accelerationVert;@@GAUGE_NAME_ACCEL_VERT@@;"m/s2",{1/500}, 0, 0, 0, 0
 	int16_t autoscale gyroYaw;@@GAUGE_NAME_GYRO_YAW@@;"deg/sec",{1/100}, 0, 0, 0, 0
 
-	uint16_t turboSpeed;@@GAUGE_NAME_TURBO_SPEED@@;"hz",1, 0, 0, 0, 0
+	uint16_t autoscale turboSpeed;@@GAUGE_NAME_TURBO_SPEED@@;"rpm",10, 0, 0, 0, 0
 
 	int16_t[12 iterate] autoscale ignitionAdvanceCyl;Ign: Timing Cyl;"deg",{1/@@PACK_MULT_ANGLE@@}, 0, 0, 0, 1
 
 ! fun fact: we have a separate pid_state.txt file for a bit of a different structure huh?
 	struct pid_status_s
-		int16_t pTerm;;"", 0.01, 0, -327, 327, 2
+		int16_t autoscale pTerm;;"", 0.01, 0, -327, 327, 2
 		int16_t autoscale iTerm;;"", 0.01, 0, -327, 327, 2
 		int16_t autoscale dTerm;;"", 0.01, 0, -327, 327, 2
 		int16_t autoscale output;;"", 0.01, 0, -327, 327, 2
 		int16_t autoscale error;;"", 0.01, 0, -327, 327, 2
-		uint16_t resetCounter;;"", 1, 0, 0, 10000, 0
 	end_struct
 
 	int8_t sparkCutReason;Ign: Cut Code;"code",1, 0, 0, 0, 0
@@ -246,9 +244,7 @@ struct_no_prefix output_channels_s
 
 	uint16_t instantRpm;;"rpm", 1, 0, 0, 0, 0
 
-	uint16_t testBenchIter;;"count",1, 0, 0, 0, 0
-
-	uint8_t vssEdgeCounter
+	uint16_t nolog testBenchIter;;"count",1, 0, 0, 0, 0
 
 	uint16_t autoscale fallbackMap;;"kPa", 0.1, 0, 0, 1000, 1
 
@@ -285,12 +281,20 @@ struct_no_prefix output_channels_s
 	int16_t[VE_BLEND_COUNT iterate] autoscale veBlendOutput;;"%", 0.01, 0, -50, 50, 2
 	int16_t[VE_BLEND_COUNT iterate] autoscale veBlendYAxis;;"", 0.1, 0, -1000, 1000, 1
 
-	uint16_t mapAveragingSamples
-
 	uint16_t autoscale dwellAccuracyRatio;;"ratio", 0.001, 0, 0, 0, 3
 
-	uint16_t autoscale mafMeasured_preFilter;MAF: Pre-filter;"kg/h",{1/@@PACK_MULT_MASS_FLOW@@}, 0, 0, 0, 1
 
 	uint16_t[12 iterate] cylinderRpm;;"rpm", 1, 0, 0, 0, 0
 	int8_t[12 iterate] cylinderRpmDelta;;"rpm", 1, 0, 0, 0, 0
+
+	int16_t autoscale boostCutXAxisValue;Boost cut: X axis;"", 0.1, 0, -3000, 3000, 1
+	int16_t autoscale boostCutYAxisValue;Boost cut: Y axis;"", 0.1, 0, -3000, 3000, 1
+	uint16_t boostCutTarget;Boost cut: target;"kPa", 1, 0, 0, 1000, 0
+	int16_t autoscale clutchPosition;@@GAUGE_NAME_CLUTCH_POSITION@@;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 100, 1
+	int16_t autoscale rawClutchPosition;Raw: Clutch position;"V",{1/@@PACK_MULT_VOLTAGE@@}, 0, 0, 5, 3
+
+	int16_t autoscale revLimitXAxisValue;Rev limit: X axis;"", 0.1, 0, -3000, 3000, 1
+	int16_t autoscale revLimitYAxisValue;Rev limit: Y axis;"", 0.1, 0, -3000, 3000, 1
+	uint16_t revLimitTarget;Rev limit: target;"RPM", 1, 0, 0, 20000, 0
+	uint16_t overdwellSparkCounter;Ign: Overdwell sparks\nSparks fired by the overdwell backup rather than at their timing angle, because the trigger tooth they were waiting for didn't come in time, or the spark angle moved behind the coil charge;"count", 1, 0, 0, 0, 0
 end_struct

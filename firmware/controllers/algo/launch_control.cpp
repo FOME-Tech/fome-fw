@@ -11,6 +11,7 @@
 #include "boost_control.h"
 #include "launch_control.h"
 #include "engine_state.h"
+#include "clutch_state.h"
 #include "tinymt32.h"
 
 /**
@@ -18,8 +19,8 @@
  * In case we are dependent on VSS we just return true.
  */
 bool LaunchControlBase::isInsideSwitchCondition() {
-	isSwitchActivated = engineConfiguration->launchActivationMode == SWITCH_INPUT_LAUNCH;
-	isClutchActivated = engineConfiguration->launchActivationMode == CLUTCH_INPUT_LAUNCH;
+	bool isSwitchActivated = engineConfiguration->launchActivationMode == SWITCH_INPUT_LAUNCH;
+	bool isClutchActivated = engineConfiguration->launchActivationMode == CLUTCH_INPUT_LAUNCH;
 
 	if (isSwitchActivated) {
 #if !EFI_SIMULATOR
@@ -30,11 +31,7 @@ bool LaunchControlBase::isInsideSwitchCondition() {
 #endif // EFI_PROD_CODE
 		return launchActivatePinState;
 	} else if (isClutchActivated) {
-		if (isBrainPinValid(engineConfiguration->clutchDownPin)) {
-			return engine->engineState.clutchDownState;
-		} else {
-			return false;
-		}
+		return isClutchKnownDisengaged(getClutchState());
 	} else {
 		// ALWAYS_ACTIVE_LAUNCH
 		return true;

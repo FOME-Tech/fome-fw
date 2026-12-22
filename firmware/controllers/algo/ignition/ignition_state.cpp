@@ -26,9 +26,6 @@
 
 #if EFI_ENGINE_CONTROL
 
-// todo: reset this between cranking attempts?! #2735
-float minCrankingRpm = 0;
-
 /**
  * @return ignition timing angle advance before TDC
  */
@@ -127,7 +124,7 @@ void IgnitionState::updateAdvanceCorrections(float engineLoad) {
 
 #if EFI_SHAFT_POSITION_INPUT && EFI_IDLE_CONTROL
 	float instantRpm = engine->triggerCentral.instantRpm.getInstantRpm();
-	float rpmRate = engine->rpmCalculator.getRpmAcceleration();
+	float rpmRate = Sensor::getRate(SensorType::Rpm).value_or(0);
 	timingPidCorrection = engine->module<IdleController>()->getIdleTimingAdjustment(instantRpm, rpmRate);
 #endif // EFI_SHAFT_POSITION_INPUT && EFI_IDLE_CONTROL
 
@@ -163,17 +160,15 @@ static angle_t getCrankingAdvance(float rpm, float engineLoad) {
 		return interpolate2d(rpm, config->crankingAdvanceBins, config->crankingAdvance);
 	}
 
-	// Interpolate the cranking timing angle to the earlier running angle for faster engine start
-	angle_t crankingToRunningTransitionAngle = getRunningAdvance(engineConfiguration->cranking.rpm, engineLoad);
-	// interpolate not from zero, but starting from min. possible rpm detected
-	if (rpm < minCrankingRpm || minCrankingRpm == 0) {
-		minCrankingRpm = rpm;
-	}
+	// Hold the fixed cranking angle up to half the cranking RPM threshold, then taper to running
+	// timing at the threshold so there's no step when cranking ends
+	float crankingRpm = engineConfiguration->cranking.rpm;
+	angle_t crankingToRunningTransitionAngle = getRunningAdvance(crankingRpm, engineLoad);
 
 	return interpolateClamped(
-			minCrankingRpm,
+			crankingRpm / 2,
 			engineConfiguration->crankingTimingAngle,
-			engineConfiguration->cranking.rpm,
+			crankingRpm,
 			crankingToRunningTransitionAngle,
 			rpm);
 }
@@ -225,6 +220,7 @@ size_t getMultiSparkCount(float rpm) {
 		// dwell times are below 10 seconds here so we use 32 bit type for performance reasons
 		engine->engineState.multispark.delay = efidur_t{(uint32_t)USF2NT(multiDelay)};
 		engine->engineState.multispark.dwell = efidur_t{(uint32_t)USF2NT(multiDwell)};
+		engine->engineState.multispark.dwellMs = USF2MS(multiDwell);
 
 		constexpr float usPerDegreeAt1Rpm = 60e6 / 360;
 		floatus_t usPerDegree = usPerDegreeAt1Rpm / rpm;

@@ -15,6 +15,10 @@ public:
 		return !m_ignoreSecond;
 	}
 
+	bool dependsOn(SensorType other) const override {
+		return Sensor::dependsOn(m_first, other) || Sensor::dependsOn(m_second, other);
+	}
+
 	void showInfo(const char* sensorName) const override;
 
 private:

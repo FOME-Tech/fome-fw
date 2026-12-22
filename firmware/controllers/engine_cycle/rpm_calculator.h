@@ -101,11 +101,9 @@ public:
 
 	void storeInstantRpm(bool useInstantRpm, float rpm, efitick_t timestamp);
 
-	/**
-	 * RPM rate of change between current RPM and RPM measured during previous engine cycle
-	 * see also SC_RPM_ACCEL
-	 */
-	float getRpmAcceleration() const;
+	SensorResult getRate() const override {
+		return rpmRate;
+	}
 
 	// Get elapsed time since the engine transitioned to the running state.
 	float getSecondsSinceEngineStart(efitick_t nowNt) const;
@@ -179,4 +177,6 @@ operation_mode_e lookupOperationMode();
 
 #define getRevolutionCounter() (engine->rpmCalculator.getRevolutionCounterM())
 
+// When the engine will have turned this far past edgeTimestamp, at the current speed
+efitick_t getTimeAfterAngle(efitick_t edgeTimestamp, angle_t angle);
 efitick_t scheduleByAngle(scheduling_s* timer, efitick_t edgeTimestamp, angle_t angle, action_s action);

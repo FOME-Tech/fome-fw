@@ -142,7 +142,7 @@ void WallFuelController::onFastCallback() {
 		return;
 	}
 
-	float alpha = expf_taylor(-120 / (rpm * tau));
+	float alpha = expf(-120 / (rpm * tau));
 
 	// If beta is larger than alpha, the system is underdamped.
 	// For reasonable values {tau, beta}, this should only be possible

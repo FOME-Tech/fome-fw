@@ -379,16 +379,53 @@ public class ParseState implements DefinitionsState {
         assert(evalResults.isEmpty());
     }
 
+    // The keywords between a field's type and its name (see fieldModifier in the grammar)
+    private static class FieldModifiers {
+        final String fieldName;
+        boolean autoscale;
+        boolean autotemp;
+        boolean noLog;
+
+        FieldModifiers(List<RusefiConfigGrammarParser.FieldModifierContext> modifiers, String fieldName) {
+            this.fieldName = fieldName;
+
+            for (RusefiConfigGrammarParser.FieldModifierContext m : modifiers) {
+                if (m.Autoscale() != null) {
+                    autoscale = set(autoscale, m);
+                } else if (m.Autotemp() != null) {
+                    autotemp = set(autotemp, m);
+                } else if (m.NoLog() != null) {
+                    noLog = set(noLog, m);
+                }
+            }
+        }
+
+        private boolean set(boolean alreadySet, RusefiConfigGrammarParser.FieldModifierContext m) {
+            if (alreadySet) {
+                throw new IllegalStateException("Duplicate '" + m.getText() + "' on field " + fieldName);
+            }
+
+            return true;
+        }
+
+        void rejectNoLog(String what) {
+            if (noLog) {
+                throw new IllegalStateException("nolog is not supported on " + what + " field " + fieldName);
+            }
+        }
+    }
+
     @Override
     public void exitScalarField(RusefiConfigGrammarParser.ScalarFieldContext ctx) {
         String type = ctx.identifier(0).getText();
         String name = ctx.identifier(1).getText();
-        boolean autoscale = ctx.Autoscale() != null;
-        boolean autotemp = ctx.Autotemp() != null;
+        FieldModifiers modifiers = new FieldModifiers(ctx.fieldModifier(), name);
+        boolean autoscale = modifiers.autoscale;
+        boolean autotemp = modifiers.autotemp;
 
         // First check if this is an instance of a struct
         if (structs.containsKey(type)) {
-            scope.addField(new StructField(structs.get(type), name));
+            scope.addField(new StructField(structs.get(type), name, modifiers.noLog));
             return;
         }
 
@@ -411,9 +448,11 @@ public class ParseState implements DefinitionsState {
                 // Merge the read-in options list with the default from the typedef (if exists)
                 handleFieldOptionsList(options, ctx.fieldOptionsList());
 
-                scope.addField(new EnumField(bTypedef.type, type, name, bTypedef.endBit, bTypedef.values, options));
+                scope.addField(new EnumField(bTypedef.type, type, name, bTypedef.endBit, bTypedef.values, options, modifiers.noLog));
                 return;
             } else if (typedef instanceof StringTypedef) {
+                modifiers.rejectNoLog("string");
+
                 options = new FieldOptions();
                 handleFieldOptionsList(options, ctx.fieldOptionsList());
 
@@ -436,7 +475,7 @@ public class ParseState implements DefinitionsState {
         // Merge the read-in options list with the default from the typedef (if exists)
         handleFieldOptionsList(options, ctx.fieldOptionsList());
 
-        scope.addField(new ScalarField(Type.findByCtype(type).get(), name, options, autoscale, autotemp));
+        scope.addField(new ScalarField(Type.findByCtype(type).get(), name, options, autoscale, autotemp, modifiers.noLog));
     }
 
     @Override
@@ -476,7 +515,7 @@ public class ParseState implements DefinitionsState {
             falseValue = ctx.QuotedString(1).getText();
         }
 
-        group.addBitField(new BitField(name, comment, trueValue, falseValue));
+        group.addBitField(new BitField(name, comment, trueValue, falseValue, ctx.NoLog() != null));
     }
 
     private String processComment(String comment) {
@@ -511,8 +550,9 @@ public class ParseState implements DefinitionsState {
         int[] length = this.arrayDim;
         // check if the iterate token is present
         boolean iterate = ctx.Iterate() != null;
-        boolean autoscale = ctx.Autoscale() != null;
-        boolean autotemp = ctx.Autotemp() != null;
+        FieldModifiers modifiers = new FieldModifiers(ctx.fieldModifier(), name);
+        boolean autoscale = modifiers.autoscale;
+        boolean autotemp = modifiers.autotemp;
 
         if (iterate && length.length != 1) {
             throw new IllegalStateException("Cannot iterate multi dimensional array: " + name);
@@ -523,7 +563,7 @@ public class ParseState implements DefinitionsState {
             // iterate required for structs
             assert(iterate);
 
-            scope.addField(new ArrayField<>(new StructField(structs.get(type), name), length, iterate));
+            scope.addField(new ArrayField<>(new StructField(structs.get(type), name, modifiers.noLog), length, iterate));
             return;
         }
 
@@ -544,12 +584,14 @@ public class ParseState implements DefinitionsState {
                 options = new FieldOptions();
                 handleFieldOptionsList(options, ctx.fieldOptionsList());
 
-                EnumField prototype = new EnumField(bTypedef.type, type, name, bTypedef.endBit, bTypedef.values, options);
+                EnumField prototype = new EnumField(bTypedef.type, type, name, bTypedef.endBit, bTypedef.values, options, modifiers.noLog);
 
                 scope.addField(new ArrayField<>(prototype, length, iterate));
                 return;
             } else if (typedef instanceof StringTypedef) {
                 StringTypedef sTypedef = (StringTypedef) typedef;
+
+                modifiers.rejectNoLog("string array");
 
                 // iterate required for strings
                 assert(iterate);
@@ -576,7 +618,7 @@ public class ParseState implements DefinitionsState {
         // Merge the read-in options list with the default from the typedef (if exists)
         handleFieldOptionsList(options, ctx.fieldOptionsList());
 
-        ScalarField prototype = new ScalarField(Type.findByCtype(type).get(), name, options, autoscale, autotemp);
+        ScalarField prototype = new ScalarField(Type.findByCtype(type).get(), name, options, autoscale, autotemp, modifiers.noLog);
 
         scope.addField(new ArrayField<>(prototype, length, iterate));
     }

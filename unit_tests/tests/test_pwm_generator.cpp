@@ -140,3 +140,50 @@ TEST(PWM, testPwmGenerator) {
 
 	assertNextEvent("exec@6", LOW_VALUE /* pin value */, &executor, pin);
 }
+
+// A PWM that's stopped and started again, as a burn does to an output it moves or switches off, must be able to do
+// that any number of times. The stopping callback used to leave the nesting counter up by one, so the 25th stop was
+// a "PWM nesting issue" fatal.
+TEST(PWM, stopAndRestartManyTimes) {
+	setTimeNowUs(0);
+
+	OutputPin pin;
+	SimplePwm pwm("test PWM1");
+	TestExecutor executor;
+
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engine->scheduler.setMockExecutor(&executor);
+
+	for (int i = 0; i < 50; i++) {
+		startSimplePwm(&pwm, "unit_test", &pin, 1000 /* frequency */, 0.5 /* duty cycle */);
+		ASSERT_EQ(1, executor.size()) << "started, cycle " << i;
+
+		// one edge while running
+		setTimeNowUs(executor.getForUnitTest(0)->momentX);
+		ASSERT_EQ(1, executor.executeAll(getTimeNowUs())) << "running, cycle " << i;
+		ASSERT_EQ(1, executor.size()) << "rescheduled, cycle " << i;
+
+		// the next edge sees the stop and doesn't reschedule
+		pwm.stop();
+		setTimeNowUs(executor.getForUnitTest(0)->momentX);
+		ASSERT_EQ(1, executor.executeAll(getTimeNowUs())) << "stopping, cycle " << i;
+		ASSERT_EQ(0, executor.size()) << "stopped, cycle " << i;
+
+		EXPECT_EQ(0, pwm.dbgNestingLevel) << "after stopping, cycle " << i;
+	}
+}
+
+TEST(PWM, startNamesThePwm) {
+	OutputPin pin;
+	// Constructed without a name, as most PWMs are
+	SimplePwm pwm;
+	TestExecutor executor;
+
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engine->scheduler.setMockExecutor(&executor);
+
+	startSimplePwm(&pwm, "Tachometer", &pin, 1000 /* frequency */, 0.5 /* duty cycle */);
+
+	// Warnings about this PWM name the output it drives, not "[noname]"
+	EXPECT_STREQ("Tachometer", pwm.m_name);
+}

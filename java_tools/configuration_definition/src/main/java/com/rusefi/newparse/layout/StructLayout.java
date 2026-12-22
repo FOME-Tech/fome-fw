@@ -14,6 +14,7 @@ public class StructLayout extends Layout {
     public final String name;
     public final Boolean noPrefix;
     public final int size;
+    public final boolean noLog;
 
     private static int getAlignedOffset(int offset, int alignment) {
         // Align each element to its own size
@@ -41,7 +42,12 @@ public class StructLayout extends Layout {
     }
 
     public StructLayout(int offset, String name, Struct parsedStruct) {
+        this(offset, name, parsedStruct, false);
+    }
+
+    public StructLayout(int offset, String name, Struct parsedStruct, boolean noLog) {
         setOffset(offset);
+        this.noLog = noLog;
 
         this.typeName = parsedStruct.name;
         this.name = name;
@@ -90,7 +96,7 @@ public class StructLayout extends Layout {
             // Special case for structs - we have to compute base offset first
             StructField sf = (StructField) f;
 
-            return addStruct(offset, sf.struct, sf.name);
+            return addStruct(offset, sf.struct, sf.name, sf.noLog);
         }
 
         Layout l;
@@ -125,11 +131,11 @@ public class StructLayout extends Layout {
         return offset + l.getSize();
     }
 
-    private int addStruct(int offset, Struct struct, String name) {
+    private int addStruct(int offset, Struct struct, String name, boolean noLog) {
         offset = padOffsetWithUnused(offset, 4);
 
         // Recurse and build this new struct
-        StructLayout sl = new StructLayout(offset, name, struct);
+        StructLayout sl = new StructLayout(offset, name, struct, noLog);
 
         sl.setOffsetWithinStruct(offset - this.offset);
         this.children.add(sl);

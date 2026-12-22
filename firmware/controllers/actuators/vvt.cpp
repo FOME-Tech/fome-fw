@@ -46,7 +46,7 @@ void VvtController::onFastCallback() {
 
 	auto nowNt = getTimeNowNt();
 	m_engineRunningLongEnough = engine->rpmCalculator.getSecondsSinceEngineStart(nowNt) >
-								engineConfiguration->vvtActivationDelayMs / MS_PER_SECOND;
+								(float)engineConfiguration->vvtActivationDelayMs / MS_PER_SECOND;
 	if (!m_engineRunningLongEnough) {
 		m_timeSinceEnabled.reset();
 	}
@@ -54,25 +54,20 @@ void VvtController::onFastCallback() {
 	update();
 }
 
-void VvtController::onConfigurationChange(engine_configuration_s const* previousConfig) {
+void VvtController::onConfigurationChange() {
 	m_pid.iTermMin = engineConfiguration->vvtItermMin[m_cam];
 	m_pid.iTermMax = engineConfiguration->vvtItermMax[m_cam];
-
-	if (!previousConfig || !m_pid.isSame(&previousConfig->auxPid[m_cam])) {
-		m_pid.reset();
-	}
 }
 
 static bool shouldInvertVvt(int camIndex) {
 	// grumble grumble, can't do an array of bits in c++
 	switch (camIndex) {
+		default:
 		case 0:
 			return engineConfiguration->invertVvtControlIntake;
 		case 1:
 			return engineConfiguration->invertVvtControlExhaust;
 	}
-
-	return false;
 }
 
 expected<angle_t> VvtController::observePlant() const {
@@ -80,6 +75,14 @@ expected<angle_t> VvtController::observePlant() const {
 	return engine->triggerCentral.getVVTPosition(m_bank, m_cam);
 #else
 	return unexpected;
+#endif // EFI_SHAFT_POSITION_INPUT
+}
+
+float VvtController::observePlantRate() const {
+#if EFI_SHAFT_POSITION_INPUT
+	return engine->triggerCentral.vvtPosition[m_bank][m_cam].rate;
+#else
+	return 0;
 #endif // EFI_SHAFT_POSITION_INPUT
 }
 
@@ -154,7 +157,14 @@ expected<percent_t> VvtController::getClosedLoop(angle_t target, angle_t observa
 	// "advance" means that additional solenoid duty makes indicated VVT position more positive
 	// "retard" means that additional solenoid duty makes indicated VVT position more negative
 	bool isInverted = shouldInvertVvt(m_cam);
-	m_pid.setErrorAmplification(isInverted ? -1.0f : 1.0f);
+	float errorAmplification = isInverted ? -1.0f : 1.0f;
+	m_pid.setErrorAmplification(errorAmplification);
+
+	// The cam position only updates once per engine cycle (or a few times), but this runs every fast
+	// callback. Differentiating the error here would give zero on most ticks and a spike on the tick
+	// a new measurement lands, so take D from the rate the cam moved between measurements instead.
+	// That also keeps target changes out of D.
+	m_pid.setDTermOverride(-errorAmplification * observePlantRate());
 
 	float retVal = m_pid.getOutput(target, observation, FAST_CALLBACK_PERIOD_MS / 1000.0f);
 
@@ -208,32 +218,37 @@ static const char* vvtOutputNames[CAM_INPUTS_COUNT] = {
 #endif
 };
 
-static OutputPin vvtPins[CAM_INPUTS_COUNT];
 static SimplePwm vvtPwms[CAM_INPUTS_COUNT] = {"VVT1", "VVT2", "VVT3", "VVT4"};
 
-static void turnVvtPidOn(int index) {
-	if (!isBrainPinValid(engineConfiguration->vvtPins[index])) {
-		return;
-	}
+// The pins themselves are EnginePins RegisteredOutputPins, claimed and moved by every burn
+static ConfiguredPwm vvtOutputs[CAM_INPUTS_COUNT] = {
+		ConfiguredPwm{vvtPwms[0]},
+		ConfiguredPwm{vvtPwms[1]},
+		ConfiguredPwm{vvtPwms[2]},
+		ConfiguredPwm{vvtPwms[3]},
+};
 
-	startSimplePwmExt(
-			&vvtPwms[index],
-			vvtOutputNames[index],
-			engineConfiguration->vvtPins[index],
-			&vvtPins[index],
-			engineConfiguration->vvtOutputFrequency,
-			0);
+static bool isVvtOutputWanted(size_t index) {
+	return isBrainPinValid(engineConfiguration->vvtPins[index]) && engineConfiguration->vvtOutputFrequency >= 1;
 }
 
-void startVvtControlPins() {
-	for (int i = 0; i < CAM_INPUTS_COUNT; i++) {
-		turnVvtPidOn(i);
+void stopVvtOutputs() {
+	for (size_t i = 0; i < efi::size(vvtOutputs); i++) {
+		vvtOutputs[i].stopIfUnwanted(isVvtOutputWanted(i));
 	}
 }
 
-void stopVvtControlPins() {
-	for (int i = 0; i < CAM_INPUTS_COUNT; i++) {
-		vvtPins[i].deInit();
+void startVvtOutputs(bool isStartup) {
+	float frequency = engineConfiguration->vvtOutputFrequency;
+
+	for (size_t i = 0; i < efi::size(vvtOutputs); i++) {
+		vvtOutputs[i].startIfWanted(
+				isStartup, isVvtOutputWanted(i), vvtOutputNames[i], &enginePins.vvtPins[i], frequency, 0);
+
+		if (vvtOutputs[i].isRunning()) {
+			// Already running: follow a frequency change
+			vvtPwms[i].setFrequency(frequency);
+		}
 	}
 }
 
@@ -245,8 +260,6 @@ void initVvtActuators() {
 	engine->module<VvtController2>()->init(&vvtTable2, &vvtPwms[1]);
 	engine->module<VvtController3>()->init(&vvtTable1, &vvtPwms[2]);
 	engine->module<VvtController4>()->init(&vvtTable2, &vvtPwms[3]);
-
-	startVvtControlPins();
 }
 
 #endif

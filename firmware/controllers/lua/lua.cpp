@@ -7,6 +7,7 @@
 
 #include "lua.hpp"
 #include "lua_hooks.h"
+#include "lparser_stackcheck.h"
 #include "can_filter.h"
 
 #define TAG "LUA "
@@ -192,10 +193,22 @@ static LuaHandle setupLuaState(lua_Alloc alloc) {
 	return ls;
 }
 
+// Same as luaL_dostring, but only accepts source code, not precompiled bytecode: Lua doesn't check that
+// bytecode is valid, so a bad one can crash.
+static int doString(lua_State* l, const char* str) {
+	int status = luaL_loadbufferx(l, str, std::strlen(str), str, /*mode=*/"t");
+
+	if (LUA_OK != status) {
+		return status;
+	}
+
+	return lua_pcall(l, 0, LUA_MULTRET, 0);
+}
+
 static bool loadScript(LuaHandle& ls, const char* scriptStr) {
 	efiPrintf(TAG "loading script length: %u...", std::strlen(scriptStr));
 
-	if (0 != luaL_dostring(ls, scriptStr)) {
+	if (0 != doString(ls, scriptStr)) {
 		efiPrintf(TAG "ERROR loading script: %s", lua_tostring(ls, -1));
 		lua_pop(ls, 1);
 		return false;
@@ -220,7 +233,7 @@ void doInteractive(LuaHandle& ls) {
 		return;
 	}
 
-	auto status = luaL_dostring(ls, interactiveCmd);
+	auto status = doString(ls, interactiveCmd);
 
 	if (0 == status) {
 		// Function call was OK, resolve return value and print it
@@ -269,6 +282,11 @@ void invokeTick(LuaHandle& ls) {
 
 	lua_settop(ls, 0);
 }
+
+// How much of the Lua thread's stack the parser must leave free when it checks for overly nested scripts.
+// Covers what can be used between two checks (about 900 bytes, to allocate memory or build an error
+// message), plus the guard page and interrupt context at the end of the stack.
+static constexpr size_t luaParserStackReserve = 1280;
 
 struct LuaThread : ThreadController<4096> {
 	LuaThread()
@@ -338,6 +356,8 @@ static bool runOneLua(lua_Alloc alloc, const char* script) {
 }
 
 void LuaThread::ThreadTask() {
+	luaSetParserStackLimit(reinterpret_cast<const uint8_t*>(wa) + luaParserStackReserve);
+
 	while (!chThdShouldTerminateX()) {
 		bool wasOk = runOneLua(myAlloc, config->luaScript);
 

@@ -21,7 +21,7 @@ public class ArrayLayout extends Layout {
             prototypeLayout = new StringLayout((StringField) prototype);
         } else if (prototype instanceof StructField) {
             StructField structPrototype = (StructField)prototype;
-            prototypeLayout = new StructLayout(0, prototype.name, structPrototype.struct);
+            prototypeLayout = new StructLayout(0, prototype.name, structPrototype.struct, structPrototype.noLog);
         } else {
             throw new RuntimeException("unexpected field type during array layout");
         }

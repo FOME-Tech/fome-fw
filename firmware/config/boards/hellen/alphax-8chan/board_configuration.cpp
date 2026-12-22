@@ -81,8 +81,6 @@ static void setupVbatt() {
 	engineConfiguration->vbattDividerCoeff = (33 + 6.8) / 6.8; // 5.835
 
 	engineConfiguration->vbattAdcChannel = H144_IN_VBATT;
-
-	engineConfiguration->adcVcc = 3.3f;
 }
 
 static void setupDefaultSensorInputs() {
@@ -126,10 +124,9 @@ void boardInitHardware() {
 	alphaD3PullDown.initPin("a-d3", H144_LS_6);
 	alphaD4PullDown.initPin("a-d4", H144_LS_7);
 	alphaD5PullDown.initPin("a-d5", H144_LS_8);
-	boardOnConfigurationChange(nullptr);
 }
 
-void boardOnConfigurationChange(engine_configuration_s* /*previousConfiguration*/) {
+void boardOnConfigurationChange() {
 	alphaTachPullUp.setValue(engineConfiguration->boardUseTachPullUp);
 	alphaTempPullUp.setValue(engineConfiguration->boardUseTempPullUp);
 	alphaCrankPPullUp.setValue(engineConfiguration->boardUseCrankPullUp);

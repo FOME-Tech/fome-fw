@@ -311,6 +311,16 @@ enum class WssToVssMode : uint8_t {
 	AverageAll = 3,
 };
 
+// How traction control forms the slip signal from the four wheel speeds
+enum class DrivenSlipMode : uint8_t {
+	// Mean of the driven wheels against the mean of the undriven wheels
+	Average = 0,
+	// Faster driven wheel against the mean of the undriven wheels
+	Fastest = 1,
+	// Each driven wheel against the undriven wheel on its own side, taking the worse side
+	SameSide = 2,
+};
+
 /**
  * inertia measurement unit, yawn accelerometer
  * By the way both kinds of BOSCH use Housing : TE 1-967640-1, pins 144969-1 seal 967056-1 plug 967067-2
@@ -527,6 +537,18 @@ typedef enum __attribute__((__packed__)) {
 	GPPWM_OilPressure = 38,
 	GPPWM_OilTemp = 39,
 	GPPWM_AcState = 40,
+	GPPWM_ClutchPosition = 41,
+	GPPWM_FuelTemp = 42,
+	GPPWM_FuelLevel = 43,
+	GPPWM_EcuTemp = 44,
+	GPPWM_AuxSpeed1 = 45,
+	GPPWM_AuxSpeed2 = 46,
+	GPPWM_AccelLat = 47,
+	GPPWM_AccelLon = 48,
+	GPPWM_BoostTarget = 49,
+	GPPWM_BoostError = 50,
+	GPPWM_FuelPressure = 51,
+	GPPWM_TurboSpeed = 52,
 } gppwm_channel_e; // TODO Keep pwmAxisLabels in tunerstudio.template.ini in sync when adding additional options to this
 				   // enum
 
@@ -671,6 +693,7 @@ enum class DtcSeverity : uint8_t {
 enum class VeTableType : uint8_t {
 	SpeedDensity = 0,
 	AlphaN = 1,
+	Maf = 2,
 };
 
 typedef enum __attribute__((__packed__)) {

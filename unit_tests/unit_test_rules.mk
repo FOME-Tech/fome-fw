@@ -151,7 +151,8 @@ endif
 #
 
 # List all user C define here, like -D_DEBUG=1
-UDEFS =
+# Not an ARM target: build CMSIS-DSP without CMSIS-Core
+UDEFS = -D__GNUC_PYTHON__
 
 # Define ASM defines here
 UADEFS =
