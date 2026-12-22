@@ -25,6 +25,9 @@ Bit: 'bit';
 Array: 'array';
 Scalar: 'scalar';
 Autoscale: 'autoscale';
+Autotemp: 'autotemp';
+NoLog: 'nolog';
+Resizable: 'resizable';
 
 ArrayDimensionSeparator: 'x';
 
@@ -94,17 +97,31 @@ fieldOptionsList
 
 arrayLengthSpec: numexpr (ArrayDimensionSeparator numexpr)?;
 
-scalarField: identifier Autoscale? identifier (fieldOptionsList)?;
-arrayField: identifier '[' arrayLengthSpec Iterate? ']' Autoscale? identifier SemicolonedString? (fieldOptionsList)?;
-bitField: Bit identifier (',' QuotedString ',' QuotedString)? ('(' 'comment' ':' QuotedString ')')? SemicolonedSuffix?;
+// Keywords between a field's type and its name, in any order. Each may appear at most once (checked by
+// the parser). nolog keeps an output channel out of the TS and SD datalogs while leaving it available
+// to gauges and Lua.
+fieldModifier: Autoscale | Autotemp | NoLog;
+
+scalarField: identifier fieldModifier* identifier (fieldOptionsList)?;
+arrayField: identifier '[' arrayLengthSpec Iterate? ']' fieldModifier* identifier SemicolonedString? (fieldOptionsList)?;
+bitField: Bit NoLog? identifier (',' QuotedString ',' QuotedString)? ('(' 'comment' ':' QuotedString ')')? SemicolonedSuffix?;
 
 unionField: 'union' ENDL+ fields 'end_union';
+
+tableAxisSpec: ('min' numexpr 'max' numexpr|'num' numexpr);
+tableMaxSize: 'maxsize' numexpr;
+tableField: 'begin_table' tableMaxSize? ENDL+
+    'table_rows' tableAxisSpec scalarField ENDL+
+    'table_cols' tableAxisSpec scalarField  ENDL+
+    ('table_values' scalarField ENDL+)+
+    'end_table';
 
 field
     : scalarField
     | arrayField
     | bitField
     | unionField
+    | tableField
     ;
 
 fields
@@ -114,7 +131,9 @@ fields
 // Indicates X bytes of free space
 unusedField: Unused integer;
 
-enumVal: QuotedString | integer;
+// the "integer '=' QuotedString" form is a compacted enum, where each name is explicitly paired
+// with its numeric value instead of the name's position implying it
+enumVal: integer '=' QuotedString | QuotedString | integer;
 
 enumRhs
     : replacementIdent

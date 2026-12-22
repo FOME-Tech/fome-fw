@@ -8,14 +8,14 @@
 #pragma once
 
 #include "rusefi_enums.h"
-#include "listener_array.h"
 #include "trigger_decoder.h"
 #include "instant_rpm_calculator.h"
 #include "trigger_central_generated.h"
-#include "timer.h"
+#include "efi_timer.h"
 #include "pin_repository.h"
 #include "local_version_holder.h"
 #include "cyclic_buffer.h"
+#include "engine_phase_angle.h"
 
 #define MAP_CAM_BUFFER 64
 
@@ -25,9 +25,7 @@
 #endif
 
 class Engine;
-typedef void (*ShaftPositionListener)(trigger_event_e signal, uint32_t index, efitick_t edgeTimestamp);
-
-#define HAVE_CAM_INPUT() (isBrainPinValid(engineConfiguration->camInputs[0]))
+typedef void (*ShaftPositionListener)(TriggerEvent signal, uint32_t index, efitick_t edgeTimestamp);
 
 /**
  * Maybe merge TriggerCentral and TriggerState classes into one class?
@@ -38,10 +36,8 @@ class TriggerCentral final : public trigger_central_s {
 public:
 	TriggerCentral();
 	angle_t syncAndReport(int divider, int remainder);
-	void handleShaftSignal(trigger_event_e signal, efitick_t timestamp);
-	int getHwEventCounter(int index) const;
+	void handleShaftSignal(TriggerEvent signal, efitick_t timestamp);
 	void resetCounters();
-	void validateCamVvtCounters();
 	void updateWaveform();
 
 	InstantRpmCalculator instantRpm;
@@ -61,7 +57,9 @@ public:
 	// GND input pins instead of leaving them floating
 	bool hwTriggerInputEnabled = true;
 
-	cyclic_buffer<int> triggerErrorDetection;
+	// Whether each recent primary sync point (reached while synchronized) had the wrong number of teeth
+	// since the last one. Only the last 6 are ever looked at, see isTriggerDecoderError()
+	cyclic_buffer<uint8_t, 6> triggerErrorDetection;
 
 	/**
 	 * See also triggerSimulatorRpm
@@ -91,7 +89,6 @@ public:
 
 	angle_t mapCamPrevToothAngle = -1;
 	float mapCamPrevCycleValue = 0;
-	int prevChangeAtCycle = 0;
 
 	/**
 	 * value of 'triggerShape.getLength()'
@@ -111,7 +108,7 @@ public:
 
 	bool isTriggerDecoderError();
 
-	expected<float> getCurrentEnginePhase(efitick_t nowNt) const;
+	expected<TrgPhase> getCurrentEnginePhase(efitick_t nowNt) const;
 
 	float getSecondsSinceTriggerEvent(efitick_t nowNt) const {
 		return m_lastEventTimer.getElapsedSeconds(nowNt);
@@ -125,7 +122,7 @@ public:
 		auto maxAllowedGap = maxAverageToothTime * 10;
 
 		// Clamp between 0.1 seconds ("instant" for a human) and worst case of one engine cycle on low tooth count wheel
-		maxAllowedGap = clampF(0.1f, maxAllowedGap, oneRevolutionLimitInSeconds);
+		maxAllowedGap = std::clamp(maxAllowedGap, 0.1f, oneRevolutionLimitInSeconds);
 
 		return getSecondsSinceTriggerEvent(nowNt) < maxAllowedGap;
 	}
@@ -134,10 +131,7 @@ public:
 		return engineMovedRecently(getTimeNowNt());
 	}
 
-	int vvtEventRiseCounter[CAM_INPUTS_COUNT];
-	int vvtEventFallCounter[CAM_INPUTS_COUNT];
-
-	angle_t getVVTPosition(uint8_t bankIndex, uint8_t camIndex);
+	expected<angle_t> getVVTPosition(uint8_t bankIndex, uint8_t camIndex);
 
 #if EFI_UNIT_TEST
 	// latest VVT event position (could be not synchronization event)
@@ -145,59 +139,74 @@ public:
 #endif // EFI_UNIT_TEST
 
 	// synchronization event position
-	angle_t vvtPosition[BANKS_COUNT][CAMS_PER_BANK];
+	struct VvtPos {
+		angle_t angle;
+		// How fast the cam moved between the last two measurements, deg/sec. Zero
+		// if there's no recent previous measurement to compare against.
+		float rate;
+		Timer t;
+
+		void update(angle_t newAngle, efitick_t nowNt);
+		void invalidate();
+	};
+	VvtPos vvtPosition[BANKS_COUNT][CAMS_PER_BANK];
 
 #if EFI_SHAFT_POSITION_INPUT
 	PrimaryTriggerDecoder triggerState;
-#endif //EFI_SHAFT_POSITION_INPUT
+#endif // EFI_SHAFT_POSITION_INPUT
 
-	TriggerWaveform triggerShape;
+	PrimaryTriggerWaveform triggerShape;
 
 	VvtTriggerDecoder vvtState[BANKS_COUNT][CAMS_PER_BANK] = {
-		{
-			"VVT B1 Int",
+			{"VVT B1 Int",
 #if CAMS_PER_BANK >= 2
-			"VVT B1 Exh"
+			 "VVT B1 Exh"
 #endif
-		},
+			},
 #if BANKS_COUNT >= 2
-		{
-			"VVT B2 Int",
+			{"VVT B2 Int",
 #if CAMS_PER_BANK >= 2
-			"VVT B1 Exh"
+			 "VVT B1 Exh"
 #endif
-		}
+			}
 #endif
 	};
 
-	TriggerWaveform vvtShape[CAMS_PER_BANK];
+	CamTriggerWaveform vvtShape[CAMS_PER_BANK];
 
 	TriggerFormDetails triggerFormDetails;
 
 	// Keep track of the last time we got a valid trigger event
 	Timer m_lastEventTimer;
 
+	// Number of teeth skipped during startup (see triggerSkipPulses)
+	size_t m_skipTeethCount = 0;
+
 	/**
 	 * this is based on engineSnifferRpmThreshold settings and current RPM
 	 */
 	bool isEngineSnifferEnabled = false;
 
+	// Convert from trigger phase space to engine phase space
+	EngPhase toEngPhase(const TrgPhase& trgPhase) const;
+	TrgPhase toTrgPhase(const EngPhase& engPhase) const;
+
 private:
-	void decodeMapCam(efitick_t nowNt, float currentPhase);
+	void decodeMapCam(efitick_t nowNt, EngPhase currentPhase);
 
 	bool isToothExpectedNow(efitick_t timestamp);
 
 	// Time since the last tooth
 	Timer m_lastToothTimer;
 	// Phase of the last tooth relative to the sync point
-	float m_lastToothPhaseFromSyncPoint;
+	TrgPhase m_lastToothPhaseFromSyncPoint;
 
 	// At what engine phase do we expect the next tooth to arrive?
 	// Used for checking whether your trigger pattern is correct.
-	expected<float> expectedNextPhase = unexpected;
+	expected<TrgPhase> expectedNextPhase = unexpected;
 };
 
-void triggerInfo(void);
+void triggerInfo();
 void hwHandleShaftSignal(int signalIndex, bool isRising, efitick_t timestamp);
 void handleShaftSignal(int signalIndex, bool isRising, efitick_t timestamp);
 void hwHandleVvtCamSignal(bool isRising, efitick_t timestamp, int index);
@@ -206,13 +215,23 @@ void validateTriggerInputs();
 
 void initTriggerCentral();
 
-int isSignalDecoderError(void);
-
-void onConfigurationChangeTriggerCallback();
-
 #define SYMMETRICAL_CRANK_SENSOR_DIVIDER 4
 #define SYMMETRICAL_THREE_TIMES_CRANK_SENSOR_DIVIDER 6
+#define SYMMETRICAL_FIVE_TIMES_CRANK_SENSOR_DIVIDER 10
 #define SYMMETRICAL_TWELVE_TIMES_CRANK_SENSOR_DIVIDER 24
 
-TriggerCentral * getTriggerCentral();
+TriggerCentral* getTriggerCentral();
 int getCrankDivider(operation_mode_e operationMode);
+
+constexpr bool isTriggerUpEvent(TriggerEvent event) {
+	switch (event) {
+		case TriggerEvent::PrimaryFalling:
+		case TriggerEvent::SecondaryFalling:
+			return false;
+		case TriggerEvent::PrimaryRising:
+		case TriggerEvent::SecondaryRising:
+			return true;
+	}
+
+	return false;
+}

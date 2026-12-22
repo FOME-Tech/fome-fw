@@ -18,13 +18,13 @@ float StepperMotorBase::getTargetPosition() const {
 void StepperMotorBase::setTargetPosition(float targetPositionSteps) {
 	// When the IAC position value change is insignificant (lower than this threshold), leave the poor valve alone
 	// When we get a larger change, actually update the target stepper position
-	if (absF(m_targetPosition - targetPositionSteps) >= 1) {
+	if (std::abs(m_targetPosition - targetPositionSteps) >= 1) {
 		m_targetPosition = targetPositionSteps;
 	}
 }
 
-void StepperMotorBase::initialize(StepperHw *hardware, int totalSteps) {
-	m_totalSteps = maxI(3, totalSteps);
+void StepperMotorBase::initialize(StepperHw* hardware, int totalSteps) {
+	m_totalSteps = std::max(3, totalSteps);
 
 	m_hw = hardware;
 }
@@ -37,7 +37,6 @@ void StepperMotorBase::saveStepperPos(int pos) {
 #if EFI_PROD_CODE
 	getBackupSram()->StepperPosition = pos + 1;
 #endif
-	postCurrentPosition();
 }
 
 int StepperMotorBase::loadStepperPos() {
@@ -54,18 +53,9 @@ void StepperMotorBase::changeCurrentPosition(bool positive) {
 	} else {
 		m_currentPosition--;
 	}
-	postCurrentPosition();
 }
 
-void StepperMotorBase::postCurrentPosition(void) {
-	if (engineConfiguration->debugMode == DBG_STEPPER_IDLE_CONTROL) {
-#if EFI_TUNER_STUDIO
-		engine->outputChannels.debugIntField5 = m_currentPosition;
-#endif /* EFI_TUNER_STUDIO */
-	}
-}
-
-void StepperMotorBase::setInitialPosition(void) {
+void StepperMotorBase::setInitialPosition(StepperHw* hw) {
 	// try to get saved stepper position (-1 for no data)
 	m_currentPosition = loadStepperPos();
 
@@ -82,9 +72,14 @@ void StepperMotorBase::setInitialPosition(void) {
 	// now check if stepper motor re-initialization is requested - if the throttle pedal is pressed at startup
 	auto tpsPos = Sensor::getOrZero(SensorType::DriverThrottleIntent);
 	bool forceStepperParking = !isRunning && tpsPos > STEPPER_PARKING_TPS;
-	if (engineConfiguration->stepperForceParkingEveryRestart)
+	if (engineConfiguration->stepperForceParkingEveryRestart) {
 		forceStepperParking = true;
-	efiPrintf("Stepper: savedStepperPos=%d forceStepperParking=%d (tps=%.2f)", m_currentPosition, (forceStepperParking ? 1 : 0), tpsPos);
+	}
+	efiPrintf(
+			"Stepper: savedStepperPos=%d forceStepperParking=%d (tps=%.2f)",
+			m_currentPosition,
+			(forceStepperParking ? 1 : 0),
+			tpsPos);
 
 	if (m_currentPosition < 0 || forceStepperParking) {
 		efiPrintf("Stepper: starting parking...");
@@ -99,9 +94,10 @@ void StepperMotorBase::setInitialPosition(void) {
 		 *
 		 * Add extra steps to compensate step skipping by some old motors.
 		 */
-		int numParkingSteps = (int)efiRound((1.0f + (float)engineConfiguration->stepperParkingExtraSteps / PERCENT_MULT) * m_totalSteps, 1.0f);
+		int numParkingSteps = (int)efiRound(
+				(1.0f + (float)engineConfiguration->stepperParkingExtraSteps / PERCENT_MULT) * m_totalSteps, 1.0f);
 		for (int i = 0; i < numParkingSteps; i++) {
-			if (!m_hw->step(false)) {
+			if (!hw->step(false)) {
 				initialPositionSet = false;
 				return;
 			}
@@ -122,22 +118,32 @@ void StepperMotorBase::setInitialPosition(void) {
 }
 
 void StepperMotorBase::doIteration() {
+	// A burn can take the hardware away (the idle valve isn't a stepper any more) while this thread sleeps
+	// inside a step: use one copy for the whole iteration
+	StepperHw* hw = m_hw;
+
+	if (!hw) {
+		chThdSleepMilliseconds(20);
+		return;
+	}
+
 	int targetPosition = efiRound(getTargetPosition(), 1);
 	int currentPosition = m_currentPosition;
 
 	// the stepper does not work if the main relay is turned off (it requires +12V)
-	if (!engine->isMainRelayEnabled()) {
-		m_hw->pause();
+	if (!engine->isMainRelayEnabled() ||
+		Sensor::getOrZero(SensorType::BatteryVoltage) < engineConfiguration->minStepperVoltage) {
+		hw->pause();
 		return;
 	}
 
 	if (!initialPositionSet) {
-		setInitialPosition();
+		setInitialPosition(hw);
 		return;
 	}
 
 	if (targetPosition == currentPosition) {
-		m_hw->sleep();
+		hw->sleep();
 		m_isBusy = false;
 		return;
 	}
@@ -146,7 +152,7 @@ void StepperMotorBase::doIteration() {
 
 	bool isIncrementing = targetPosition > currentPosition;
 
-	if (m_hw->step(isIncrementing)) {
+	if (hw->step(isIncrementing)) {
 		changeCurrentPosition(isIncrementing);
 	}
 
@@ -172,8 +178,9 @@ void StepDirectionStepper::setDirection(bool isIncrementing) {
 
 bool StepDirectionStepper::pulse() {
 	// we move the motor only of it is powered from the main relay
-	if (!engine->isMainRelayEnabled())
+	if (!engine->isMainRelayEnabled()) {
 		return false;
+	}
 
 	m_enablePin.setValue(false); // enable stepper
 
@@ -194,11 +201,11 @@ void StepperHw::sleep() {
 
 void StepperHw::pause(int divisor) const {
 	// currently we can't sleep less than 1ms (see #3214)
-	chThdSleepMicroseconds(maxI(MS2US(1), (int)(MS2US(m_reactionTime)) / divisor));
+	chThdSleepMicroseconds(std::max(MS2US(1), (int)(MS2US(m_reactionTime)) / divisor));
 }
 
 void StepperHw::setReactionTime(float ms) {
-	m_reactionTime = maxF(1, ms);
+	m_reactionTime = std::max(1.0f, ms);
 }
 
 bool StepDirectionStepper::step(bool positive) {
@@ -206,13 +213,19 @@ bool StepDirectionStepper::step(bool positive) {
 	return pulse();
 }
 
-void StepperMotor::initialize(StepperHw *hardware, int totalSteps) {
+void StepperMotor::initialize(StepperHw* hardware, int totalSteps) {
 	StepperMotorBase::initialize(hardware, totalSteps);
 
-	start();
+	startThread();
 }
 
-void StepDirectionStepper::initialize(brain_pin_e stepPin, brain_pin_e directionPin, pin_output_mode_e directionPinMode, float reactionTime, brain_pin_e enablePin, pin_output_mode_e enablePinMode) {
+void StepDirectionStepper::initialize(
+		brain_pin_e stepPin,
+		brain_pin_e directionPin,
+		pin_output_mode_e directionPinMode,
+		float reactionTime,
+		brain_pin_e enablePin,
+		pin_output_mode_e enablePinMode) {
 	// avoid double-init
 	m_directionPin.deInit();
 	m_stepPin.deInit();
@@ -238,5 +251,5 @@ void StepDirectionStepper::initialize(brain_pin_e stepPin, brain_pin_e direction
 #endif
 
 #if EFI_UNIT_TEST
-void StepperHw::sleep() { }
+void StepperHw::sleep() {}
 #endif // EFI_UNIT_TEST

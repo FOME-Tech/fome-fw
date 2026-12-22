@@ -6,20 +6,20 @@
 
 #include "efi_output.h"
 
-void startSimultaneousInjection(void* = nullptr);
-void endSimultaneousInjectionOnlyTogglePins();
-
 class InjectorOutputPin final : public NamedOutputPin {
 public:
 	InjectorOutputPin();
 	void reset();
 
-	void open(efitick_t nowNt);
-	void close(efitick_t nowNt);
-	void setHigh() override;
-	void setLow() override;
+	void open();
+	void close();
 
-	int8_t getOverlappingCounter() const { return m_overlappingCounter; }
+	// Force the injector closed, and forget any opens it was counting
+	bool stop();
+
+	int8_t getOverlappingCounter() const {
+		return m_overlappingCounter;
+	}
 
 	// todo: re-implement this injectorIndex via address manipulation to reduce memory usage?
 	int8_t injectorIndex;

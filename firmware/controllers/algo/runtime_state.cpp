@@ -30,21 +30,17 @@ void resetMaxValues() {
 
 	maxSchedulingPrecisionLoss = 0;
 
-#if EFI_CLOCK_LOCKS
 	maxLockedDuration = 0;
-#endif // EFI_CLOCK_LOCKS
 
 #if EFI_PROD_CODE
 	maxPrecisionCallbackDuration = 0;
 #endif // EFI_PROD_CODE
 }
 
-void printRuntimeStats(void) {
-	efiPrintf("maxSchedulingPrecisionLoss=%d", maxSchedulingPrecisionLoss);
+void printRuntimeStats() {
+	efiPrintf("maxSchedulingPrecisionLoss=%lu", maxSchedulingPrecisionLoss);
 
-#if EFI_CLOCK_LOCKS
-	efiPrintf("maxLockedDuration=%d / maxTriggerReentrant=%d", maxLockedDuration, maxTriggerReentrant);
-#endif // EFI_CLOCK_LOCKS
+	efiPrintf("maxLockedDuration=%lu us / maxTriggerReentrant=%d", getMaxLockedDurationUs(), maxTriggerReentrant);
 
-	efiPrintf("maxEventCallbackDuration=%d", maxEventCallbackDuration);
+	efiPrintf("maxEventCallbackDuration=%lu", maxEventCallbackDuration);
 }

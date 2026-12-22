@@ -9,22 +9,15 @@
 
 #include "dc_motor.h"
 
-#include <cstddef>
-
 DcMotor* initDcMotor(const dc_io& io, size_t index, bool useTwoWires);
 DcMotor* initDcMotor(brain_pin_e coil_p, brain_pin_e coil_m, size_t index);
-
-// Manual control of motors for use by console commands
-void setDcMotorFrequency(size_t index, int hz);
-void setDcMotorDuty(size_t index, float duty);
-
-void showDcMotorInfo(int i);
 
 // Simple wrapper to use an OutputPin as "PWM" that can only do 0 or 1
 struct PwmWrapper : public IPwm {
 	OutputPin& m_pin;
 
-	PwmWrapper(OutputPin& pin) : m_pin(pin) { }
+	PwmWrapper(OutputPin& pin)
+		: m_pin(pin) {}
 
 	void setSimplePwmDutyCycle(float dutyCycle) override {
 		m_pin.setValue(dutyCycle > 0.5f);
@@ -46,18 +39,19 @@ private:
 	SimplePwm m_pwm2;
 
 	bool isStarted = false;
+
 public:
+	DcHardware()
+		: dcMotor(m_disablePin) {}
 
-	DcHardware() : dcMotor(m_disablePin) {}
-
-	void start(bool useTwoWires,
-				brain_pin_e pinEnable,
-				brain_pin_e pinDir1,
-				brain_pin_e pinDir2,
-				brain_pin_e pinDisable,
-				bool isInverted,
-				ExecutorInterface* executor,
-				int frequency);
+	void
+	start(bool useTwoWires,
+		  brain_pin_e pinEnable,
+		  brain_pin_e pinDir1,
+		  brain_pin_e pinDir2,
+		  brain_pin_e pinDisable,
+		  bool isInverted,
+		  int frequency);
 
 	TwoPinDcMotor dcMotor;
 
@@ -66,7 +60,7 @@ public:
 		m_pwm2.setFrequency(frequency);
 	}
 
-	const char *msg() {
+	const char* msg() {
 		return dcMotor.msg();
 	}
 
@@ -74,5 +68,3 @@ public:
 		// todo: replace 'isStarted' with 'stop'
 	}
 };
-
-DcHardware *getdcHardware();

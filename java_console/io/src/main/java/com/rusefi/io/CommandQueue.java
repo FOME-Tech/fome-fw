@@ -28,7 +28,6 @@ public class CommandQueue {
     public static int DEFAULT_TIMEOUT = 500;
     private static final int COMMAND_CONFIRMATION_TIMEOUT = 1000;
     public static final int SLOW_CONFIRMATION_TIMEOUT = 5000;
-    public static final Class<CommandQueue> COMMAND_QUEUE_CLASS = CommandQueue.class;
     private final LinkManager linkManager;
 
     private final BlockingQueue<IMethodInvocation> pendingCommands = new LinkedBlockingQueue<>();
@@ -38,7 +37,7 @@ public class CommandQueue {
 
     private static boolean isSlowCommand(String cmd) {
         String lc = cmd.toLowerCase();
-        return lc.startsWith("set " + Fields.CMD_ENGINE_TYPE) || lc.startsWith("writeconfig") || lc.startsWith("rewriteconfig");
+        return lc.startsWith("set " + Fields.CMD_ENGINE_TYPE) || lc.startsWith("writeconfig");
     }
 
     public static int getTimeout(String cmd) {
@@ -84,7 +83,14 @@ public class CommandQueue {
         commandListeners.add(listener);
 
         // Actually send the command now that we're listening
-        linkManager.send(command, commandRequest.isFireEvent());
+        try {
+            linkManager.send(command, commandRequest.isFireEvent());
+        } catch (CommandFailedException e) {
+            commandListeners.remove(listener);
+            linkManager.messageListener.postMessage(CommandQueue.class, e.getMessage());
+            commandRequest.getListener().onCommandFailure();
+            return;
+        }
 
         // Wait for a reply
         int timeoutMs = commandRequest.getTimeout();
@@ -107,7 +113,7 @@ public class CommandQueue {
             @SuppressWarnings("InfiniteLoopStatement")
             @Override
             public void run() {
-                linkManager.messageListener.postMessage(COMMAND_QUEUE_CLASS, "SerialIO started");
+                linkManager.messageListener.postMessage(CommandQueue.class, "SerialIO started");
                 while (true) {
                     try {
                         sendPendingCommand();

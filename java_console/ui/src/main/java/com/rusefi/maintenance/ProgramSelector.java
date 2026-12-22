@@ -7,6 +7,8 @@ import com.rusefi.config.generated.Fields;
 import com.rusefi.core.io.BundleUtil;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks;
+import com.rusefi.io.tcp.TcpConnector;
+import com.rusefi.libopenblt.XcpSettings;
 import com.rusefi.ui.util.URLLabel;
 import com.rusefi.ui.util.UiUtils;
 import org.jetbrains.annotations.NotNull;
@@ -21,12 +23,10 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-import static com.rusefi.StartupFrame.appendBundleName;
 import static com.rusefi.core.preferences.storage.PersistentConfiguration.getConfig;
 import static com.rusefi.ui.util.UiUtils.trueLayout;
 
 public class ProgramSelector {
-
     private static final String AUTO_DFU = "Auto DFU Update";
     private static final String MANUAL_DFU = "Manual DFU Update";
     private static final String DFU_SWITCH = "Switch to DFU Mode";
@@ -34,16 +34,16 @@ public class ProgramSelector {
     private static final String OPENBLT_MANUAL = "Manual OpenBLT Update";
     private static final String OPENBLT_AUTO = "Auto OpenBLT Update";
     private static final String DFU_ERASE = "Full Chip Erase";
-    private static final String OPENBLT_CAN = "OpenBLT via CAN";
 
     public static final boolean IS_WIN = System.getProperty("os.name").toLowerCase().contains("win");
 
-    private static final String HELP = "https://github.com/rusefi/rusefi/wiki/HOWTO-Update-Firmware";
+    private static final String HELP = "https://wiki.fome.tech/Intro-Start-Here/HT-Updating-The-Firmware/";
 
     private final JPanel content = new JPanel(new BorderLayout());
     private final JLabel noHardware = new JLabel("Nothing detected");
     private final JPanel controls = new JPanel(new FlowLayout());
     private final JComboBox<String> mode = new JComboBox<>();
+    private final JButton actionButton;
 
     public ProgramSelector(JComboBox<SerialPortScanner.PortResult> comboPorts) {
         content.add(controls, BorderLayout.NORTH);
@@ -52,16 +52,19 @@ public class ProgramSelector {
         controls.add(mode);
 
         String persistedMode = getConfig().getRoot().getProperty(getClass().getSimpleName());
-        if (Arrays.asList(AUTO_DFU, MANUAL_DFU, OPENBLT_CAN, OPENBLT_SWITCH, OPENBLT_MANUAL, OPENBLT_AUTO, DFU_ERASE, DFU_SWITCH).contains(persistedMode))
+        if (Arrays.asList(AUTO_DFU, MANUAL_DFU, OPENBLT_SWITCH, OPENBLT_MANUAL, OPENBLT_AUTO, DFU_ERASE, DFU_SWITCH).contains(persistedMode))
             mode.setSelectedItem(persistedMode);
 
-        JButton updateFirmware = new JButton("Update Firmware",
+        actionButton = new JButton("Update Firmware",
                 UiUtils.loadIcon("upload48.png"));
-        controls.add(updateFirmware);
+        controls.add(actionButton);
+
+        // Update button text when mode selection changes
+        mode.addItemListener(e -> updateActionButtonText());
 
         comboPorts.addItemListener(this::selectedPortChanged);
 
-        updateFirmware.addActionListener(new ActionListener() {
+        actionButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
                 final String selectedMode = (String) mode.getSelectedItem();
@@ -100,17 +103,13 @@ public class ProgramSelector {
                         jobName = "OpenBLT switch";
                         job = (callbacks) -> rebootToOpenblt(selectedPort.port, callbacks);
                         break;
-                    case OPENBLT_CAN:
-                        jobName = "OpenBLT via CAN";
-                        job = ProgramSelector.this::flashOpenBltCan;
-                        break;
                     case OPENBLT_MANUAL:
                         jobName = "OpenBLT via Serial";
-                        job = (callbacks) -> flashOpenbltSerialJni(selectedPort.port, callbacks);
+                        job = (callbacks) -> flashOpenblt(selectedPort.port, false, callbacks);
                         break;
                     case OPENBLT_AUTO:
                         jobName = "OpenBLT via Serial";
-                        job = (callbacks) -> flashOpenbltSerialAutomatic(selectedPort.port, callbacks);
+                        job = (callbacks) -> flashOpenblt(selectedPort.port, true, callbacks);
                         break;
                     case DFU_ERASE:
                         jobName = "DFU erase";
@@ -120,7 +119,7 @@ public class ProgramSelector {
                         throw new IllegalArgumentException("How did you " + selectedMode);
                 }
 
-                final UpdateOperationCallbacks callbacks = new UpdateStatusWindow(appendBundleName(jobName + " " + Launcher.CONSOLE_VERSION));
+                final UpdateOperationCallbacks callbacks = new UpdateStatusWindow(jobName);
                 final Consumer<UpdateOperationCallbacks> job2 = job;
                 ExecHelper.submitAction(() -> {
                     SerialPortScanner.INSTANCE.stopTimer();
@@ -139,78 +138,62 @@ public class ProgramSelector {
         DfuFlasher.rebootToDfu(selectedPort, callbacks, Fields.CMD_REBOOT_OPENBLT);
     }
 
-    private void flashOpenBltCan(UpdateOperationCallbacks callbacks) {
-        OpenbltJni.OpenbltCallbacks cb = makeOpenbltCallbacks(callbacks);
+    private void flashOpenblt(String fomePort, boolean rebootFirst, UpdateOperationCallbacks callbacks) {
+        String port;
+
+        if (rebootFirst) {
+            rebootToOpenblt(fomePort, callbacks);
+
+            // Poll for the OpenBLT bootloader to appear. On Windows the bootloader typically
+            // enumerates under a new COM number, but on Linux the kernel often reuses the
+            // same /dev/ttyACMx slot that the firmware just vacated, so we can't rely on a
+            // name change — probe every visible serial port for an OpenBLT response instead.
+            port = null;
+            long deadline = System.currentTimeMillis() + 10_000;
+            while (port == null && System.currentTimeMillis() < deadline) {
+                BinaryProtocol.sleep(500);
+                for (String candidate : LinkManager.getCommPorts()) {
+                    if (SerialPortScanner.isPortOpenblt(candidate)) {
+                        port = candidate;
+                        break;
+                    }
+                }
+            }
+
+            if (port == null) {
+                callbacks.log("Couldn't find the OpenBLT bootloader after rebooting the ECU. Please try again.");
+                callbacks.error();
+                return;
+            }
+
+            callbacks.log("Serial port " + port + " looks like OpenBLT, programming firmware...");
+        } else {
+            port = fomePort;
+        }
+
+        OpenbltCallbacks cb = makeOpenbltCallbacks(callbacks);
 
         try {
-            OpenbltJni.flashCan("../fome_update.srec", cb);
+            OpenBltFlasher flasher;
+            if (TcpConnector.isTcpPort(port)) {
+                String[] splits = port.split(":");
+                flasher = OpenBltFlasher.makeTcp(splits[0], Integer.parseInt(splits[1]), new XcpSettings(), cb);
+            } else {
+                flasher = OpenBltFlasher.makeSerial(port, new XcpSettings(), cb);
+            }
+
+            flasher.flash(getUpdateFilePath());
 
             callbacks.log("Update completed successfully!");
             callbacks.done();
         } catch (Throwable e) {
             callbacks.log("Error: " + e);
             callbacks.error();
-        } finally {
-            OpenbltJni.stop(cb);
         }
     }
 
-    private void flashOpenbltSerialAutomatic(String fomePort, UpdateOperationCallbacks callbacks) {
-        String[] portsBefore = LinkManager.getCommPorts();
-        rebootToOpenblt(fomePort, callbacks);
-
-        // Give the bootloader a sec to enumerate
-        BinaryProtocol.sleep(3000);
-
-        String[] portsAfter = LinkManager.getCommPorts();
-
-        // Check that the ECU disappeared from the "after" list
-        if (Arrays.asList(portsAfter).contains(fomePort)) {
-            callbacks.log("Looks like your ECU didn't reboot to OpenBLT");
-            callbacks.error();
-            return;
-        }
-
-        // Check that exactly one thing appeared in the "after" list
-        ArrayList<String> newItems = new ArrayList<>();
-        for (String s : portsAfter) {
-            if (Arrays.stream(portsBefore).noneMatch(s::equals)) {
-                // This item is in the after list but not before list
-                newItems.add(s);
-            }
-        }
-
-        if (newItems.isEmpty()) {
-            callbacks.log("Looks like your ECU disappeared during the update process. Please try again.");
-            callbacks.error();
-            return;
-        }
-
-        if (newItems.size() > 1) {
-            // More than one port appeared? whattt?
-            callbacks.log("Unable to find ECU after reboot as multiple serial ports appeared. Before: " + portsBefore.length + " After: " + portsAfter.length);
-            callbacks.error();
-            return;
-        }
-
-        String openbltPort = newItems.get(0);
-
-        // Check that the one that appeared is indeed OpenBLT
-        boolean isOpenBlt = SerialPortScanner.isPortOpenblt(openbltPort);
-
-        if (!isOpenBlt) {
-            callbacks.log("A serial port appeared as it should, but OpenBLT didn't respond.");
-            callbacks.error();
-            return;
-        }
-
-        callbacks.log("Serial port " + openbltPort + " appeared and looks like OpenBLT, programming firmware...");
-
-        flashOpenbltSerialJni(openbltPort, callbacks);
-    }
-
-    private OpenbltJni.OpenbltCallbacks makeOpenbltCallbacks(UpdateOperationCallbacks callbacks) {
-        return new OpenbltJni.OpenbltCallbacks() {
+    private OpenbltCallbacks makeOpenbltCallbacks(UpdateOperationCallbacks callbacks) {
+        return new OpenbltCallbacks() {
             @Override
             public void log(String line) {
                 callbacks.log(line);
@@ -233,19 +216,24 @@ public class ProgramSelector {
         };
     }
 
-    private void flashOpenbltSerialJni(String port, UpdateOperationCallbacks callbacks) {
-        OpenbltJni.OpenbltCallbacks cb = makeOpenbltCallbacks(callbacks);
+    private static final boolean useNewImpl = true;
+
+    private static String getUpdateFilePath() {
+        return Launcher.INPUT_FILES_PATH + java.io.File.separator + "fome_update.srec";
+    }
+
+    private void flashOpenbltTcpJni(String hostname, int port, UpdateOperationCallbacks callbacks) {
+        OpenbltCallbacks cb = makeOpenbltCallbacks(callbacks);
 
         try {
-            OpenbltJni.flashSerial("../fome_update.srec", port, cb);
+            OpenBltFlasher flasher = OpenBltFlasher.makeTcp(hostname, port, new XcpSettings(), cb);
+            flasher.flash(getUpdateFilePath());
 
             callbacks.log("Update completed successfully!");
             callbacks.done();
         } catch (Throwable e) {
             callbacks.log("Error: " + e);
             callbacks.error();
-        } finally {
-            OpenbltJni.stop(cb);
         }
     }
 
@@ -306,8 +294,33 @@ public class ProgramSelector {
         // Show update controls if there are any options
         controls.setVisible(0 != mode.getItemCount());
 
+        updateActionButtonText();
+
         trueLayout(mode);
         trueLayout(content);
+    }
+
+    private void updateActionButtonText() {
+        String selectedMode = (String) mode.getSelectedItem();
+        if (selectedMode == null) {
+            actionButton.setText("Update Firmware");
+            return;
+        }
+
+        switch (selectedMode) {
+            case DFU_SWITCH:
+                actionButton.setText("Reboot to DFU");
+                break;
+            case OPENBLT_SWITCH:
+                actionButton.setText("Reboot to Bootloader");
+                break;
+            case DFU_ERASE:
+                actionButton.setText("Erase Chip");
+                break;
+            default:
+                actionButton.setText("Update Firmware");
+                break;
+        }
     }
 
     public void apply(SerialPortScanner.AvailableHardware currentHardware) {

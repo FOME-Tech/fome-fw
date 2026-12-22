@@ -13,12 +13,13 @@
 #include "engine_module.h"
 #include "closed_loop_controller.h"
 
-void initAlternatorCtrl();
+// Configuration sequence step, see config_steps.cpp
+void stopAlternatorOutput();
+void startAlternatorOutput(bool isStartup);
 
 class AlternatorController : public EngineModule, public ClosedLoopController<float, percent_t> {
 public:
 	void onFastCallback() override;
-	void onConfigurationChange(engine_configuration_s const* previousConfiguration) override;
 
 protected:
 	expected<float> observePlant() const override;

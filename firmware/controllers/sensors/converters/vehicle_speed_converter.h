@@ -1,4 +1,3 @@
-#include "pch.h"
 #include "sensor_converter_func.h"
 
 class VehicleSpeedConverter : public SensorConverter {
@@ -18,6 +17,6 @@ public:
 		//     1 pulse       3600 sec      1 km       km
 		//    ---------  *  ---------- * --------- = ----
 		//       sec           1 hr       1 pulse     hr
-		return frequency *     3600    * kmPerPulse;
+		return frequency * 3600 * kmPerPulse;
 	}
 };

@@ -3,13 +3,12 @@
 #include "lambda_monitor.h"
 
 float LambdaMonitor::getMaxAllowedLambda(float rpm, float load) const {
-	return
-		engine->fuelComputer.targetLambda
-		+ interpolate3d(
-			config->lambdaMaxDeviationTable,
-			config->lambdaMaxDeviationLoadBins, load,
-			config->lambdaMaxDeviationRpmBins, rpm
-		);
+	return engine->fuelComputer.targetLambda + interpolate3d(
+													   config->lambdaMaxDeviationTable,
+													   config->lambdaMaxDeviationLoadBins,
+													   load,
+													   config->lambdaMaxDeviationRpmBins,
+													   rpm);
 }
 
 float LambdaMonitor::getTimeout() const {
@@ -18,6 +17,11 @@ float LambdaMonitor::getTimeout() const {
 
 bool LambdaMonitorBase::isCut() const {
 	return lambdaMonitorCut;
+}
+
+void LambdaMonitorBase::onEngineStopped() {
+	lambdaMonitorCut = false;
+	m_timeSinceGoodLambda.reset();
 }
 
 void LambdaMonitorBase::update(float rpm, float load) {
@@ -29,7 +33,8 @@ void LambdaMonitorBase::update(float rpm, float load) {
 
 	lambdaTimeSinceGood = m_timeSinceGoodLambda.getElapsedSeconds();
 
-	if (m_timeSinceGoodLambda.hasElapsedSec(getTimeout())) {
+	// Only check the timer if lambda is bad: with a timeout of 0, it has always elapsed
+	if (!isGood && m_timeSinceGoodLambda.hasElapsedSec(getTimeout())) {
 		// Things have been bad long enough, cut!
 		lambdaMonitorCut = true;
 	}

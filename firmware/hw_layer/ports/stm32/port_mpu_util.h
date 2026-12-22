@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "adc_provider.h"
 #include "device_mpu_util.h"
 
 #define MCU_SERIAL_NUMBER_BYTES 12
@@ -25,7 +26,7 @@ typedef enum {
 	BOR_Level_None = OB_BOR_OFF, // 0x0C=12  Supply voltage ranges from 1.62 to 2.10 V
 	BOR_Level_1 = OB_BOR_LEVEL1, // 0x08     Supply voltage ranges from 2.10 to 2.40 V
 	BOR_Level_2 = OB_BOR_LEVEL2, // 0x04     Supply voltage ranges from 2.40 to 2.70 V
-	BOR_Level_3 = OB_BOR_LEVEL3  // 0x00     Supply voltage ranges from 2.70 to 3.60 V
+	BOR_Level_3 = OB_BOR_LEVEL3	 // 0x00     Supply voltage ranges from 2.70 to 3.60 V
 } BOR_Level_t;
 
 // we are lucky - all CAN pins use the same AF
@@ -86,3 +87,8 @@ void boardPrepareForStop();
 // Called just before the MCU is put in standby mode
 void boardPrepareForStandby();
 #endif
+
+struct Stm32AdcProviderBase : public AdcProvider {
+	bool enable(const char* name, size_t idx) override;
+	void disable(size_t idx) override;
+};

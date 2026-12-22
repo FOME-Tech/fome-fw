@@ -24,14 +24,13 @@
 #include "pch.h"
 
 #if !EFI_UNIT_TEST
-#include "sensor_chart.h"
 #include "trigger_central.h"
 
 persistent_config_container_s persistentState CCM_OPTIONAL;
 
 #else // EFI_UNIT_TEST
 
-persistent_config_s * config;
-engine_configuration_s * engineConfiguration;
+persistent_config_s* config;
+engine_configuration_s* engineConfiguration;
 
 #endif /* EFI_UNIT_TEST */

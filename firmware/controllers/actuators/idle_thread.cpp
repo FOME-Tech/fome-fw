@@ -16,50 +16,88 @@
 #include "idle_thread.h"
 #include "idle_hardware.h"
 
-#include "periodic_task.h"
 #include "dc_motors.h"
 
 #if EFI_TUNER_STUDIO
 #include "stepper.h"
 #endif
 
-int IdleController::getTargetRpm(float clt) {
+IIdleTargetController::TargetInfo IdleTargetController::getTargetRpm(float clt) {
+	// Base target RPM from CLT table
 	targetRpmByClt = interpolate2d(clt, config->cltIdleRpmBins, config->cltIdleRpm);
 
 	// idle air Bump for AC
 	// Why do we bump based on button not based on actual A/C relay state?
-	// Because AC output has a delay to allow idle bump to happen first, so that the airflow increase gets a head start on the load increase
-	// alternator duty cycle has a similar logic
-	targetRpmAcBump = engine->module<AcController>().unmock().acButtonState ? engineConfiguration->acIdleRpmBump : 0;
+	// Because AC output has a delay to allow idle bump to happen first, so that the airflow increase gets a head start
+	// on the load increase alternator duty cycle has a similar logic
+	targetRpmAcBump = engine->module<AcController>().unmock().acPressureSwitchState &&
+									  engine->module<AcController>().unmock().acButtonState
+							? engineConfiguration->acIdleRpmBump
+							: 0;
 
 	auto target = targetRpmByClt + targetRpmAcBump + luaAddRpm;
+
+	float rpmUpperLimit = engineConfiguration->idlePidRpmUpperLimit;
+	float entryRpm = target + rpmUpperLimit;
+
+	// Higher exit than entry to add some hysteresis to avoid bouncing around upper threshold
+	float exitRpm = target + 1.5 * rpmUpperLimit;
+
+	// Ramp the target down from the RPM at idle entry to normal
+	target += rpmUpperLimit * getReturnRampFraction();
+
 	idleTarget = target;
-	return target;
+	idleEntryRpm = entryRpm;
+	idleExitRpm = exitRpm;
+	return {target, entryRpm, exitRpm};
 }
 
-IIdleController::Phase IdleController::determinePhase(int rpm, int targetRpm, SensorResult tps, float vss, float crankingTaperFraction) {
+float IdleTargetController::getReturnRampFraction() const {
+	float rampDuration = engineConfiguration->idleReturnRampDuration;
+	if (!engineConfiguration->idleReturnTargetRamp || rampDuration <= 0) {
+		return 0;
+	}
+
+	float timeSinceIdleEntry = m_timeInIdlePhase.getElapsedSeconds();
+	return m_rampStartFraction * interpolateClamped(0, 1, rampDuration, 0, timeSinceIdleEntry);
+}
+
+IIdleTargetController::Phase IdleTargetController::determinePhase(
+		float rpm,
+		IIdleTargetController::TargetInfo targetRpm,
+		bool tpsIsAboveIdleThreshold,
+		float vss,
+		float crankingTaperFraction) {
 #if EFI_SHAFT_POSITION_INPUT
+	looksLikeCrankToIdle = crankingTaperFraction < 1;
+
 	if (!engine->rpmCalculator.isRunning()) {
+		m_timeSinceCranking.reset();
+
 		return Phase::Cranking;
 	}
 
-	if (!tps) {
-		// If the TPS has failed, assume the engine is running
-		return Phase::Running;
-	}
-
-	// if throttle pressed, we're out of the idle corner
-	if (tps.Value > engineConfiguration->idlePidDeactivationTpsThreshold) {
+	if (tpsIsAboveIdleThreshold) {
+		looksLikeCoasting = false;
 		return Phase::Running;
 	}
 
 	// If rpm too high (but throttle not pressed), we're coasting
 	// ALSO, if still in the cranking taper, disable coasting
-	int maximumIdleRpm = targetRpm + engineConfiguration->idlePidRpmUpperLimit;
-	looksLikeCoasting = rpm > maximumIdleRpm;
-	looksLikeCrankToIdle = crankingTaperFraction < 1;
-	if (looksLikeCoasting && !looksLikeCrankToIdle) {
-		return Phase::Coasting;
+	if (rpm > targetRpm.IdleExitRpm ||
+		!m_timeSinceCranking.hasElapsedSec(engineConfiguration->inhibitIdleAfterCrankingTime)) {
+		looksLikeCoasting = true;
+	} else if (rpm < targetRpm.IdleEntryRpm) {
+		looksLikeCoasting = false;
+	}
+
+	if (looksLikeCoasting) {
+		if (looksLikeCrankToIdle) {
+			// If still in the cranking taper, don't jump to the coasting table yet
+			return Phase::CrankToIdleTaper;
+		} else {
+			return Phase::Coasting;
+		}
 	}
 
 	// If the vehicle is moving too quickly, disable CL idle
@@ -68,78 +106,101 @@ IIdleController::Phase IdleController::determinePhase(int rpm, int targetRpm, Se
 	if (looksLikeRunning) {
 		return Phase::Running;
 	}
-
-	// If still in the cranking taper, disable closed loop idle
-	if (looksLikeCrankToIdle) {
-		return Phase::CrankToIdleTaper;
-	}
 #endif // EFI_SHAFT_POSITION_INPUT
 
 	// No other conditions met, we are idling!
 	return Phase::Idling;
 }
 
-float IdleController::getCrankingTaperFraction(float clt) const {
-    float taperDuration = engineConfiguration->afterCrankingIACtaperDuration;
+float IdleTargetController::getCrankingTaperFraction(float clt) const {
+	float taperDuration = engineConfiguration->afterCrankingIACtaperDuration;
 
-    if (engineConfiguration->useCrankingIdleTaperTableSetting) {
-        taperDuration *= interpolate2d(clt, config->cltCrankingTaperCorrBins, config->cltCrankingTaperCorr);
-    }
+	if (engineConfiguration->useCrankingIdleTaperTableSetting) {
+		taperDuration *= interpolate2d(clt, config->cltCrankingTaperCorrBins, config->cltCrankingTaperCorr);
+	}
 
-    return (float)engine->rpmCalculator.getRevolutionCounterSinceStart() / taperDuration;
+	return (float)engine->rpmCalculator.getRevolutionCounterSinceStart() / taperDuration;
+}
+
+IIdleTargetController::Output IdleTargetController::getOutput(bool tpsIsAboveIdleThreshold) {
+	// On failed sensor, use 0 deg C - should give a safe highish idle
+	float clt = Sensor::getOrZero(SensorType::Clt);
+	float rpm = engine->triggerCentral.instantRpm.getInstantRpm();
+	float vehicleSpeed = Sensor::getOrZero(SensorType::VehicleSpeed);
+
+	// Compute the target we're shooting for
+	auto target = getTargetRpm(clt);
+
+	// Determine cranking taper
+	float crankingTaper = getCrankingTaperFraction(clt);
+
+	// Determine what operation phase we're in - idling or not
+	auto phase = determinePhase(rpm, target, tpsIsAboveIdleThreshold, vehicleSpeed, crankingTaper);
+	currentPhase = static_cast<uint8_t>(phase);
+
+	if (phase != m_lastPhase && phase == Phase::Idling) {
+		// Just entered idle: start the return ramp from where the engine is now, so the target never
+		// starts above the engine (e.g. lifting off at an RPM already near idle). It never starts above
+		// the entry threshold, nor below the normal target.
+		float rpmUpperLimit = engineConfiguration->idlePidRpmUpperLimit;
+		float baseTarget = target.IdleEntryRpm - rpmUpperLimit;
+		m_rampStartFraction = rpmUpperLimit > 0 ? std::clamp<float>((rpm - baseTarget) / rpmUpperLimit, 0, 1) : 0;
+		m_timeInIdlePhase.reset();
+
+		// Recompute so the ramp applies from this tick
+		target = getTargetRpm(clt);
+	}
+
+	m_lastPhase = phase;
+
+	Output result;
+	result.target = target;
+	result.phase = phase;
+	result.crankingTaperFraction = crankingTaper;
+	result.returnRampFraction = getReturnRampFraction();
+
+	return result;
 }
 
 float IdleController::getCrankingOpenLoop(float clt) const {
-	float mult =
-		engineConfiguration->overrideCrankingIacSetting
-		// Override to separate table
-	 	? interpolate2d(clt, config->cltCrankingCorrBins, config->cltCrankingCorr)
-		// Otherwise use plain running table
-		: interpolate2d(clt, config->cltIdleCorrBins, config->cltIdleCorr);
+	float mult = engineConfiguration->overrideCrankingIacSetting
+					   // Override to separate table
+					   ? interpolate2d(clt, config->cltCrankingCorrBins, config->cltCrankingCorr)
+					   // Otherwise use plain running table
+					   : interpolate2d(clt, config->cltIdleCorrBins, config->cltIdleCorr);
 
 	return engineConfiguration->crankingIACposition * mult;
 }
 
-percent_t IdleController::getRunningOpenLoop(float rpm, float clt, SensorResult tps) {
-	float running =
-		engineConfiguration->manIdlePosition		// Base idle position (slider)
-		* interpolate2d(clt, config->cltIdleCorrBins, config->cltIdleCorr);
+percent_t IdleController::getRunningOpenLoop(float clt) {
+	float running = engineConfiguration->manIdlePosition // Base idle position (slider)
+				  * interpolate2d(clt, config->cltIdleCorrBins, config->cltIdleCorr);
+	openLoopBase = running;
 
 	// Now we bump it by the AC/fan amount if necessary
-	running += engine->module<AcController>().unmock().acButtonState ? engineConfiguration->acIdleExtraOffset : 0;
-	running += enginePins.fanRelay.getLogicValue() ? engineConfiguration->fan1ExtraIdle : 0;
-	running += enginePins.fanRelay2.getLogicValue() ? engineConfiguration->fan2ExtraIdle : 0;
+	openLoopAcBump = engine->module<AcController>().unmock().acPressureSwitchState &&
+									 engine->module<AcController>().unmock().acButtonState
+						   ? engineConfiguration->acIdleExtraOffset
+						   : 0;
+	openLoopFanBump = (enginePins.fanRelay.getLogicValue() ? engineConfiguration->fan1ExtraIdle : 0) +
+					  (enginePins.fanRelay2.getLogicValue() ? engineConfiguration->fan2ExtraIdle : 0);
 
+	running += openLoopAcBump;
+	running += openLoopFanBump;
 	running += luaAdd;
 
-#if EFI_ANTILAG_SYSTEM 
-if (engine->antilagController.isAntilagCondition) {
-	running += engineConfiguration->ALSIdleAdd;
-}
+#if EFI_ANTILAG_SYSTEM
+	if (engine->antilagController.isAntilagCondition) {
+		running += engineConfiguration->ALSIdleAdd;
+	}
 #endif /* EFI_ANTILAG_SYSTEM */
 
-	// Now bump it by the specified amount when the throttle is opened (if configured)
-	// nb: invalid tps will make no change, no explicit check required
-	iacByTpsTaper = interpolateClamped(
-		0, 0,
-		engineConfiguration->idlePidDeactivationTpsThreshold, engineConfiguration->iacByTpsTaper,
-		tps.value_or(0));
-
-	running += iacByTpsTaper;
-
-	float airTaperRpmUpperLimit = engineConfiguration->idlePidRpmUpperLimit + engineConfiguration->airTaperRpmRange;
-	iacByRpmTaper = interpolateClamped(
-		engineConfiguration->idlePidRpmUpperLimit, 0,
-		airTaperRpmUpperLimit, engineConfiguration->airByRpmTaper, 
-		rpm);
-
-	running += iacByRpmTaper;
-
-	return clampF(0, running, 100);
+	return std::clamp<float>(running, 0, 100);
 }
 
-percent_t IdleController::getOpenLoop(Phase phase, float rpm, float clt, SensorResult tps, float crankingTaperFraction) {
+percent_t IdleController::getOpenLoop(Phase phase, float rpm, float clt, float crankingTaperFraction) {
 	percent_t crankingValvePosition = getCrankingOpenLoop(clt);
+	dashpotAir = 0;
 
 	isCranking = phase == Phase::Cranking;
 	isIdleCoasting = phase == Phase::Coasting;
@@ -155,18 +216,25 @@ percent_t IdleController::getOpenLoop(Phase phase, float rpm, float clt, SensorR
 		return interpolate2d(rpm, config->iacCoastingRpmBins, config->iacCoasting);
 	}
 
-	percent_t running = getRunningOpenLoop(rpm, clt, tps);
+	percent_t running = getRunningOpenLoop(clt);
+
+	// Dashpot: extra air while off idle, so that it's already in the intake on return to idle. The coasting
+	// table (above) sets the whole position while coasting, so this isn't added on top of it.
+	if (phase == Phase::Running || phase == Phase::Coasting) {
+		dashpotAir = engineConfiguration->idleDashpotAir;
+		running = std::clamp<float>(running + dashpotAir, 0, 100);
+	}
 
 	// Interpolate between cranking and running over a short time
 	// This clamps once you fall off the end, so no explicit check for >1 required
 	return interpolateClamped(0, crankingValvePosition, 1, running, crankingTaperFraction);
 }
 
-float IdleController::getIdleTimingAdjustment(int rpm) {
-	return getIdleTimingAdjustment(rpm, m_lastTargetRpm, m_lastPhase);
+float IdleController::getIdleTimingAdjustment(float rpm, float rpmRate) {
+	return getIdleTimingAdjustment(rpm, rpmRate, m_lastTargetRpm, m_lastPhase);
 }
 
-float IdleController::getIdleTimingAdjustment(int rpm, int targetRpm, Phase phase) {
+float IdleController::getIdleTimingAdjustment(float rpm, float rpmRate, float targetRpm, Phase phase) {
 	// if not enabled, do nothing
 	if (!engineConfiguration->useIdleTimingPidControl) {
 		return 0;
@@ -179,214 +247,154 @@ float IdleController::getIdleTimingAdjustment(int rpm, int targetRpm, Phase phas
 	}
 
 	// We're now in the idle mode, and RPM is inside the Timing-PID regulator work zone!
+	m_timingPid.setDTermOverride(-rpmRate);
 	return m_timingPid.getOutput(targetRpm, rpm, FAST_CALLBACK_PERIOD_MS / 1000.0f);
 }
 
-static void finishIdleTestIfNeeded() {
-	if (engine->timeToStopIdleTest != 0 && getTimeNowUs() > engine->timeToStopIdleTest)
-		engine->timeToStopIdleTest = 0;
+percent_t IdleController::getReturnToIdleAir(Phase phase, percent_t idleOpenLoop, float returnRampFraction) {
+	if (phase != Phase::Idling) {
+		m_returnAirStart = 0;
+		returnToIdleAir = 0;
+		return 0;
+	}
+
+	if (m_lastPhase == Phase::Running || m_lastPhase == Phase::Coasting) {
+		// Just returned to idle: carry over the extra air commanded until now (dashpot air or the coasting
+		// table) so the position doesn't step down, then ramp it out along with the target. Entry from
+		// cranking is left alone, as the cranking taper already handles that.
+		m_returnAirStart = std::max<float>(0, m_lastOpenLoop - idleOpenLoop);
+	}
+
+	returnToIdleAir = m_returnAirStart * returnRampFraction;
+	return returnToIdleAir;
 }
 
-static void undoIdleBlipIfNeeded() {
-	if (engine->timeToStopBlip != 0 && getTimeNowUs() > engine->timeToStopBlip) {
-		engine->timeToStopBlip = 0;
+static void finishIdleTestIfNeeded() {
+	if (engine->timeToStopIdleTest != 0 && getTimeNowUs() > engine->timeToStopIdleTest) {
+		engine->timeToStopIdleTest = 0;
 	}
 }
 
 /**
  * @return idle valve position percentage for automatic closed loop mode
  */
-float IdleController::getClosedLoop(IIdleController::Phase phase, float tpsPos, int rpm, int targetRpm) {
-	auto idlePid = getIdlePid();
-
-	if (shouldResetPid) {
-		needReset = idlePid->getIntegration() <= 0 || mustResetPid;
-		// we reset only if I-term is negative, because the positive I-term is good - it keeps RPM from dropping too low
-		if (needReset) {
-			idlePid->reset();
-			mustResetPid = false;
-		}
-		shouldResetPid = false;
-		wasResetPid = true;
-	}
-
-	// todo: move this to pid_s one day
-	industrialWithOverrideIdlePid.antiwindupFreq = engineConfiguration->idle_antiwindupFreq;
-	industrialWithOverrideIdlePid.derivativeFilterLoss = engineConfiguration->idle_derivativeFilterLoss;
-
-	efitimeus_t nowUs = getTimeNowUs();
-
+float IdleController::getClosedLoop(IIdleController::Phase phase, float rpm, float rpmRate, float targetRpm) {
 	notIdling = phase != IIdleController::Phase::Idling;
 	if (notIdling) {
 		// Don't store old I and D terms if PID doesn't work anymore.
 		// Otherwise they will affect the idle position much later, when the throttle is closed.
 		if (mightResetPid) {
+			// we reset only if I-term is negative, because the positive I-term is good - it keeps RPM from dropping too
+			// low
+			if (m_pid.getIntegration() <= 0 || engineConfiguration->alwaysResetPidLeavingIdle) {
+				m_pid.reset();
+			}
+
 			mightResetPid = false;
-			shouldResetPid = true;
 		}
 
-		idleState = TPS_THRESHOLD;
-
 		// We aren't idling, so don't apply any correction.  A positive correction could inhibit a return to idle.
-		m_lastAutomaticPosition = 0;
 		return 0;
 	}
 
-	// #1553 we need to give FSIO variable offset or minValue a chance
-	bool acToggleJustTouched = (US2MS(nowUs) - engine->module<AcController>().unmock().acSwitchLastChangeTimeMs) < 500/*ms*/;
-	// check if within the dead zone
-	isInDeadZone = !acToggleJustTouched && absI(rpm - targetRpm) <= engineConfiguration->idlePidRpmDeadZone;
-	if (isInDeadZone) {
-		idleState = RPM_DEAD_ZONE;
-		// current RPM is close enough, no need to change anything
-		return m_lastAutomaticPosition;
-	}
-
-	// When rpm < targetRpm, there's a risk of dropping RPM too low - and the engine dies out.
-	// So PID reaction should be increased by adding extra percent to PID-error:
-	percent_t errorAmpCoef = 1.0f;
-	if (rpm < targetRpm) {
-		errorAmpCoef += (float)engineConfiguration->pidExtraForLowRpm / PERCENT_MULT;
-	}
-
-	// if PID was previously reset, we store the time when it turned on back (see errorAmpCoef correction below)
-	if (wasResetPid) {
-		restoreAfterPidResetTimeUs = nowUs;
-		wasResetPid = false;
-	}
-	// increase the errorAmpCoef slowly to restore the process correctly after the PID reset
-	// todo: move restoreAfterPidResetTimeUs to idle?
-	efitimeus_t timeSincePidResetUs = nowUs - restoreAfterPidResetTimeUs;
-	// todo: add 'pidAfterResetDampingPeriodMs' setting
-	errorAmpCoef = interpolateClamped(0, 0, MS2US(/*engineConfiguration->pidAfterResetDampingPeriodMs*/1000), errorAmpCoef, timeSincePidResetUs);
-	// If errorAmpCoef > 1.0, then PID thinks that RPM is lower than it is, and controls IAC more aggressively
-	idlePid->setErrorAmplification(errorAmpCoef);
-
-	percent_t newValue = idlePid->getOutput(targetRpm, rpm, SLOW_CALLBACK_PERIOD_MS / 1000.0f);
-	idleState = PID_VALUE;
-
-	// the state of PID has been changed, so we might reset it now, but only when needed (see idlePidDeactivationTpsThreshold)
+	// the state of PID is about to change, so we might reset it now, but only when needed (see
+	// idlePidDeactivationTpsThreshold)
 	mightResetPid = true;
 
-	// Apply PID Multiplier if used
-	if (engineConfiguration->useIacPidMultTable) {
-		float engineLoad = getFuelingLoad();
-		float multCoef = interpolate3d(
-			config->iacPidMultTable,
-			config->iacPidMultLoadBins, engineLoad,
-			config->iacPidMultRpmBins, rpm
-		);
-		// PID can be completely disabled of multCoef==0, or it just works as usual if multCoef==1
-		newValue = interpolateClamped(0, 0, 1, newValue, multCoef);
-	}
-	
-	// Apply PID Deactivation Threshold as a smooth taper for TPS transients.
-	// if tps==0 then PID just works as usual, or we completely disable it if tps>=threshold
-	// TODO: should we just remove this? It reduces the gain if your zero throttle stop isn't perfect,
-	// which could give unstable results.
-	newValue = interpolateClamped(0, newValue, engineConfiguration->idlePidDeactivationTpsThreshold, 0, tpsPos);
-
-	m_lastAutomaticPosition = newValue;
-	return newValue;
+	m_pid.setDTermOverride(-rpmRate);
+	return m_pid.getOutput(targetRpm, rpm, FAST_CALLBACK_PERIOD_MS / 1000.0f);
 }
 
-float IdleController::getIdlePosition(float rpm) {
+float IdleController::getIdlePosition(float rpm, float rpmRate) {
 #if EFI_SHAFT_POSITION_INPUT
-
-		// Simplify hardware CI: we borrow the idle valve controller as a PWM source for various stimulation tasks
-		// The logic in this function is solidly unit tested, so it's not necessary to re-test the particulars on real hardware.
-		#ifdef HARDWARE_CI
-			return engineConfiguration->manIdlePosition;
-		#endif
+// Simplify hardware CI: we borrow the idle valve controller as a PWM source for various stimulation tasks
+// The logic in this function is solidly unit tested, so it's not necessary to re-test the particulars on real hardware.
+#ifdef HARDWARE_CI
+	return engineConfiguration->manIdlePosition;
+#endif
 
 	/*
 	 * Here we have idle logic thread - actual stepper movement is implemented in a separate
 	 * working thread see stepper.cpp
 	 */
-		getIdlePid()->iTermMin = engineConfiguration->idlerpmpid_iTermMin;
-		getIdlePid()->iTermMax = engineConfiguration->idlerpmpid_iTermMax;
+	m_pid.iTermMin = engineConfiguration->idlerpmpid_iTermMin;
+	m_pid.iTermMax = engineConfiguration->idlerpmpid_iTermMax;
 
-		// On failed sensor, use 0 deg C - should give a safe highish idle
-		float clt = Sensor::getOrZero(SensorType::Clt);
-		auto tps = Sensor::get(SensorType::DriverThrottleIntent);
+	// On failed sensor, use 0 deg C - should give a safe highish idle
+	float clt = Sensor::getOrZero(SensorType::Clt);
+	auto tps = Sensor::get(SensorType::DriverThrottleIntent);
 
-		// Compute the target we're shooting for
-		auto targetRpm = getTargetRpm(clt);
-		m_lastTargetRpm = targetRpm;
+	// Dead TPS counts as not idling so the idle controller doesn't fight you too bad (assume the engine is running)
+	bool tpsIsAboveIdleThreshold = !tps || tps.Value > engineConfiguration->idlePidDeactivationTpsThreshold;
 
-		// Determine cranking taper
-		float crankingTaper = getCrankingTaperFraction(clt);
+	// Target RPM and idle phase are computed by IdleTargetController (which runs earlier in the
+	// fast callback). Pull the cached result and mirror its diagnostics into idle_state_s for logging.
+	auto idleTargetState = engine->module<IdleTargetController>()->getOutput(tpsIsAboveIdleThreshold);
+	const auto& targetRpm = idleTargetState.target;
 
-		// Determine what operation phase we're in - idling or not
-		float vehicleSpeed = Sensor::getOrZero(SensorType::VehicleSpeed);
-		auto phase = determinePhase(rpm, targetRpm, tps, vehicleSpeed, crankingTaper);
-		m_lastPhase = phase;
+	auto phase = idleTargetState.phase;
+	float crankingTaper = idleTargetState.crankingTaperFraction;
 
-		finishIdleTestIfNeeded();
-		undoIdleBlipIfNeeded();
+	m_lastTargetRpm = targetRpm.ClosedLoopTarget;
 
-		percent_t iacPosition;
+	finishIdleTestIfNeeded();
 
-		isBlipping = engine->timeToStopBlip != 0;
-		if (isBlipping) {
-			iacPosition = engine->blipIdlePosition;
-			idleState = BLIP;
-		} else {
-			// Always apply open loop correction
-			iacPosition = getOpenLoop(phase, rpm, clt, tps, crankingTaper);
-			baseIdlePosition = iacPosition;
+	// Always apply open loop correction
+	percent_t iacPosition = getOpenLoop(phase, rpm, clt, crankingTaper);
+	iacPosition += getReturnToIdleAir(phase, iacPosition, idleTargetState.returnRampFraction);
+	openLoop = iacPosition;
 
-			// If TPS is working and automatic mode enabled, add any closed loop correction
-			if (tps.Valid && engineConfiguration->idleMode == IM_AUTO) {
-				auto closedLoop = getClosedLoop(phase, tps.Value, rpm, targetRpm);
-				idleClosedLoop = closedLoop;
-				iacPosition += closedLoop;
-			} else {
-				idleClosedLoop = 0;
-			}
+	m_lastOpenLoop = iacPosition;
+	m_lastPhase = phase;
 
-			iacPosition = clampPercentValue(iacPosition);
-		}
+	auto idleMode = engineConfiguration->idleMode;
+
+	// If TPS is working and automatic mode enabled, add any closed loop correction
+	if (tps.Valid && idleMode == IM_AUTO) {
+		auto closedLoop = getClosedLoop(phase, rpm, rpmRate, targetRpm.ClosedLoopTarget);
+		idleClosedLoop = closedLoop;
+		iacPosition += closedLoop;
+	} else {
+		idleClosedLoop = 0;
+	}
+
+	// Don't try and command position outside [0, 100]
+	iacPosition = std::clamp<float>(iacPosition, 0, 100);
 
 #if EFI_TUNER_STUDIO && (EFI_PROD_CODE || EFI_SIMULATOR)
-		if (engineConfiguration->idleMode == IM_AUTO) {
-			// see also tsOutputChannels->idlePosition
-			getIdlePid()->postState(engine->outputChannels.idleStatus);
-		}
+	if (idleMode == IM_AUTO) {
+		// see also tsOutputChannels->idlePosition
+		m_pid.postState(engine->outputChannels.idleStatus);
+	}
 
-		extern StepperMotor iacMotor;
-		engine->outputChannels.idleStepperTargetPosition = iacMotor.getTargetPosition();
+	extern StepperMotor iacMotor;
+	engine->outputChannels.idleStepperTargetPosition = iacMotor.getTargetPosition();
 #endif /* EFI_TUNER_STUDIO */
 
-		currentIdlePosition = iacPosition;
-		isIdleClosedLoop = phase == Phase::Idling;
-		return iacPosition;
+	currentIdlePosition = iacPosition;
+	isIdleClosedLoop = phase == Phase::Idling;
+	return iacPosition;
 #else
-		return 0;
+	return 0;
 #endif // EFI_SHAFT_POSITION_INPUT
-
 }
 
-void IdleController::onSlowCallback() {
+void IdleController::onFastCallback() {
 #if EFI_SHAFT_POSITION_INPUT
-	float position = getIdlePosition(engine->triggerCentral.instantRpm.getInstantRpm());
+	float position = getIdlePosition(
+			engine->triggerCentral.instantRpm.getInstantRpm(), Sensor::getRate(SensorType::Rpm).value_or(0));
 	applyIACposition(position);
 #endif // EFI_SHAFT_POSITION_INPUT
 }
 
-void IdleController::onConfigurationChange(engine_configuration_s const * previousConfiguration) {
-#if ! EFI_UNIT_TEST
-	shouldResetPid = !getIdlePid()->isSame(&previousConfiguration->idleRpmPid);
-	mustResetPid = shouldResetPid;
-#endif
+void IdleController::onEngineStop() {
+	m_pid.reset();
 }
 
 void IdleController::init() {
-	shouldResetPid = false;
 	mightResetPid = false;
-	wasResetPid = false;
+	m_pid.initPidClass(&engineConfiguration->idleRpmPid);
 	m_timingPid.initPidClass(&engineConfiguration->idleTimingPid);
-	getIdlePid()->initPidClass(&engineConfiguration->idleRpmPid);
 }
 
 #endif /* EFI_IDLE_CONTROL */

@@ -12,54 +12,30 @@
 
 #include "rusefi_generated.h"
 
-
 /**
  * http://rusefi.com/wiki/index.php?title=Manual:Engine_Type
  */
 enum class engine_type_e : uint32_t {
 	DEFAULT_FRANKENSO = 0,
 
-	MIATA_PROTEUS_TCU = 1,
-
-	/**
-	 * 1995 Dodge Neon
-	 * http://rusefi.com/forum/viewtopic.php?t=360
-	 */
-	DODGE_NEON_1995 = 2,
 	/**
 	 * 1996 1.3 Ford Aspire
 	 * http://rusefi.com/forum/viewtopic.php?t=375
 	 */
 	FORD_ASPIRE_1996 = 3,
 
-	NISSAN_PRIMERA = 5,
-	PROTEUS_HARLEY = 6,
 	FORD_INLINE_6_1995 = 7,
-	/**
-	 * one cylinder engine
-	 * 139qmb 50-90cc
-	 * http://rusefi.com/forum/viewtopic.php?f=3&t=332
-	 */
-	GY6_139QMB = 8,
 
 	PROTEUS_E65_6H_MAN_IN_THE_MIDDLE = 9,
 	HELLEN_NA8_96 = 10,
 	ET_UNUSED_66 = 66,
 
-	TEST_ROTARY = 19,
 	// Frankenso board
 	FRANKENSO_MIATA_NA6_MAP = 41,
 	ET_UNUSED_20 = 20,
 	ET_UNUSED_21 = 21,
 
-	FORD_ESCORT_GT = 14,
-
-	MITSU_4G93 = 16,
-
 	TEST_33816 = 18,
-
-
-	SUBARU_2003_WRX = 22,
 
 	/**
 	 * microRusEFI used as Body Control Module BCM BCU
@@ -75,9 +51,10 @@ enum class engine_type_e : uint32_t {
 
 	TEST_CRANK_ENGINE = 28,
 
-	SACHS = 29,
-
-	PROTEUS_ANALOG_PWM_TEST = 30,
+	/**
+	 * Hardware CI loopback rig, Proteus and Atlas, HARDWARE_CI builds only. See setHwCiRig()
+	 */
+	HW_CI_RIG = 30,
 
 	MRE_BOARD_NEW_TEST = 31,
 
@@ -89,10 +66,6 @@ enum class engine_type_e : uint32_t {
 
 	HELLEN_128_MERCEDES_4_CYL = 36,
 
-	MRE_SUBARU_EJ18 = 37,
-
-	DISCOVERY_PDM = 38,
-
 	PROTEUS_VW_B6 = 39,
 
 	FRANKENSO_BMW_M73_F = 40,
@@ -102,8 +75,6 @@ enum class engine_type_e : uint32_t {
 	TOYOTA_2JZ_GTE_VVTi = 44,
 
 	TEST_ENGINE_VVT = 45,
-
-	DODGE_NEON_2003_CRANK = 46,
 
 	/**
 	 * proper NB2 setup, 2003 red test mule car
@@ -118,7 +89,6 @@ enum class engine_type_e : uint32_t {
 	BMW_M73_MRE = 50,
 
 	BMW_M73_MRE_SLAVE = 51,
-
 
 	TEST_ISSUE_366_BOTH = 52,
 	TEST_ISSUE_366_RISE = 53,
@@ -137,20 +107,13 @@ enum class engine_type_e : uint32_t {
 
 	TLE8888_BENCH_ENGINE = 59,
 
-	L9779_BENCH_ENGINE = 60,
-
 	MRE_VW_B6 = 62,
 
 	PROTEUS_BMW_M73 = 63,
 
-	DODGE_RAM = 64,
-	CITROEN_TU3JP = 65,
-
 	MRE_M111 = 68,
 
 	HELLEN_NB2 = 69,
-
-	SUBARUEG33_DEFAULTS = 70,
 
 	HELLEN_121_VAG_4_CYL = 71,
 	HELLEN_121_NISSAN_6_CYL = 72,
@@ -176,15 +139,13 @@ enum class engine_type_e : uint32_t {
 
 	HELLEN_NB2_36 = 86,
 
-	HELLEN_121_NISSAN_ALMERA_N16  = 87,
+	HELLEN_121_NISSAN_ALMERA_N16 = 87,
 
 	HELLEN_128_MERCEDES_6_CYL = 88,
 
 	HELLEN_128_MERCEDES_8_CYL = 89,
 
 	PROTEUS_HONDA_K = 90,
-
-	PROTEUS_HONDA_OBD2A = 91,
 
 	ET_UNUSED_92 = 92,
 
@@ -202,86 +163,39 @@ enum class engine_type_e : uint32_t {
 	POLYGONUS_MIATA_NB2 = 67,
 	POLYGONUS_MIATA_MSM = 12,
 
+	ET_UNUSED_1 = 1,
+	ET_UNUSED_2 = 2,
+	ET_UNUSED_5 = 5,
+	ET_UNUSED_6 = 6,
+	ET_UNUSED_8 = 8,
+	ET_UNUSED_14 = 14,
+	ET_UNUSED_19 = 19,
 	ET_UNUSED_97 = 97,
 	ET_UNUSED_98 = 98,
 	ET_UNUSED_17 = 17,
 	ET_UNUSED_13 = 13,
 	ET_UNUSED_15 = 15,
+	ET_UNUSED_16 = 16,
+	ET_UNUSED_22 = 22,
+	ET_UNUSED_29 = 29,
 	ET_UNUSED_33 = 33,
+	ET_UNUSED_37 = 37,
+	ET_UNUSED_38 = 38,
 	ET_UNUSED_43 = 43,
+	ET_UNUSED_46 = 46,
 	ET_UNUSED_57 = 57,
+	ET_UNUSED_60 = 60,
 	ET_UNUSED_61 = 61,
+	ET_UNUSED_64 = 64,
+	ET_UNUSED_65 = 65,
+	ET_UNUSED_70 = 70,
+	ET_UNUSED_91 = 91,
 
 	/**
 	 * this configuration has as few pins configured as possible
 	 */
 	MINIMAL_PINS = 99,
-
-	TEST_100 = 100,
-	TEST_101 = 101,
-	TEST_102 = 102,
 };
-
-/**
- * https://rusefi.com//wiki/index.php?title=Manual:Debug_fields
- */
-typedef enum __attribute__ ((__packed__)) {
-	DBG_0 = 0,
-	DBG_TPS_ACCEL = 1,
-	DBG_2 = 2,
-	DBG_STEPPER_IDLE_CONTROL = 3,
-	DBG_EL_ACCEL = 4,
-	DBG_TRIGGER_COUNTERS = 5,
-	DBG_6 = 6,
-	DBG_7 = 7,
-	DBG_8 = 8,
-	DBG_9 = 9,
-	DBG_10 = 10,
-	DBG_11 = 11,
-	DBG_12 = 12,
-	DBG_13 = 13,
-	DBG_SR5_PROTOCOL = 14,
-	DBG_15 = 15,
-	DBG_16 = 16,
-	/**
-	 * See also DBG_ELECTRONIC_THROTTLE_EXTRA
-	 */
-	DBG_ELECTRONIC_THROTTLE_PID = 17,
-	DBG_EXECUTOR = 18,
-
-	DBG_19 = 19,
-	DBG_20 = 20,
-	DBG_21 = 21,
-
-	DBG_INSTANT_RPM = 22,
-	UNUSED23 = 23,
-	DBG_24 = 24,
-	DBG_25 = 25,
-	DBG_26 = 26,
-	DBG_MAP = 27,
-	DBG_METRICS = 28,
-	DBG_29 = 29,
-	DBG_ION = 30,
-	DBG_TLE8888 = 31,
-	DBG_32 = 32,
-	DBG_DWELL_METRIC = 33,
-	DBG_34 = 34,
-	DBG_35 = 35,
-	DBG_36 = 36,
-	DBG_37 = 37,
-	DBG_38 = 38,
-	DBG_ETB_AUTOTUNE = 39,
-	DBG_COMPOSITE_LOG = 40,
-	DBG_UNUSED41 = 41,
-	DBG_UNUSED_42 = 42,
-	DBG_43 = 43,
-	DBG_DYNO_VIEW = 44,
-	DBG_LOGIC_ANALYZER = 45,
-	DBG_46 = 46,
-	DBG_TCU = 47,
-	DBG_LUA = 48,
-
-} debug_mode_e;
 
 /**
  * @see http://rusefi.com/wiki/index.php?title=Manual:Software:Trigger
@@ -321,11 +235,7 @@ enum class trigger_type_e : uint32_t {
 	 * see also TT_ONE a bit below
 	 */
 	TT_ONE_PLUS_ONE = 16,
-	/**
-	 * VVT for 2JZ
-	 * three evenly spaces teeth
-	 */
-	TT_VVT_TOYOTA_3_TOOTH = 17,
+
 	// just one channel with just one tooth
 	TT_ONE = 18,
 
@@ -350,8 +260,6 @@ enum class trigger_type_e : uint32_t {
 	 * 8,2,2,2 Nissan pattern
 	 */
 	TT_NISSAN_SR20VE = 24,
-
-	TT_2JZ_3_34 = 25,
 
 	TT_ROVER_K = 26,
 
@@ -425,9 +333,6 @@ enum class trigger_type_e : uint32_t {
 
 	TT_NISSAN_MR18_CAM_VVT = 52,
 
-	// https://rusefi.com/forum/viewtopic.php?f=5&t=1912
-	TT_TRI_TACH = 53,
-
 	TT_GM_60_2_2_2 = 54,
 
 	/**
@@ -473,7 +378,6 @@ enum class trigger_type_e : uint32_t {
 	// Mitsubishi 3 cyl and 6 cyl
 	TT_36_2_1_1 = 71,
 
-
 	TT_VVT_MITSUBISHI_6G75 = 72,
 
 	TT_VVT_TOYOTA_4_1 = 73,
@@ -489,43 +393,62 @@ enum class trigger_type_e : uint32_t {
 	TT_MITSU_4G9x_CAM = 29,
 	TT_MITSU_4G63_CAM = 34,
 
-	// do not forget to edit "#define trigger_type_e_enum" line in integration/rusefi_config.txt file to propogate new value to rusefi.ini TS project
-	// do not forget to invoke "gen_config.bat" once you make changes to integration/rusefi_config.txt
-	// todo: one day a hero would integrate some of these things into Makefile in order to reduce manual magic
+	TT_VVT_MAZDA_L = 75,
+
+	TT_VVT_MIATA_NA = 76,
+
+	// Dodge Viper V10 crank: 90-degree V, one tooth per cylinder TDC on the crank wheel.
+	// Two teeth 18 degrees apart, repeated 5 times per crank revolution.
+	TT_VIPER_V10_CRANK = 77,
+
+	// Honda K24Z exhaust cam shaft, three unevenly spaced teeth
+	TT_HONDA_K24Z_CAM_3 = 78,
+
+	// Honda J-series (V6) intake cam: 6 tooth slots with 2 missing, one distinct big gap per 720 degree cycle.
+	TT_HONDA_J_CAM_6_2 = 79,
+
+	TT_UNUSED_17 = 17,
+	TT_UNUSED_25 = 25,
+	TT_UNUSED_53 = 53,
+
+	// do not forget to edit "#define trigger_type_e_enum" line in integration/fome_config.txt file to propogate new
+	// value to rusefi.ini TS project do not forget to invoke "gen_config.bat" once you make changes to
+	// integration/fome_config.txt todo: one day a hero would integrate some of these things into Makefile in order to
+	// reduce manual magic
 	//
-	// Another point: once you add a new trigger, run get_trigger_images.bat which would run fome_test.exe from unit_tests
+	// Another point: once you add a new trigger, run get_trigger_images.bat which would run fome_test.exe from
+	// unit_tests
 	//
-	TT_UNUSED = 75, // this is used if we want to iterate over all trigger types
+	TT_UNUSED = 80, // this is used if we want to iterate over all trigger types
 };
 
 typedef enum {
-	TS_DEBUG_MODE = 0,
-	TS_COMMAND_1 = 1,
-	TS_GRAB_TPS_CLOSED = 2,
-	TS_GRAB_TPS_WOT = 3,
-	TS_COMMAND_4 = 4,
-	TS_COMMAND_5 = 5,
-	TS_GRAB_PEDAL_UP = 6,
-	TS_GRAB_PEDAL_WOT = 7,
-	TS_RESET_TLE8888 = 8,
-	TS_COMMAND_9 = 9,
-	TS_WRITE_FLASH = 10,
-	TS_COMMAND_11 = 11,
-	TS_COMMAND_12 = 12,
-	TS_COMMAND_13 = 13,
-	TS_COMMAND_14 = 14,
-	TS_COMMAND_15 = 15,
-	TS_COMMAND_16 = 16,
+	TS_UNUSED_0 = 0,
+	TS_UNUSED_1 = 1,
+	TS_UNUSED_2 = 2,
+	TS_UNUSED_3 = 3,
+	TS_UNUSED_4 = 4,
+	TS_UNUSED_5 = 5,
+	TS_UNUSED_6 = 6,
+	TS_UNUSED_7 = 7,
+	TS_UNUSED_8 = 8,
+	TS_UNUSED_9 = 9,
+	TS_UNUSED_10 = 10,
+	TS_UNUSED_11 = 11,
+	TS_UNUSED_12 = 12,
+	TS_UNUSED_13 = 13,
+	TS_UNUSED_14 = 14,
+	TS_UNUSED_15 = 15,
+	TS_UNUSED_16 = 16,
 	TS_CLEAR_WARNINGS = 17,
 	TS_IGNITION_CATEGORY = 18,
 	TS_INJECTOR_CATEGORY = 19,
 	TS_X14 = 20,
-	// 0x15
 	TS_WIDEBAND = 21,
 	TS_BENCH_CATEGORY = 22,
 	TS_UNUSED_23 = 23,
 	TS_UNUSED_24 = 24,
-	TS_SOLENOID_CATEGORY = 25,
+	TS_UNUSED_25 = 25,
 	TS_UNUSED_26 = 26,
 	TS_UNUSED_27 = 27,
 	TS_UNUSED_28 = 28,
@@ -558,3 +481,33 @@ typedef enum {
 	BENCH_VVT_3_TARGET_BUMP,
 	BENCH_VVT_4_TARGET_BUMP,
 } bench_mode_e;
+
+typedef enum {
+	COMMAND_X14_UNUSED_0 = 0x00,
+	COMMAND_X14_UNUSED_1 = 0x01,
+	COMMAND_X14_UNUSED_2 = 0x02,
+	COMMAND_X14_UNUSED_3 = 0x03,
+	COMMAND_X14_UNUSED_4 = 0x04,
+	COMMAND_X14_UNUSED_5 = 0x05,
+	COMMAND_X14_GRAB_PEDAL_UP = 0x06,
+	COMMAND_X14_GRAB_PEDAL_DOWN = 0x07,
+	COMMAND_X14_RESET_TLE8888 = 0x08,
+	COMMAND_X14_UNUSED_9 = 0x09,
+	COMMAND_X14_WRITE_CONFIG = 0x0A,
+	COMMAND_X14_UNUSED_11 = 0x0B,
+	COMMAND_X14_ETB_AUTOTUNE = 0x0C,
+	COMMAND_X14_ENABLE_SELF_STIM = 0x0D,
+	COMMAND_X14_ETB_AUTO_CALIBRATE = 0x0E,
+	COMMAND_X14_DISABLE_SELF_STIM = 0x0F,
+	COMMAND_X14_ETB_AUTOTUNE_STOP = 0x10,
+	COMMAND_X14_ETB2_AUTO_CALIBRATE = 0x11,
+	COMMAND_X14_WIDEBAND_UPDATE_0 = 0x12,
+	COMMAND_X14_ENABLE_EXTERNAL_STIM = 0x13,
+	COMMAND_X14_ETB_DISABLE_JAM_DETECT = 0x14,
+	COMMAND_X14_BURN_WITHOUT_FLASH = 0x15,
+	COMMAND_X14_FORCE_RESYNC = 0x16,
+	COMMAND_X14_SPLIT_INJ = 0x17,
+	COMMAND_X14_WIDEBAND_UPDATE_1 = 0x18,
+	COMMAND_X14_WIDEBAND_UPDATE_2 = 0x19,
+	COMMAND_X14_WIDEBAND_UPDATE_3 = 0x1A,
+} command_x14_e;

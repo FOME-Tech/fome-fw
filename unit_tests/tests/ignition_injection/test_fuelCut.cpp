@@ -12,13 +12,13 @@
 using ::testing::_;
 
 // Define some helpers for not-cut and cut
-#define EXPECT_NORMAL() EXPECT_FLOAT_EQ(normalInjDuration, engine->engineState.injectionDuration)
-#define EXPECT_CUT() EXPECT_FLOAT_EQ(0, engine->engineState.injectionDuration)
+#define EXPECT_NORMAL() EXPECT_FLOAT_EQ(normalInjMass, engine->cylinders[0].getInjectionMass())
+#define EXPECT_CUT() EXPECT_FLOAT_EQ(0, engine->cylinders[0].getInjectionMass())
 
 TEST(fuelCut, coasting) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
-	EXPECT_CALL(*eth.mockAirmass, getAirmass(_, _))
-		.WillRepeatedly(Return(AirmassResult{0.1008f, 50.0f}));
+	EXPECT_CALL(*eth.mockAirmass, getAirmass(_, _)).WillRepeatedly(Return(AirmassResult{1.0f, 50.0f}));
+	engineConfiguration->stoichRatioPrimary = 10;
 
 	// configure coastingFuelCut
 	engineConfiguration->coastingFuelCutEnabled = true;
@@ -42,10 +42,11 @@ TEST(fuelCut, coasting) {
 	Sensor::setMockValue(SensorType::DriverThrottleIntent, 60);
 	// set 'running' RPM - just above RpmHigh threshold
 	Sensor::setMockValue(SensorType::Rpm, engineConfiguration->coastingFuelCutRpmHigh + 1);
+	engine->rpmCalculator.setRpmValue(engineConfiguration->coastingFuelCutRpmHigh + 1);
 	// 'advance' time (amount doesn't matter)
 	eth.moveTimeForwardUs(1000);
 
-	const float normalInjDuration = 1.5f;
+	const float normalInjMass = 0.1f;
 	/*
 	 * We need to pass through all rpm changes (high-mid-low-mid-high) because of state-machine
 	 */
@@ -73,7 +74,9 @@ TEST(fuelCut, coasting) {
 	// restore CLT
 	Sensor::setMockValue(SensorType::Clt, hotClt);
 	// And set RPM - somewhere between RpmHigh and RpmLow threshold
-	Sensor::setMockValue(SensorType::Rpm, (engineConfiguration->coastingFuelCutRpmHigh + engineConfiguration->coastingFuelCutRpmLow) / 2);
+	Sensor::setMockValue(
+			SensorType::Rpm,
+			(engineConfiguration->coastingFuelCutRpmHigh + engineConfiguration->coastingFuelCutRpmLow) / 2);
 	eth.engine.periodicFastCallback();
 
 	// Fuel cut-off is enabled - nothing should change
@@ -95,6 +98,7 @@ TEST(fuelCut, coasting) {
 
 	// Now set RPM just above RpmHigh threshold
 	Sensor::setMockValue(SensorType::Rpm, engineConfiguration->coastingFuelCutRpmHigh + 1);
+	engine->rpmCalculator.setRpmValue(engineConfiguration->coastingFuelCutRpmHigh + 1);
 	eth.engine.periodicFastCallback();
 
 	// Fuel cut-off is active again!
@@ -132,8 +136,8 @@ TEST(fuelCut, coasting) {
 
 TEST(fuelCut, delay) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
-	EXPECT_CALL(*eth.mockAirmass, getAirmass(_, _))
-		.WillRepeatedly(Return(AirmassResult{0.1008f, 50.0f}));
+	EXPECT_CALL(*eth.mockAirmass, getAirmass(_, _)).WillRepeatedly(Return(AirmassResult{1.0f, 50.0f}));
+	engineConfiguration->stoichRatioPrimary = 10;
 
 	// configure coastingFuelCut
 	engineConfiguration->coastingFuelCutEnabled = true;
@@ -160,13 +164,13 @@ TEST(fuelCut, delay) {
 	Sensor::setMockValue(SensorType::DriverThrottleIntent, 60);
 	// set 'running' RPM - just above RpmHigh threshold
 	Sensor::setMockValue(SensorType::Rpm, engineConfiguration->coastingFuelCutRpmHigh + 1);
+	engine->rpmCalculator.setRpmValue(engineConfiguration->coastingFuelCutRpmHigh + 1);
 	// 'advance' time (amount doesn't matter)
 	eth.moveTimeForwardUs(1000);
 
-	const float normalInjDuration = 1.5f;
+	const float normalInjMass = 0.1f;
 
-	extern int timeNowUs;
-	timeNowUs = 1e6;
+	setTimeNowUs(1e6);
 
 	// process
 	eth.engine.periodicFastCallback();
@@ -182,14 +186,14 @@ TEST(fuelCut, delay) {
 	EXPECT_NORMAL();
 
 	// Change nothing else, but advance time and update again
-	timeNowUs += 0.9e6;
+	advanceTimeUs(0.9e6);
 	eth.engine.periodicFastCallback();
 
 	// too soon, still no cut
 	EXPECT_NORMAL();
 
 	// Change nothing else, but advance time and update again
-	timeNowUs += 0.2e6;
+	advanceTimeUs(0.2e6);
 	eth.engine.periodicFastCallback();
 
 	// Should now be cut!
@@ -199,4 +203,211 @@ TEST(fuelCut, delay) {
 	Sensor::setMockValue(SensorType::DriverThrottleIntent, 30);
 	eth.engine.periodicFastCallback();
 	EXPECT_NORMAL();
+}
+
+TEST(fuelCut, mapTable) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	EXPECT_CALL(*eth.mockAirmass, getAirmass(_, _)).WillRepeatedly(Return(AirmassResult{1.0f, 50.0f}));
+	engineConfiguration->stoichRatioPrimary = 10;
+
+	// configure coastingFuelCut
+	engineConfiguration->coastingFuelCutEnabled = true;
+	engineConfiguration->coastingFuelCutRpmLow = 1300;
+	engineConfiguration->coastingFuelCutRpmHigh = 1500;
+	engineConfiguration->coastingFuelCutTps = 2;
+	engineConfiguration->coastingFuelCutClt = 30;
+	engineConfiguration->dfcoDelay = 0;
+	engineConfiguration->coastingFuelCutMap = 10;
+	// set cranking threshold
+	engineConfiguration->cranking.rpm = 999;
+
+	// setup MAP cutoff table
+	engineConfiguration->useTableForDfcoMap = true;
+	copyArray(config->dfcoMapRpmValuesBins, {2000, 3000, 4000, 5000});
+	copyArray(config->dfcoMapRpmValues, {50, 30, 20, 10});
+
+	// basic engine setup
+	setupSimpleTestEngineWithMafAndTT_ONE_trigger(&eth);
+
+	// set MAP above all values in the table
+	Sensor::setMockValue(SensorType::Map, 60);
+	// mock CLT - just above threshold ('hot engine')
+	Sensor::setMockValue(SensorType::Clt, engineConfiguration->coastingFuelCutClt + 1);
+	// mock TPS - throttle is opened
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 0);
+	// set 'running' RPM in the middle of two interpolation values
+	Sensor::setMockValue(SensorType::Rpm, 2500);
+	engine->rpmCalculator.setRpmValue(2500);
+	// 'advance' time (amount doesn't matter)
+	eth.moveTimeForwardUs(1000);
+
+	const float normalInjMass = 0.1f;
+
+	// MAP > threshold, expect fueling
+	eth.engine.periodicFastCallback();
+	EXPECT_NORMAL();
+
+	// Drop MAP to just above the interpolated cutoff curve
+	Sensor::setMockValue(SensorType::Map, 43);
+	eth.engine.periodicFastCallback();
+	EXPECT_NORMAL();
+
+	// Drop MAP to just below the interpolated cutoff curve
+	Sensor::setMockValue(SensorType::Map, 37);
+	eth.engine.periodicFastCallback();
+	EXPECT_CUT();
+
+	// icrease RPM such that we move above the cutoff curve
+	Sensor::setMockValue(SensorType::Rpm, 4000);
+	eth.engine.periodicFastCallback();
+	EXPECT_NORMAL();
+}
+// testing the ablity to have clutch input disable fuel cut when configured
+TEST(fuelCut, clutch) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	EXPECT_CALL(*eth.mockAirmass, getAirmass(_, _)).WillRepeatedly(Return(AirmassResult{1.0f, 50.0f}));
+	engineConfiguration->stoichRatioPrimary = 10;
+
+	// configure coastingFuelCut
+	engineConfiguration->coastingFuelCutEnabled = true;
+	engineConfiguration->coastingFuelCutRpmLow = 1300;
+	engineConfiguration->coastingFuelCutRpmHigh = 1500;
+	engineConfiguration->coastingFuelCutTps = 2;
+	engineConfiguration->coastingFuelCutClt = 30;
+	engineConfiguration->coastingFuelCutMap = 100;
+	// set cranking threshold
+	engineConfiguration->cranking.rpm = 999;
+
+	// basic engine setup
+	setupSimpleTestEngineWithMafAndTT_ONE_trigger(&eth);
+
+	// all other conditions should allow fuel cut
+	float hotClt = engineConfiguration->coastingFuelCutClt + 1;
+	Sensor::setMockValue(SensorType::Clt, hotClt);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 0);
+	Sensor::setMockValue(SensorType::Rpm, engineConfiguration->coastingFuelCutRpmHigh + 1);
+	engine->rpmCalculator.setRpmValue(engineConfiguration->coastingFuelCutRpmHigh + 1);
+	Sensor::setMockValue(SensorType::Map, 0);
+	eth.moveTimeForwardUs(1000);
+
+	const float normalInjMass = 0.1f;
+	eth.engine.periodicFastCallback();
+
+	// feature disabled, all fuel cut conditions met
+	engineConfiguration->disableFuelCutOnClutch = false;
+	setMockState(engineConfiguration->clutchUpPin, false);
+	engine->updateSwitchInputs();
+	eth.engine.periodicFastCallback();
+	EXPECT_CUT();
+
+	// feature enabled, io not configured, fuelCut should still occur
+	engineConfiguration->disableFuelCutOnClutch = true;
+	setMockState(engineConfiguration->clutchUpPin, false);
+	engine->updateSwitchInputs();
+	eth.engine.periodicFastCallback();
+	EXPECT_CUT();
+
+	// configure io, fuelCut should now be inhibited
+	engineConfiguration->clutchUpPin = Gpio::G2;
+	engineConfiguration->clutchUpPinMode = PI_PULLDOWN;
+	setMockState(engineConfiguration->clutchUpPin, false);
+	engine->updateSwitchInputs();
+	eth.engine.periodicFastCallback();
+	EXPECT_NORMAL();
+
+	// release clutch, fuel cut should now happen
+	setMockState(engineConfiguration->clutchUpPin, true);
+	engine->updateSwitchInputs();
+	eth.engine.periodicFastCallback();
+	EXPECT_CUT();
+
+	// down switch only: fuel cut is inhibited only with the pedal on the floor
+	engineConfiguration->clutchUpPin = Gpio::Unassigned;
+	engineConfiguration->clutchDownPin = Gpio::G3;
+	setMockState(engineConfiguration->clutchDownPin, false);
+	engine->updateSwitchInputs();
+	eth.engine.periodicFastCallback();
+	EXPECT_CUT();
+
+	setMockState(engineConfiguration->clutchDownPin, true);
+	engine->updateSwitchInputs();
+	eth.engine.periodicFastCallback();
+	EXPECT_NORMAL();
+
+	// clutch position sensor: inhibited as soon as the clutch leaves fully applied
+	engineConfiguration->clutchDownPin = Gpio::Unassigned;
+	engineConfiguration->clutchAppliedBelow = 15;
+	engineConfiguration->clutchReleasedAbove = 80;
+	Sensor::setMockValue(SensorType::ClutchPosition, 5);
+	engine->updateSwitchInputs();
+	eth.engine.periodicFastCallback();
+	EXPECT_CUT();
+
+	Sensor::setMockValue(SensorType::ClutchPosition, 40);
+	engine->updateSwitchInputs();
+	eth.engine.periodicFastCallback();
+	EXPECT_NORMAL();
+
+	// clutch up state from Lua
+	Sensor::setInvalidMockValue(SensorType::ClutchPosition);
+	engine->engineState.lua.clutchUpStateSet = true;
+	engine->engineState.lua.clutchUpState = false;
+	engine->updateSwitchInputs();
+	eth.engine.periodicFastCallback();
+	EXPECT_NORMAL();
+
+	engine->engineState.lua.clutchUpState = true;
+	engine->updateSwitchInputs();
+	eth.engine.periodicFastCallback();
+	EXPECT_CUT();
+}
+
+TEST(fuelCut, timingRetardRampIn) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	EXPECT_CALL(*eth.mockAirmass, getAirmass(_, _)).WillRepeatedly(Return(AirmassResult{1.0f, 50.0f}));
+
+	// configure coastingFuelCut
+	engineConfiguration->coastingFuelCutEnabled = true;
+	engineConfiguration->coastingFuelCutRpmLow = 1300;
+	engineConfiguration->coastingFuelCutRpmHigh = 1500;
+	engineConfiguration->coastingFuelCutTps = 2;
+	engineConfiguration->coastingFuelCutClt = 30;
+	engineConfiguration->coastingFuelCutMap = 100;
+	engineConfiguration->cranking.rpm = 999;
+
+	engineConfiguration->dfcoRetardDeg = 10;
+	// ramp out over 1 second - twice the duration that used to be hardcoded
+	engineConfiguration->dfcoRetardRampInTime = 1;
+
+	setupSimpleTestEngineWithMafAndTT_ONE_trigger(&eth);
+
+	// all conditions allow fuel cut
+	Sensor::setMockValue(SensorType::Clt, engineConfiguration->coastingFuelCutClt + 1);
+	Sensor::setMockValue(SensorType::Map, 0);
+	Sensor::setMockValue(SensorType::Rpm, engineConfiguration->coastingFuelCutRpmHigh + 1);
+	engine->rpmCalculator.setRpmValue(engineConfiguration->coastingFuelCutRpmHigh + 1);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 0);
+
+	auto& dfco = engine->module<DfcoController>().unmock();
+
+	// while cut, full retard
+	eth.moveTimeForwardUs(1000);
+	eth.engine.periodicFastCallback();
+	EXPECT_FLOAT_EQ(10, dfco.getTimingRetard());
+
+	// back on the throttle ends the cut and starts the ramp
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 60);
+	eth.engine.periodicFastCallback();
+
+	// a quarter through the ramp, three quarters of the retard remains
+	eth.moveTimeForwardUs(250'000);
+	EXPECT_NEAR(7.5, dfco.getTimingRetard(), 0.01);
+
+	// halfway - where the old hardcoded 0.5s ramp had already reached zero
+	eth.moveTimeForwardUs(250'000);
+	EXPECT_NEAR(5, dfco.getTimingRetard(), 0.01);
+
+	// past the end of the ramp, no retard
+	eth.moveTimeForwardUs(600'000);
+	EXPECT_FLOAT_EQ(0, dfco.getTimingRetard());
 }

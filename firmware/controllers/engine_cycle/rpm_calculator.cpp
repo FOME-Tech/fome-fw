@@ -17,10 +17,6 @@
 
 #include "trigger_central.h"
 
-#if EFI_SENSOR_CHART
-#include "sensor_chart.h"
-#endif // EFI_SENSOR_CHART
-
 #include "engine_sniffer.h"
 
 // See RpmCalculator::checkIfSpinning()
@@ -28,8 +24,22 @@
 #define NO_RPM_EVENTS_TIMEOUT_SECS 2
 #endif /* NO_RPM_EVENTS_TIMEOUT_SECS */
 
-float RpmCalculator::getRpmAcceleration() const {
-	return rpmRate;
+/**
+ * Instant RPM is only worth using if the trigger wheel has enough teeth to measure it: we want a tooth
+ * at least every 30 degrees, ie a 12 tooth crank wheel (24 teeth per engine cycle) or better.
+ */
+static constexpr size_t minTeethForInstantRpm = 24;
+
+static bool shouldUseInstantRpm() {
+	if (engineConfiguration->alwaysInstantRpm) {
+		return true;
+	}
+
+#if EFI_SHAFT_POSITION_INPUT
+	return engine->triggerCentral.triggerShape.primaryTeethPerCycle >= minTeethForInstantRpm;
+#else
+	return false;
+#endif // EFI_SHAFT_POSITION_INPUT
 }
 
 bool RpmCalculator::isStopped() const {
@@ -46,14 +56,10 @@ bool RpmCalculator::isSpinningUp() const {
 	return state == SPINNING_UP;
 }
 
-uint32_t RpmCalculator::getRevolutionCounterSinceStart(void) const {
+uint32_t RpmCalculator::getRevolutionCounterSinceStart() const {
 	return revolutionCounterSinceStart;
 }
 
-/**
- * @return -1 in case of isNoisySignal(), current RPM otherwise
- * See NOISY_RPM
- */
 float RpmCalculator::getCachedRpm() const {
 	return cachedRpmValue;
 }
@@ -73,7 +79,7 @@ static bool doesTriggerImplyOperationMode(trigger_type_e type) {
 		case trigger_type_e::TT_TOOTHED_WHEEL:
 		case trigger_type_e::TT_ONE:
 		case trigger_type_e::TT_3_1_CAM:
-		case trigger_type_e::TT_36_2_2_2:	// TODO: should this one be in this list?
+		case trigger_type_e::TT_36_2_2_2: // TODO: should this one be in this list?
 		case trigger_type_e::TT_TOOTHED_WHEEL_60_2:
 		case trigger_type_e::TT_TOOTHED_WHEEL_36_1:
 			// These modes could be either cam or crank speed
@@ -98,12 +104,10 @@ operation_mode_e RpmCalculator::getOperationMode() const {
 	}
 }
 
-
 #if EFI_SHAFT_POSITION_INPUT
 
-RpmCalculator::RpmCalculator() :
-		StoredValueSensor(SensorType::Rpm, 0)
-	{
+RpmCalculator::RpmCalculator()
+	: StoredValueSensor(SensorType::Rpm, efidur_t::zero()) {
 	assignRpmValue(0);
 }
 
@@ -142,7 +146,7 @@ void RpmCalculator::assignRpmValue(float floatRpmValue) {
 
 	cachedRpmValue = floatRpmValue;
 
-	setValidValue(floatRpmValue, 0);	// 0 for current time since RPM sensor never times out
+	setValidValue(floatRpmValue, {}); // 0 for current time since RPM sensor never times out
 	if (cachedRpmValue <= 0) {
 		oneDegreeUs = NAN;
 	} else {
@@ -159,8 +163,12 @@ void RpmCalculator::assignRpmValue(float floatRpmValue) {
 }
 
 void RpmCalculator::setRpmValue(float value) {
+	if (value > MAX_ALLOWED_RPM) {
+		value = 0;
+	}
+
 	assignRpmValue(value);
-	spinning_state_e oldState = state;
+
 	// Change state
 	if (cachedRpmValue == 0) {
 		state = STOPPED;
@@ -178,20 +186,6 @@ void RpmCalculator::setRpmValue(float value) {
 		 */
 		state = CRANKING;
 	}
-#if EFI_ENGINE_CONTROL
-	// This presumably fixes injection mode change for cranking-to-running transition.
-	// 'isSimultaneous' flag should be updated for events if injection modes differ for cranking and running.
-	if (state != oldState && engineConfiguration->crankingInjectionMode != engineConfiguration->injectionMode) {
-		// Reset the state of all injectors: when we change fueling modes, we could
-		// immediately reschedule an injection that's currently underway.  That will cause
-		// the injector's overlappingCounter to get out of sync with reality.  As the fix,
-		// every injector's state is forcibly reset just before we could cause that to happen.
-		engine->injectionEvents.resetOverlapping();
-
-		// reschedule all injection events now that we've reset them
-		engine->injectionEvents.addFuelEvents();
-	}
-#endif
 }
 
 spinning_state_e RpmCalculator::getState() const {
@@ -203,37 +197,52 @@ void RpmCalculator::onNewEngineCycle() {
 	revolutionCounterSinceStart++;
 }
 
-uint32_t RpmCalculator::getRevolutionCounterM(void) const {
+uint32_t RpmCalculator::getRevolutionCounterM() const {
 	return revolutionCounterSinceBoot;
 }
 
 void RpmCalculator::onSlowCallback() {
-	// Stop the engine if it's been too long since we got a trigger event
-	if (!engine->triggerCentral.engineMovedRecently(getTimeNowNt())) {
-		setStopSpinning();
+	if (shouldUseInstantRpm()) {
+		float rpm;
+		efitick_t lastInstantRpmTime;
+
+		{
+			chibios_rt::CriticalSectionLocker csl;
+			rpm = m_instantRpm;
+			lastInstantRpmTime = m_lastInstantRpmTime;
+		}
+
+		// Compute time since the last rpm rate update
+		auto dt = m_instantRpmDeltaTimer.getElapsedSecondsAndReset(lastInstantRpmTime);
+
+		// zero dt means instant RPM didn't update since the last slow callback
+		if (rpm == 0 || m_lastRpm == 0 || dt == 0) {
+			rpmRate = 0;
+		} else {
+			// Compute change in RPM
+			auto dRpm = rpm - m_lastRpm;
+			rpmRate = dRpm / dt;
+		}
+
+		m_lastRpm = rpm;
 	}
-}
-
-void RpmCalculator::setStopped() {
-	revolutionCounterSinceStart = 0;
-
-	rpmRate = 0;
-
-	if (cachedRpmValue != 0) {
-		assignRpmValue(0);
-		efiPrintf("engine stopped");
-	}
-	state = STOPPED;
 }
 
 void RpmCalculator::setStopSpinning() {
 	isSpinning = false;
-	setStopped();
+	revolutionCounterSinceStart = 0;
+	rpmRate = 0;
+
+	if (cachedRpmValue != 0) {
+		assignRpmValue(0);
+	}
+	state = STOPPED;
 }
 
 void RpmCalculator::setSpinningUp(efitick_t nowNt) {
-	if (!engineConfiguration->isFasterEngineSpinUpEnabled)
+	if (!engineConfiguration->isFasterEngineSpinUpEnabled) {
 		return;
+	}
 	// Only a completely stopped and non-spinning engine can enter the spinning-up state.
 	if (isStopped() && !isSpinning) {
 		state = SPINNING_UP;
@@ -253,79 +262,67 @@ void RpmCalculator::setSpinningUp(efitick_t nowNt) {
  * updated here.
  * This callback is invoked on interrupt thread.
  */
-void rpmShaftPositionCallback(trigger_event_e ckpSignalType,
-		uint32_t trgEventIndex, efitick_t nowNt) {
+void rpmShaftPositionCallback(uint32_t trgEventIndex, const EnginePhaseInfo& phaseInfo) {
+	bool useInstantRpm = shouldUseInstantRpm();
 
-	bool alwaysInstantRpm = engineConfiguration->alwaysInstantRpm;
-
-	RpmCalculator *rpmState = &engine->rpmCalculator;
+	auto& rpmState = engine->rpmCalculator;
+	auto& tc = engine->triggerCentral;
 
 	if (trgEventIndex == 0) {
-		if (HAVE_CAM_INPUT()) {
-			engine->triggerCentral.validateCamVvtCounters();
-		}
+		bool hadRpmRecently = rpmState.checkIfSpinning(phaseInfo.timestamp);
 
-
-		bool hadRpmRecently = rpmState->checkIfSpinning(nowNt);
-
-		float periodSeconds = engine->rpmCalculator.lastTdcTimer.getElapsedSecondsAndReset(nowNt);
+		float periodSeconds = rpmState.lastTdcTimer.getElapsedSecondsAndReset(phaseInfo.timestamp);
 
 		if (hadRpmRecently) {
-		/**
-		 * Four stroke cycle is two crankshaft revolutions
-		 *
-		 * We always do '* 2' because the event signal is already adjusted to 'per engine cycle'
-		 * and each revolution of crankshaft consists of two engine cycles revolutions
-		 *
-		 */
-			if (!alwaysInstantRpm) {
+			/**
+			 * Four stroke cycle is two crankshaft revolutions
+			 *
+			 * We always do '* 2' because the event signal is already adjusted to 'per engine cycle'
+			 * and each revolution of crankshaft consists of two engine cycles revolutions
+			 *
+			 */
+			if (!useInstantRpm) {
 				if (periodSeconds == 0) {
-					rpmState->setRpmValue(NOISY_RPM);
-					rpmState->rpmRate = 0;
+					rpmState.setRpmValue(0);
+					rpmState.rpmRate = 0;
 				} else {
-					int mult = (int)getEngineCycle(getEngineRotationState()->getOperationMode()) / 360;
+					float mult = getEngineCycle(getEngineRotationState()->getOperationMode()) / 360;
 					float rpm = 60 * mult / periodSeconds;
 
-					auto rpmDelta = rpm - rpmState->previousRpmValue;
-					rpmState->rpmRate = rpmDelta / (mult * periodSeconds);
+					auto rpmDelta = rpm - rpmState.previousRpmValue;
+					rpmState.rpmRate = rpmDelta / (mult * periodSeconds);
 
-					rpmState->setRpmValue(rpm > UNREALISTIC_RPM ? NOISY_RPM : rpm);
+					rpmState.setRpmValue(rpm);
 				}
 			}
 		} else {
 			// we are here only once trigger is synchronized for the first time
 			// while transitioning  from 'spinning' to 'running'
-			engine->triggerCentral.instantRpm.movePreSynchTimestamps();
+			tc.instantRpm.movePreSynchTimestamps();
 		}
 
-		rpmState->onNewEngineCycle();
+		rpmState.onNewEngineCycle();
 	}
-
-#if EFI_SENSOR_CHART
-	// this 'index==0' case is here so that it happens after cycle callback so
-	// it goes into sniffer report into the first position
-	if (getEngineState()->sensorChartMode == SC_TRIGGER) {
-		angle_t crankAngle = engine->triggerCentral.getCurrentEnginePhase(nowNt).value_or(0);
-		int signal = 1000 * ckpSignalType + trgEventIndex;
-		scAddData(crankAngle, signal);
-	}
-#endif /* EFI_SENSOR_CHART */
 
 	// Always update instant RPM even when not spinning up
-	engine->triggerCentral.instantRpm.updateInstantRpm(
-			engine->triggerCentral.triggerState.currentCycle.current_index,
+	tc.instantRpm.updateInstantRpm(tc.triggerShape, &tc.triggerFormDetails, trgEventIndex, phaseInfo);
 
-		engine->triggerCentral.triggerShape, &engine->triggerCentral.triggerFormDetails,
-		trgEventIndex, nowNt);
+	float instantRpm = tc.instantRpm.getInstantRpm();
+	rpmState.storeInstantRpm(useInstantRpm, instantRpm, phaseInfo.timestamp);
+}
 
-	float instantRpm = engine->triggerCentral.instantRpm.getInstantRpm();
-	if (alwaysInstantRpm) {
-		rpmState->setRpmValue(instantRpm);
-	} else if (rpmState->isSpinningUp()) {
-		rpmState->assignRpmValue(instantRpm);
-#if 0
-		efiPrintf("** RPM: idx=%d sig=%d iRPM=%d", trgEventIndex, ckpSignalType, instantRpm);
-#endif
+void RpmCalculator::storeInstantRpm(bool useInstantRpm, float instantRpm, efitick_t timestamp) {
+	if (useInstantRpm) {
+		setRpmValue(instantRpm);
+	} else if (isSpinningUp()) {
+		assignRpmValue(instantRpm);
+	}
+
+	{
+		chibios_rt::CriticalSectionLocker csl;
+
+		m_instantRpm = instantRpm;
+		m_lastInstantRpmTime = timestamp;
 	}
 }
 
@@ -333,30 +330,31 @@ float RpmCalculator::getSecondsSinceEngineStart(efitick_t nowNt) const {
 	return engineStartTimer.getElapsedSeconds(nowNt);
 }
 
-
 /**
- * This callback has nothing to do with actual engine control, it just sends a Top Dead Center mark to the rusEfi console
- * digital sniffer.
+ * This callback has nothing to do with actual engine control, it just sends a Top Dead Center mark to the rusEfi
+ * console digital sniffer.
  */
-static void onTdcCallback(void *) {
+static void onTdcCallback(void*) {
 #if EFI_UNIT_TEST
 	if (!engine->needTdcCallback) {
 		return;
 	}
 #endif /* EFI_UNIT_TEST */
 
-	int rpm = Sensor::getOrZero(SensorType::Rpm);
-	addEngineSnifferTdcEvent(rpm);
+	float rpm = Sensor::getOrZero(SensorType::Rpm);
+
+	auto nowNt = getTimeNowNt();
+
+	addEngineSnifferTdcEvent(nowNt, rpm);
 #if EFI_TOOTH_LOGGER
-	LogTriggerTopDeadCenter(getTimeNowNt());
+	LogTriggerTopDeadCenter(nowNt);
 #endif /* EFI_TOOTH_LOGGER */
 }
 
 /**
  * This trigger callback schedules the actual physical TDC callback in relation to trigger synchronization point.
  */
-void tdcMarkCallback(
-		uint32_t trgEventIndex, efitick_t edgeTimestamp) {
+void tdcMarkCallback(uint32_t trgEventIndex, efitick_t edgeTimestamp) {
 	bool isTriggerSynchronizationPoint = trgEventIndex == 0;
 	if (isTriggerSynchronizationPoint && getTriggerCentral()->isEngineSnifferEnabled) {
 
@@ -366,12 +364,11 @@ void tdcMarkCallback(
 		}
 #endif // EFI_UNIT_TEST
 
-
 		// two instances of scheduling_s are needed to properly handle event overlap
 		int revIndex2 = getRevolutionCounter() % 2;
-		int rpm = Sensor::getOrZero(SensorType::Rpm);
+		float rpm = Sensor::getOrZero(SensorType::Rpm);
 		// todo: use tooth event-based scheduling, not just time-based scheduling
-		if (isValidRpm(rpm)) {
+		if (rpm != 0) {
 			angle_t tdcPosition = tdcPosition();
 			// we need a positive angle offset here
 			wrapAngle(tdcPosition, "tdcPosition", ObdCode::CUSTOM_ERR_6553);
@@ -385,25 +382,24 @@ void tdcMarkCallback(
  * The callback would be executed once after the duration of time which
  * it takes the crankshaft to rotate to the specified angle.
  */
-efitick_t scheduleByAngle(scheduling_s *timer, efitick_t edgeTimestamp, angle_t angle,
-		action_s action) {
+efitick_t getTimeAfterAngle(efitick_t edgeTimestamp, angle_t angle) {
 	float delayUs = engine->rpmCalculator.oneDegreeUs * angle;
 
-    // 'delayNt' is below 10 seconds here so we use 32 bit type for performance reasons
+	// 'delayNt' is below 10 seconds here so we use 32 bit type for performance reasons
 	int32_t delayNt = USF2NT(delayUs);
-	efitick_t delayedTime = edgeTimestamp + delayNt;
+	return edgeTimestamp + efidur_t{delayNt};
+}
 
-	engine->executor.scheduleByTimestampNt("angle", timer, delayedTime, action);
+efitick_t scheduleByAngle(scheduling_s* timer, efitick_t edgeTimestamp, angle_t angle, action_s action) {
+	efitick_t delayedTime = getTimeAfterAngle(edgeTimestamp, angle);
+
+	engine->scheduler.schedule("angle", timer, delayedTime, action);
 
 	return delayedTime;
 }
 
 #else
-RpmCalculator::RpmCalculator() :
-		StoredValueSensor(SensorType::Rpm, 0)
-{
-
-}
+RpmCalculator::RpmCalculator()
+	: StoredValueSensor(SensorType::Rpm, 0) {}
 
 #endif /* EFI_SHAFT_POSITION_INPUT */
-

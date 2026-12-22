@@ -2,28 +2,26 @@
 
 #include "shutdown_controller.h"
 
-#include <cstdint>
-
 // Keep this list in sync with fuelIgnCutCodeList in tunerstudio.template.ini!
 enum class ClearReason : uint8_t {
-	None, // 0
-	Fatal,
-	Settings,
-	HardLimit, // 3
-	FaultRevLimit,
-	BoostCut, // 5
-	OilPressure,
-	StopRequested, // 7
-	EtbProblem, // 8
-	LaunchCut, // 9
-	InjectorDutyCycle, // 10
-	FloodClear, // 11
-	EnginePhase, // 12
-	KickStart, // 13
-	IgnitionOff, // 14
-	Lua, // 15
-	ACR, // 16 - Harley Automatic Compression Release
-	LambdaProtection, // 17
+	None = 0,
+	Fatal = 1,
+	Settings = 2,
+	HardLimit = 3,
+	FaultRevLimit = 4,
+	BoostCut = 5,
+	OilPressure = 6,
+	StopRequested = 7,
+	EtbProblem = 8,
+	LaunchCut = 9,
+	InjectorDutyCycle = 10,
+	FloodClear = 11,
+	EnginePhase = 12,
+	// 13 unused
+	IgnitionOff = 14,
+	Lua = 15,
+	ACR = 16,
+	LambdaProtection = 17,
 
 	// Keep this list in sync with fuelIgnCutCodeList in tunerstudio.template.ini!
 	// todo: add a code generator between ClearReason and fuelIgnCutCodeList in tunerstudio.template.ini
@@ -35,20 +33,24 @@ enum class TpsState : uint8_t {
 	TpsError,
 	PpsError, // 3
 	IntermittentTps,
-	PidJitter,
+	UnusedCode5,
 	Lua, // 6
-	Manual,
+	UnusedCode7,
 	NotConfigured,
 	Redundancy, // 9
 	IntermittentPps,
+	Jammed, // 11
+	Limp,
 	// keep this list in sync with etbCutCodeList in tunerstudio.template.ini!
 };
 
 // Only allows clearing the value, but never resetting it.
 class Clearable {
 public:
-	Clearable() : m_value(true) {}
-	Clearable(bool value) : m_value(value) {
+	Clearable()
+		: m_value(true) {}
+	Clearable(bool value)
+		: m_value(value) {
 		if (!m_value) {
 			m_clearReason = ClearReason::Settings;
 		}
@@ -91,7 +93,7 @@ public:
 		return test(value > rising, value < falling);
 	}
 
-	bool test (bool risingCondition, bool fallingCondition) {
+	bool test(bool risingCondition, bool fallingCondition) {
 		if (risingCondition) {
 			m_state = true;
 		} else if (fallingCondition) {
@@ -110,7 +112,7 @@ public:
 	ShutdownController shutdownController;
 
 	// This is called from periodicFastCallback to update internal state
-	void updateState(int rpm, efitick_t nowNt);
+	void updateState(float rpm, efitick_t nowNt);
 
 	void onFastCallback() override;
 	void onIgnitionStateChanged(bool ignitionOn) override;
@@ -130,14 +132,26 @@ public:
 	void fatalError();
 
 private:
-	void setFaultRevLimit(int limit);
+	bool isHardRevLimit(float rpm);
+
+	void setFaultRevLimit(uint32_t limit);
+
+	void updateCutsHarleyAcr(Clearable& allowFuel);
+	void updateCutsHardRevLimit(float rpm, Clearable& allowFuel, Clearable& allowSpark);
+	void updateCutsEngineSync(Clearable& allowFuel, Clearable& allowSpark);
+	void updateCutsOilPressure(float rpm, efitick_t nowNt, Clearable& allowFuel);
+	void updateCutsBoostCut(Clearable& allowFuel);
+	void updateCutsInjectorDuty(float rpm, efitick_t nowNt, Clearable& allowFuel);
+	void updateCutsFloodClear(Clearable& allowFuel);
 
 	Hysteresis m_revLimitHysteresis;
 	Hysteresis m_boostCutHysteresis;
 	Hysteresis m_injectorDutyCutHysteresis;
 
+	float m_hardRevLimit = 0;
+
 	// Start with no fault rev limit
-	int32_t m_faultRevLimit = INT32_MAX;
+	uint32_t m_faultRevLimit = UINT32_MAX;
 
 	Clearable m_allowEtb;
 	Clearable m_allowInjection;
@@ -148,6 +162,10 @@ private:
 	Clearable m_transientAllowIgnition = true;
 
 	bool m_hadOilPressureAfterStart = false;
+	// The after start oil pressure check has been made (once, at the timeout)
+	bool m_checkedOilPressureAfterStart = false;
+	// ...and it failed: cut fuel until the engine stops
+	bool m_noOilPressureAfterStart = false;
 
 	// Ignition switch state
 	bool m_ignitionOn = false;
@@ -157,8 +175,9 @@ private:
 
 	// Tracks how long injector duty has been over the sustained limit
 	Timer m_injectorDutySustainedTimer;
+
+	// Tracks how long oil pressure has been below threshold
+	Timer m_lowOilPressureTimer;
 };
 
-LimpManager * getLimpManager();
-
-
+LimpManager* getLimpManager();

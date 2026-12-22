@@ -9,17 +9,15 @@
 
 #include "pch.h"
 
-
 #include "speed_density.h"
 #include "fuel_math.h"
-#include "advance_map.h"
 #include "closed_loop_fuel.h"
 #include "launch_control.h"
 #include "injector_model.h"
 #include "tunerstudio.h"
 #include "gitversion.h"
 
-#if ! EFI_UNIT_TEST
+#if !EFI_UNIT_TEST
 #include "status_loop.h"
 #endif
 
@@ -78,30 +76,24 @@ bool WarningCodeState::isWarningNow(ObdCode code) const {
 }
 
 EngineState::EngineState() {
-	timeSinceLastTChargeK = getTimeNowNt();
-}
-
-void EngineState::updateSlowSensors() {
+	timeSinceLastTChargeK.reset(getTimeNowNt());
 }
 
 void EngineState::periodicFastCallback() {
 	ScopePerf perf(PE::EngineStatePeriodicFastCallback);
 
 #if EFI_ENGINE_CONTROL
-	if (!engine->slowCallBackWasInvoked) {
-		warning(ObdCode::CUSTOM_SLOW_NOT_INVOKED, "Slow not invoked yet");
-	}
 	efitick_t nowNt = getTimeNowNt();
-	
-	if (engine->rpmCalculator.isCranking()) {
+	bool isCranking = engine->rpmCalculator.isCranking();
+	float rpm = Sensor::getOrZero(SensorType::Rpm);
+
+	if (isCranking) {
 		crankingTimer.reset(nowNt);
 	}
 
 	engine->fuelComputer.running.timeSinceCrankingInSecs = crankingTimer.getElapsedSeconds(nowNt);
 
-	int rpm = Sensor::getOrZero(SensorType::Rpm);
-	engine->ignitionState.sparkDwell = engine->ignitionState.getSparkDwell(rpm);
-	engine->ignitionState.dwellAngle = cisnan(rpm) ? NAN :  engine->ignitionState.sparkDwell / getOneDegreeTimeMs(rpm);
+	engine->ignitionState.updateDwell(rpm, isCranking);
 
 	// todo: move this into slow callback, no reason for IAT corr to be here
 	engine->fuelComputer.running.intakeTemperatureCoefficient = getIatFuelCorrection();
@@ -111,94 +103,154 @@ void EngineState::periodicFastCallback() {
 	engine->module<DfcoController>()->update();
 
 	// post-cranking fuel enrichment.
-	// for compatibility reasons, apply only if the factor is greater than unity (only allow adding fuel)
-	if (engineConfiguration->postCrankingFactor > 1.0f) {
-		// use interpolation for correction taper
-		engine->fuelComputer.running.postCrankingFuelCorrection = interpolateClamped(0.0f, engineConfiguration->postCrankingFactor,
-			engineConfiguration->postCrankingDurationSec, 1.0f, engine->fuelComputer.running.timeSinceCrankingInSecs);
-	} else {
-		engine->fuelComputer.running.postCrankingFuelCorrection = 1.0f;
-	}
+	if (engineConfiguration->postCrankingFuelUseTable) {
+		float postCrankingCorr = interpolate3d(
+				config->postCrankingEnrichTable,
+				config->postCrankingEnrichTempBins,
+				Sensor::getOrZero(SensorType::Clt),
+				config->postCrankingEnrichRuntimeBins,
+				engine->fuelComputer.running.timeSinceCrankingInSecs);
 
-	engine->ignitionState.cltTimingCorrection = getCltTimingCorrection();
+		engine->fuelComputer.running.postCrankingFuelCorrection = std::clamp<float>(postCrankingCorr, 1, 5);
+	} else {
+		// for compatibility reasons, apply only if the factor is greater than unity (only allow adding fuel)
+		if (engineConfiguration->postCrankingFactor > 1.0f) {
+			// use interpolation for correction taper
+			engine->fuelComputer.running.postCrankingFuelCorrection = interpolateClamped(
+					0.0f,
+					engineConfiguration->postCrankingFactor,
+					engineConfiguration->postCrankingDurationSec,
+					1.0f,
+					engine->fuelComputer.running.timeSinceCrankingInSecs);
+		} else {
+			engine->fuelComputer.running.postCrankingFuelCorrection = 1.0f;
+		}
+	}
 
 	baroCorrection = getBaroCorrection();
 
 	auto tps = Sensor::get(SensorType::Tps1);
 	updateTChargeK(rpm, tps.value_or(0));
 
-	float untrimmedInjectionMass = getInjectionMass(rpm) * engine->engineState.lua.fuelMult + engine->engineState.lua.fuelAdd;
+	float cycleFuelMass =
+			getCycleInjectionMass(rpm, isCranking) * engine->engineState.lua.fuelMult + engine->engineState.lua.fuelAdd;
 	auto clResult = fuelClosedLoopCorrection();
 
+	{
+		float injectionFuelMass = cycleFuelMass * getInjectionModeDurationMultiplier(getCurrentInjectionMode());
+
+		injectionStage2Fraction = getStage2InjectionFraction(rpm, engine->fuelComputer.afrTableYAxis);
+		float stage2InjectionMass = injectionFuelMass * injectionStage2Fraction;
+		float stage1InjectionMass = injectionFuelMass - stage2InjectionMass;
+
+		// Store the pre-wall wetting injection duration for scheduling purposes only, not the actual injection duration
+		engine->engineState.injectionDuration =
+				engine->module<InjectorModelPrimary>()->getInjectionDuration(stage1InjectionMass);
+		engine->engineState.injectionDurationStage2 =
+				engineConfiguration->enableStagedInjection
+						? engine->module<InjectorModelSecondary>()->getInjectionDuration(stage2InjectionMass)
+						: 0;
+	}
+
 	float fuelLoad = getFuelingLoad();
-
-	injectionStage2Fraction = getStage2InjectionFraction(rpm, fuelLoad);
-	float stage2InjectionMass = untrimmedInjectionMass * injectionStage2Fraction;
-	float stage1InjectionMass = untrimmedInjectionMass - stage2InjectionMass;
-
-	// Store the pre-wall wetting injection duration for scheduling purposes only, not the actual injection duration
-	engine->engineState.injectionDuration = engine->module<InjectorModelPrimary>()->getInjectionDuration(stage1InjectionMass);
-	engine->engineState.injectionDurationStage2 =
-		engineConfiguration->enableStagedInjection
-		? engine->module<InjectorModelSecondary>()->getInjectionDuration(stage2InjectionMass)
-		: 0;
-
 	injectionOffset = getInjectionOffset(rpm, fuelLoad);
 	engine->lambdaMonitor.update(rpm, fuelLoad);
 
-	float advance = getAdvance(rpm, ignitionLoad) * engine->ignitionState.luaTimingMult + engine->ignitionState.luaTimingAdd;
+	engine->ignitionState.updateAdvanceCorrections(ignitionLoad);
+	float untrimmedAdvance =
+			engine->ignitionState.getAdvance(rpm, ignitionLoad, isCranking) * engine->ignitionState.luaTimingMult +
+			engine->ignitionState.luaTimingAdd;
+
+	// Torque-reduction controller: pull timing and arm cylinder cut to bring delivered
+	// torque down to the requested reduction.
+	untrimmedAdvance -= engine->torqueReductionController.update();
 
 	// that's weird logic. also seems broken for two stroke?
-	engine->outputChannels.ignitionAdvance = (float)(advance > FOUR_STROKE_CYCLE_DURATION / 2 ? advance - FOUR_STROKE_CYCLE_DURATION : advance);
+	engine->outputChannels.ignitionAdvance =
+			(float)(untrimmedAdvance > FOUR_STROKE_CYCLE_DURATION / 2 ? untrimmedAdvance - FOUR_STROKE_CYCLE_DURATION
+																	  : untrimmedAdvance);
 
 	// compute per-bank fueling
 	for (size_t i = 0; i < STFT_BANK_COUNT; i++) {
-		float corr = clResult.banks[i];
-		engine->stftCorrection[i] = corr;
+		engine->stftCorrection[i] = clResult.banks[i];
 	}
 
+	PreparedTable3DInterpolation fuelTrimInterpolation(
+			config->fuelTrimLoadBins, fuelLoad, config->fuelTrimRpmBins, rpm);
+	PreparedTable3DInterpolation ignitionTrimInterpolation(
+			config->ignTrimLoadBins, ignitionLoad, config->ignTrimRpmBins, rpm);
+
 	// Now apply that to per-cylinder fueling and timing
-	for (size_t i = 0; i < engineConfiguration->cylindersCount; i++) {
+	for (size_t i = 0; i < engine->engineState.cylinderCount; i++) {
 		uint8_t bankIndex = engineConfiguration->cylinderBankSelect[i];
 		auto bankTrim = engine->stftCorrection[bankIndex];
-		auto cylinderTrim = getCylinderFuelTrim(i, rpm, fuelLoad);
+		auto cylinderTrim = getCylinderFuelTrim(i, fuelTrimInterpolation);
 
 		// Apply both per-bank and per-cylinder trims
-		engine->engineState.injectionMass[i] = untrimmedInjectionMass * bankTrim * cylinderTrim;
+		engine->cylinders[i].setInjectionMass(cycleFuelMass * bankTrim * cylinderTrim);
 
-		timingAdvance[i] = advance + getCylinderIgnitionTrim(i, rpm, ignitionLoad);
+		engine->cylinders[i].setIgnitionTimingBtdc(
+				untrimmedAdvance + getCylinderIgnitionTrim(i, ignitionTrimInterpolation));
 	}
 
 	shouldUpdateInjectionTiming = getInjectorDutyCycle(rpm) < 90;
-
-	// TODO: calculate me from a table!
-	trailingSparkAngle = engineConfiguration->trailingSparkAngle;
+	trailingSparkAngle = interpolate3d(
+			config->trailingIgnitionTable,
+			config->trailingIgnitionLoadBins,
+			ignitionLoad,
+			config->trailingIgnitionRpmBins,
+			rpm);
 
 	multispark.count = getMultiSparkCount(rpm);
 
 #if EFI_LAUNCH_CONTROL
 	engine->launchController.update();
-#endif //EFI_LAUNCH_CONTROL
+#endif // EFI_LAUNCH_CONTROL
 
 #if EFI_ANTILAG_SYSTEM
 	engine->antilagController.update();
-#endif //EFI_ANTILAG_SYSTEM
+#endif // EFI_ANTILAG_SYSTEM
 #endif // EFI_ENGINE_CONTROL
 }
 
-void EngineState::updateTChargeK(int rpm, float tps) {
+void EngineState::updateTChargeK(float rpm, float tps) {
 #if EFI_ENGINE_CONTROL
 	float newTCharge = engine->fuelComputer.getTCharge(rpm, tps);
-	// convert to microsecs and then to seconds
-	efitick_t curTime = getTimeNowNt();
-	float secsPassed = (float)NT2US(curTime - timeSinceLastTChargeK) / US_PER_SECOND_F;
-	if (!cisnan(newTCharge)) {
+	if (!std::isnan(newTCharge)) {
 		// control the rate of change or just fill with the initial value
-		sd.tCharge = (sd.tChargeK == 0) ? newTCharge : limitRateOfChange(newTCharge, sd.tCharge, engineConfiguration->tChargeAirIncrLimit, engineConfiguration->tChargeAirDecrLimit, secsPassed);
-		sd.tChargeK = convertCelsiusToKelvin(sd.tCharge);
-		timeSinceLastTChargeK = curTime;
+		efitick_t nowNt = getTimeNowNt();
+		float secsPassed = timeSinceLastTChargeK.getElapsedSeconds(nowNt);
+		float newTChargeK = convertCelsiusToKelvin(newTCharge);
+
+		// The limiter's state must be the full precision float: sd.tCharge is a scaled integer, so small steps would
+		// round away and the estimate would never move
+		sd.tChargeK = (sd.tChargeK == 0) ? newTChargeK
+										 : limitRateOfChange(
+												   newTChargeK,
+												   sd.tChargeK,
+												   engineConfiguration->tChargeAirIncrLimit,
+												   engineConfiguration->tChargeAirDecrLimit,
+												   secsPassed);
+
+		// Only for display/logging
+		sd.tCharge = convertKelvinToCelcius(sd.tChargeK);
+		timeSinceLastTChargeK.reset(nowNt);
 	}
 #endif
+}
+
+void EngineState::updateSplitInjection() {
+	if (!requestSplitInjection) {
+		doSplitInjection = false;
+		return;
+	}
+
+	// toggle every 2 seconds
+	if (splitInjectionTimer.hasElapsedSec(2)) {
+		splitInjectionTimer.reset();
+
+		doSplitInjection ^= true;
+	}
 }
 
 void TriggerConfiguration::update() {
@@ -214,33 +266,71 @@ bool PrimaryTriggerConfiguration::isVerboseTriggerSynchDetails() const {
 	return engineConfiguration->verboseTriggerSynchDetails;
 }
 
+vvt_mode_e VvtTriggerConfiguration::getVvtMode() const {
+	return engineConfiguration->vvtMode[m_index];
+}
+
+bool VvtTriggerConfiguration::needsTriggerDecoder() const {
+	auto mode = getVvtMode();
+
+	return mode != VVT_INACTIVE && mode != VVT_TOYOTA_3_TOOTH && mode != VVT_HONDA_K_INTAKE && mode != VVT_MAP_V_TWIN &&
+		   mode != VVT_SINGLE_TOOTH;
+}
+
+// VVT decoding uses "normal" trigger shapes for decoding but is configured separately.
+// This maps from vvt_mode_e -> trigger_type_e (for supported shapes)
+static trigger_type_e getVvtTriggerType(vvt_mode_e vvtMode) {
+	switch (vvtMode) {
+		case VVT_INACTIVE:
+			return trigger_type_e::TT_ONE;
+		case VVT_MIATA_NB:
+			return trigger_type_e::TT_VVT_MIATA_NB;
+		case VVT_MIATA_NA:
+			return trigger_type_e::TT_VVT_MIATA_NA;
+		case VVT_BOSCH_QUICK_START:
+			return trigger_type_e::TT_VVT_BOSCH_QUICK_START;
+		case VVT_HONDA_K_EXHAUST:
+			return trigger_type_e::TT_HONDA_K_CAM_4_1;
+		case VVT_HONDA_K24Z_EXHAUST:
+			return trigger_type_e::TT_HONDA_K24Z_CAM_3;
+		case VVT_FORD_ST170:
+			return trigger_type_e::TT_FORD_ST170;
+		case VVT_BARRA_3_PLUS_1:
+			return trigger_type_e::TT_VVT_BARRA_3_PLUS_1;
+		case VVT_MAZDA_SKYACTIV:
+			return trigger_type_e::TT_VVT_MAZDA_SKYACTIV;
+		case VVT_MAZDA_L:
+			return trigger_type_e::TT_VVT_MAZDA_L;
+		case VVT_NISSAN_VQ:
+			return trigger_type_e::TT_VVT_NISSAN_VQ35;
+		case VVT_TOYOTA_4_1:
+			return trigger_type_e::TT_VVT_TOYOTA_4_1;
+		case VVT_MITSUBISHI_3A92:
+			return trigger_type_e::TT_VVT_MITSUBISHI_3A92;
+		case VVT_MITSUBISHI_6G75:
+		case VVT_NISSAN_MR:
+			return trigger_type_e::TT_NISSAN_MR18_CAM_VVT;
+		case VVT_MITSUBISHI_4G9x:
+			return trigger_type_e::TT_MITSU_4G9x_CAM;
+		case VVT_MITSUBISHI_4G63:
+			return trigger_type_e::TT_MITSU_4G63_CAM;
+		case VVT_HONDA_J_6_2:
+			return trigger_type_e::TT_HONDA_J_CAM_6_2;
+		default:
+			firmwareError("getVvtTriggerType for %s", getVvt_mode_e(vvtMode));
+			return trigger_type_e::TT_ONE; // we have to return something for the sake of -Werror=return-type
+	}
+}
+
 trigger_config_s VvtTriggerConfiguration::getType() const {
+	if (!needsTriggerDecoder()) {
+		return {trigger_type_e::TT_UNUSED, 0, 0};
+	}
+
 	// Convert from VVT type to trigger_config_s
-	return { getVvtTriggerType(engineConfiguration->vvtMode[m_index]), 0, 0 };
+	return {getVvtTriggerType(getVvtMode()), 0, 0};
 }
 
 bool VvtTriggerConfiguration::isVerboseTriggerSynchDetails() const {
 	return engineConfiguration->verboseVVTDecoding;
-}
-
-bool isLockedFromUser() {
-	int lock = engineConfiguration->tuneHidingKey;
-	bool isLocked = lock > 0;
-	if (isLocked) {
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "password protected");
-	}
-	return isLocked;
-}
-
-void unlockEcu(int password) {
-	if (password != engineConfiguration->tuneHidingKey) {
-		efiPrintf("Nope rebooting...");
-#if EFI_PROD_CODE
-		scheduleReboot();
-#endif // EFI_PROD_CODE
-	} else {
-		efiPrintf("Unlocked! Burning...");
-		engineConfiguration->tuneHidingKey = 0;
-		requestBurn();
-	}
 }

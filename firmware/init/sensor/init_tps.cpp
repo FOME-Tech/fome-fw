@@ -3,7 +3,6 @@
 #include "adc_subscription.h"
 #include "functional_sensor.h"
 #include "redundant_sensor.h"
-#include "redundant_ford_tps.h"
 #include "proxy_sensor.h"
 #include "linear_func.h"
 #include "tps.h"
@@ -25,24 +24,31 @@ class FuncSensPair {
 public:
 	FuncSensPair(float divideInput, SensorType type)
 		: m_func(divideInput)
-		, m_sens(type, MS2NT(10))
-	{
+		, m_sens(type, MS2NT(10)) {
 		m_sens.setFunction(m_func);
 	}
 
 	bool init(const TpsConfig& cfg) {
-		// If the configuration was invalid, don't continue to configure the sensor
-		if (!configure(cfg)) {
+		if (!isAdcChannelValid(cfg.channel)) {
 			return false;
 		}
 
+		// Always subscribe and register so raw voltage is available
 		AdcSubscription::SubscribeSensor(m_sens, cfg.channel, 200);
+		m_sens.Register();
 
-		return m_sens.Register();
+		// Configure the conversion function - may fail for bad calibration
+		return configure(cfg);
 	}
 
-	void deinit() {
-		AdcSubscription::UnsubscribeSensor(m_sens);
+	// Releases the sensor, unless it stays on the same channel
+	void deinit(adc_channel_e newChannel) {
+		AdcSubscription::UnsubscribeSensor(m_sens, newChannel);
+
+		if (!isAdcChannelValid(newChannel)) {
+			AdcSubscription::UnsubscribeSensor(m_sens);
+			m_sens.unregister();
+		}
 	}
 
 	SensorType type() const {
@@ -55,35 +61,27 @@ public:
 
 private:
 	bool configure(const TpsConfig& cfg) {
-		// Only configure if we have a channel
-		if (!isAdcChannelValid(cfg.channel)) {
-#if EFI_UNIT_TEST
-	printf("Configured NO hardware %s\n", name());
-#endif
-			return false;
-		}
-
 		float scaledClosed = cfg.closed / m_func.getDivideInput();
 		float scaledOpen = cfg.open / m_func.getDivideInput();
 
-		float split = absF(scaledOpen - scaledClosed);
+		float split = std::abs(scaledOpen - scaledClosed);
 
 		// If the voltage for closed vs. open is very near, something is wrong with your calibration
 		if (split < 0.5f) {
-			firmwareError(ObdCode::OBD_TPS_Configuration, "\"%s\" problem: open %.2f/closed %.2f cal values are too close together. Check your calibration and wiring!", name(),
+			firmwareError(
+					ObdCode::OBD_TPS_Configuration,
+					"\"%s\" problem: open %.2f/closed %.2f cal values are too close together. Check your calibration "
+					"and wiring!",
+					name(),
 					cfg.open,
 					cfg.closed);
 			return false;
 		}
 
-		m_func.configure(
-			cfg.closed, 0,
-			cfg.open, 100, 
-			cfg.min, cfg.max
-		);
+		m_func.configure(cfg.closed, 0, cfg.open, 100, cfg.min, cfg.max);
 
 #if EFI_UNIT_TEST
-	printf("Configured YES %s\n", name());
+		printf("Configured YES %s\n", name());
 #endif
 		return true;
 	}
@@ -97,14 +95,19 @@ public:
 	RedundantPair(FuncSensPair& pri, FuncSensPair& sec, SensorType outputType)
 		: m_pri(pri)
 		, m_sec(sec)
-		, m_redund(outputType, m_pri.type(), m_sec.type())
-	{
-	}
+		, m_redund(outputType, m_pri.type(), m_sec.type()) {}
 
-	void init(bool isFordTps, RedundantFordTps* fordTps, float secondaryMaximum, const TpsConfig& primary, const TpsConfig& secondary, bool allowIdenticalSensors = false) {
+	void
+	init(const TpsConfig& primary,
+		 const TpsConfig& secondary,
+		 float secondaryMaximum,
+		 bool allowIdenticalSensors = false) {
 		bool hasFirst = m_pri.init(primary);
+		bool hasSecond = m_sec.init(secondary);
+
 		if (!hasFirst) {
 			// no input if we have no first channel
+			m_redund.unregister();
 			return;
 		}
 
@@ -112,41 +115,48 @@ public:
 			// Check that the primary and secondary aren't too close together - if so, the user may have done
 			// an unsafe thing where they wired a single sensor to both inputs. Don't do that!
 			bool hasBothSensors = isAdcChannelValid(primary.channel) && isAdcChannelValid(secondary.channel);
-			bool tooCloseClosed = absF(primary.closed - secondary.closed) < 0.2f;
-			bool tooCloseOpen = absF(primary.open - secondary.open) < 0.2f;
+			bool tooCloseClosed = std::abs(primary.closed - secondary.closed) < 0.2f;
+			bool tooCloseOpen = std::abs(primary.open - secondary.open) < 0.2f;
 
 			if (hasBothSensors && tooCloseClosed && tooCloseOpen) {
-				firmwareError(ObdCode::OBD_TPS_Configuration, "Configuration for redundant pair %s/%s are too similar - did you wire one sensor to both inputs...?", m_pri.name(), m_sec.name());
+				firmwareError(
+						ObdCode::OBD_TPS_Configuration,
+						"Configuration for redundant pair %s/%s are too similar - did you wire one sensor to both "
+						"inputs...?",
+						m_pri.name(),
+						m_sec.name());
+				m_redund.unregister();
 				return;
 			}
 		}
 
-		bool hasSecond = m_sec.init(secondary);
-
-		if (isFordTps && fordTps) {
-			// we have a secondary
-			fordTps->configure(MAX_TPS_PPS_DISCREPANCY, secondaryMaximum);
-			fordTps->Register();
-		} else {
-			// not ford TPS
-			m_redund.configure(MAX_TPS_PPS_DISCREPANCY, !hasSecond);
-#if EFI_UNIT_TEST
-printf("init m_redund.Register() %s\n", getSensorType(m_redund.type()));
-#endif
-			m_redund.Register();
+		if (secondaryMaximum == 0) {
+			// config compat, if 0, then assume you want full-scale redundancy
+			secondaryMaximum = 100;
+		} else if (secondaryMaximum < 20) {
+			// don't allow <20% partial redundancy
+			warning(ObdCode::CUSTOM_INVALID_TPS_SETTING,
+					"Configuration for partial redundant switch-over too low: %.1f %s",
+					secondaryMaximum,
+					m_redund.getSensorName());
+			secondaryMaximum = 20;
 		}
+
+		m_redund.configure(MAX_TPS_PPS_DISCREPANCY, !hasSecond, secondaryMaximum);
+#if EFI_UNIT_TEST
+		printf("init m_redund.Register() %s\n", getSensorType(m_redund.type()));
+#endif // EFI_UNIT_TEST
+		m_redund.Register();
 	}
 
-	void deinit(bool isFordTps, RedundantFordTps* fordTps) {
-		m_pri.deinit();
-		m_sec.deinit();
+	void deinit(adc_channel_e newPrimary, adc_channel_e newSecondary) {
+		m_pri.deinit(newPrimary);
+		m_sec.deinit(newSecondary);
 
-		if (isFordTps && fordTps) {
-			fordTps->unregister();
-		} else {
+		// Without a primary there's no redundant sensor. Otherwise init() reconfigures it in place.
+		if (!isAdcChannelValid(newPrimary)) {
 			m_redund.unregister();
 		}
-
 	}
 
 private:
@@ -156,19 +166,14 @@ private:
 	RedundantSensor m_redund;
 };
 
+// Throttle sensors and redundancy
 static FuncSensPair tps1p(TPS_TS_CONVERSION, SensorType::Tps1Primary);
 static FuncSensPair tps1s(TPS_TS_CONVERSION, SensorType::Tps1Secondary);
 static FuncSensPair tps2p(TPS_TS_CONVERSION, SensorType::Tps2Primary);
 static FuncSensPair tps2s(TPS_TS_CONVERSION, SensorType::Tps2Secondary);
-
 // Used in case of "normal", non-Ford ETB TPS
 static RedundantPair tps1(tps1p, tps1s, SensorType::Tps1);
 static RedundantPair tps2(tps2p, tps2s, SensorType::Tps2);
-
-// Used only in case of weird Ford-style ETB TPS
-static RedundantFordTps fordTps1(SensorType::Tps1, SensorType::Tps1Primary, SensorType::Tps1Secondary);
-static RedundantFordTps fordTps2(SensorType::Tps2, SensorType::Tps2Primary, SensorType::Tps2Secondary);
-static RedundantFordTps fordPps(SensorType::AcceleratorPedal, SensorType::AcceleratorPedalPrimary, SensorType::AcceleratorPedalSecondary);
 
 // Pedal sensors and redundancy
 static FuncSensPair pedalPrimary(1, SensorType::AcceleratorPedalPrimary);
@@ -180,46 +185,71 @@ static ProxySensor driverIntent(SensorType::DriverThrottleIntent);
 
 // These sensors are TPS-like, so handle them in here too
 static FuncSensPair wastegate(PACK_MULT_VOLTAGE, SensorType::WastegatePosition);
+static FuncSensPair clutch(1, SensorType::ClutchPosition);
 
 void initTps() {
-    efiAssertVoid(ObdCode::OBD_PCM_Processor_Fault, engineConfiguration != nullptr, "null engineConfiguration");
+	efiAssertVoid(ObdCode::OBD_PCM_Processor_Fault, engineConfiguration != nullptr, "null engineConfiguration");
 	percent_t min = engineConfiguration->tpsErrorDetectionTooLow;
 	percent_t max = engineConfiguration->tpsErrorDetectionTooHigh;
 
-	bool isFordTps = engineConfiguration->useFordRedundantTps;
-	bool isFordPps = engineConfiguration->useFordRedundantPps;
+	// Throttle sensors
+	float throttleSecondaryMaximum = engineConfiguration->tpsSecondaryMaximum;
+	tps1.init(
+			{engineConfiguration->tps1_1AdcChannel,
+			 (float)engineConfiguration->tpsMin,
+			 (float)engineConfiguration->tpsMax,
+			 min,
+			 max},
+			{engineConfiguration->tps1_2AdcChannel,
+			 (float)engineConfiguration->tps1SecondaryMin,
+			 (float)engineConfiguration->tps1SecondaryMax,
+			 min,
+			 max},
+			throttleSecondaryMaximum);
 
-	float tpsSecondaryMaximum = engineConfiguration->tpsSecondaryMaximum;
-	if (tpsSecondaryMaximum < 20) {
-		// don't allow <20% split point
-		tpsSecondaryMaximum = 20;
-	}
-
-	tps1.init(isFordTps, &fordTps1, tpsSecondaryMaximum,
-		{ engineConfiguration->tps1_1AdcChannel, (float)engineConfiguration->tpsMin, (float)engineConfiguration->tpsMax, min, max },
-		{ engineConfiguration->tps1_2AdcChannel, (float)engineConfiguration->tps1SecondaryMin, (float)engineConfiguration->tps1SecondaryMax, min, max }
-	);
-
-	tps2.init(isFordTps, &fordTps2, tpsSecondaryMaximum,
-		{ engineConfiguration->tps2_1AdcChannel, (float)engineConfiguration->tps2Min, (float)engineConfiguration->tps2Max, min, max },
-		{ engineConfiguration->tps2_2AdcChannel, (float)engineConfiguration->tps2SecondaryMin, (float)engineConfiguration->tps2SecondaryMax, min, max }
-	);
-
-	float ppsSecondaryMaximum = engineConfiguration->ppsSecondaryMaximum;
-	if (ppsSecondaryMaximum < 20) {
-		// don't allow <20% split point
-		ppsSecondaryMaximum = 20;
-	}
+	tps2.init(
+			{engineConfiguration->tps2_1AdcChannel,
+			 (float)engineConfiguration->tps2Min,
+			 (float)engineConfiguration->tps2Max,
+			 min,
+			 max},
+			{engineConfiguration->tps2_2AdcChannel,
+			 (float)engineConfiguration->tps2SecondaryMin,
+			 (float)engineConfiguration->tps2SecondaryMax,
+			 min,
+			 max},
+			throttleSecondaryMaximum);
 
 	// Pedal sensors
-	pedal.init(isFordPps, &fordPps, ppsSecondaryMaximum,
-		{ engineConfiguration->throttlePedalPositionAdcChannel, engineConfiguration->throttlePedalUpVoltage, engineConfiguration->throttlePedalWOTVoltage, min, max },
-		{ engineConfiguration->throttlePedalPositionSecondAdcChannel, engineConfiguration->throttlePedalSecondaryUpVoltage, engineConfiguration->throttlePedalSecondaryWOTVoltage, min, max },
-		engineConfiguration->allowIdenticalPps
-	);
+	float pedalSecondaryMaximum = engineConfiguration->ppsSecondaryMaximum;
+	pedal.init(
+			{engineConfiguration->throttlePedalPositionAdcChannel,
+			 engineConfiguration->throttlePedalUpVoltage,
+			 engineConfiguration->throttlePedalWOTVoltage,
+			 min,
+			 max},
+			{engineConfiguration->throttlePedalPositionSecondAdcChannel,
+			 engineConfiguration->throttlePedalSecondaryUpVoltage,
+			 engineConfiguration->throttlePedalSecondaryWOTVoltage,
+			 min,
+			 max},
+			pedalSecondaryMaximum,
+			engineConfiguration->allowIdenticalPps);
 
-	// TPS-like stuff that isn't actually a TPS
-	wastegate.init({ engineConfiguration->wastegatePositionSensor, (float)engineConfiguration->wastegatePositionMin, (float)engineConfiguration->wastegatePositionMax, min, max });
+	// Other TPS-like sensors
+	wastegate.init(
+			{engineConfiguration->wastegatePositionSensor,
+			 (float)engineConfiguration->wastegatePositionMin,
+			 (float)engineConfiguration->wastegatePositionMax,
+			 min,
+			 max});
+
+	clutch.init(
+			{engineConfiguration->clutchPositionSensor,
+			 engineConfiguration->clutchPositionUpVoltage,
+			 engineConfiguration->clutchPositionDownVoltage,
+			 /*min=*/-10,
+			 /*max=*/110});
 
 	// Route the pedal or TPS to driverIntent as appropriate
 	if (isAdcChannelValid(engineConfiguration->throttlePedalPositionAdcChannel)) {
@@ -232,12 +262,13 @@ void initTps() {
 }
 
 void deinitTps() {
-	bool isFordTps = activeConfiguration.useFordRedundantTps;
-	bool isFordPps = activeConfiguration.useFordRedundantPps;
+	tps1.deinit(engineConfiguration->tps1_1AdcChannel, engineConfiguration->tps1_2AdcChannel);
+	tps2.deinit(engineConfiguration->tps2_1AdcChannel, engineConfiguration->tps2_2AdcChannel);
 
-	tps1.deinit(isFordTps, &fordTps1);
-	tps2.deinit(isFordTps, &fordTps2);
-	pedal.deinit(isFordPps, &fordPps);
+	pedal.deinit(
+			engineConfiguration->throttlePedalPositionAdcChannel,
+			engineConfiguration->throttlePedalPositionSecondAdcChannel);
 
-	wastegate.deinit();
+	wastegate.deinit(engineConfiguration->wastegatePositionSensor);
+	clutch.deinit(engineConfiguration->clutchPositionSensor);
 }

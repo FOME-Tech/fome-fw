@@ -8,9 +8,9 @@
 
 #pragma once
 
-// ADC and ETB get highest priority - not much else actually runs the engine
-#define PRIO_ADC (NORMALPRIO + 10)
-#define PRIO_ETB (NORMALPRIO + 9)
+// Main loop gets highest priority - it does all the critical
+// non-interrupt work to actually run the engine
+#define PRIO_MAIN_LOOP (NORMALPRIO + 10)
 
 // GPIO chips should be fast and go right back to sleep, plus can be timing sensitive
 #define PRIO_GPIOCHIP (NORMALPRIO + 8)
@@ -23,22 +23,24 @@
 #define PRIO_SERVO (NORMALPRIO + 5)
 #define PRIO_STEPPER (NORMALPRIO + 5)
 
-// Logging buffer flush is *slightly* above PRIO_CONSOLE so that we don't starve logging buffers during initialization and console commands
+// Logging buffer flush is *slightly* above PRIO_CONSOLE so that we don't starve logging buffers during initialization
+// and console commands
 #define PRIO_TEXT_LOG (NORMALPRIO + 4)
 
 #define TCPIP_THREAD_PRIO (NORMALPRIO + 3)
 #define LWIP_THREAD_PRIORITY (NORMALPRIO + 2)
 
-// Console thread 
+// Console thread
 #define PRIO_CONSOLE (NORMALPRIO + 1)
 
 #define WIFI_THREAD_PRIORITY (NORMALPRIO)
 
 // Less important things
-#define PRIO_MMC (NORMALPRIO - 1)
+#define SD_CARD_LOGGER (NORMALPRIO - 1)
 
 // These can get starved without too much adverse effect
 #define PRIO_AUX_SERIAL NORMALPRIO
+#define PRIO_AUX_SPI (NORMALPRIO - 5)
 #define PRIO_KNOCK_PROCESS (NORMALPRIO - 10)
 #define PRIO_BENCH_TEST (NORMALPRIO - 10)
 

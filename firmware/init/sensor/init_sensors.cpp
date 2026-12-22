@@ -10,70 +10,45 @@
 
 static void initSensorCli();
 
-void initIfValid(const char* msg, adc_channel_e channel) {
-	if (!isAdcChannelValid(channel)) {
-		return;
-	}
-
-#if EFI_PROD_CODE
-/**
-TODO: this code is similar to AdcSubscription::SubscribeSensor, what is the plan? shall we extract helper method or else?
- */
-
-	brain_pin_e pin = getAdcChannelBrainPin(msg, channel);
-	if (pin == Gpio::Invalid) {
-	// todo: external muxes for internal ADC #3350
-		return;
-	}
-	efiSetPadMode(msg, pin, PAL_MODE_INPUT_ANALOG);
-#endif
-}
-
-void deInitIfValid(const char* msg, adc_channel_e channel) {
-	if (!isAdcChannelValid(channel)) {
-		return;
-	}
-
-#if EFI_PROD_CODE
-	brain_pin_e pin = getAdcChannelBrainPin(msg, channel);
-	efiSetPadUnused(pin);
-#endif
-}
-
-static void initOldAnalogInputs() {
-	initIfValid("AUXF#1", engineConfiguration->auxFastSensor1_adcChannel);
-}
-
-static void deInitOldAnalogInputs() {
-	deInitIfValid("AUXF#1", activeConfiguration.auxFastSensor1_adcChannel);
-}
+// The pins initAuxDigital() claimed and their modes, so a burn only touches the ones that changed
+static switch_input_pin_e auxDigitalPins[LUA_DIGITAL_INPUT_COUNT];
+static pin_input_mode_e auxDigitalModes[LUA_DIGITAL_INPUT_COUNT];
 
 static void initAuxDigital() {
+	for (size_t i = 0; i < efi::size(auxDigitalPins); i++) {
+		auto pin = engineConfiguration->luaDigitalInputPins[i];
+
+		if (pin == auxDigitalPins[i]) {
+			// Already set up like this (or still unassigned)
+			continue;
+		}
+
+		auxDigitalPins[i] = pin;
+		auxDigitalModes[i] = engineConfiguration->luaDigitalInputPinModes[i];
+
 #if EFI_PROD_CODE
-	for (size_t i = 0;i<efi::size(engineConfiguration->luaDigitalInputPins);i++) {
-		efiSetPadMode("Lua Digital", engineConfiguration->luaDigitalInputPins[i], engineConfiguration->luaDigitalInputPinModes[i]);
-	}
+		efiSetPadMode("Lua Digital", pin, auxDigitalModes[i]);
 #endif // EFI_PROD_CODE
+	}
 }
 
 static void deInitAuxDigital() {
-	for (size_t i = 0;i<efi::size(activeConfiguration.luaDigitalInputPins);i++) {
-		brain_pin_markUnused(activeConfiguration.luaDigitalInputPins[i]);
+	for (size_t i = 0; i < efi::size(auxDigitalPins); i++) {
+		bool unchanged = auxDigitalPins[i] == engineConfiguration->luaDigitalInputPins[i] &&
+						 auxDigitalModes[i] == engineConfiguration->luaDigitalInputPinModes[i];
+
+		if (unchanged) {
+			continue;
+		}
+
+		brain_pin_markUnused(auxDigitalPins[i]);
+		auxDigitalPins[i] = Gpio::Unassigned;
 	}
 }
 
-void initNewSensors() {
-	reconfigureSensors();
-
-	initBaro();
-	initAuxSpeedSensors();
-
-	#if !EFI_UNIT_TEST
-		initFuelLevel();
-		initMaf();
-	#endif
-
-	initAuxDigital();
+void initFixedSensors() {
+	// Sensors built in to the board that don't need config
+	initBoardSensors();
 
 	// Init CLI functionality for sensors (mocking)
 	initSensorCli();
@@ -86,17 +61,10 @@ void initNewSensors() {
 		Sensor::setMockValue(SensorType::BatteryVoltage, 10);
 	}
 #endif
-
-#if EFI_SIMULATOR
-	// Simulator gets battery voltage so it detects ignition-on
-	Sensor::setMockValue(SensorType::BatteryVoltage, 14);
-#endif // EFI_SIMULATOR
 }
 
-void stopSensors() {
-	deInitAuxDigital();
-	deInitOldAnalogInputs();
-
+void stopConfiguredSensors() {
+	deinitBaro();
 	deinitTps();
 	deinitFluidPressure();
 	deinitVbatt();
@@ -106,14 +74,18 @@ void stopSensors() {
 	deinitAuxSensors();
 	deInitVehicleSpeedSensor();
 	deinitTurbochargerSpeedSensor();
-	deinitAuxSpeedSensors();
 	deinitMap();
-	deinitInputShaftSpeedSensor();
+	deinitMaf();
+	deinitFuelLevel();
+	deinitAuxSpeedSensors();
+	deInitAuxDigital();
 }
 
-void reconfigureSensors() {
+void startConfiguredSensors(bool /*isStartup*/) {
 	initVbatt();
 	initMap();
+	initMaf();
+	initFuelLevel();
 	initTps();
 	initFluidPressure();
 	initThermistors();
@@ -122,18 +94,29 @@ void reconfigureSensors() {
 	initAuxSensors();
 	initVehicleSpeedSensor();
 	initTurbochargerSpeedSensor();
-	initInputShaftSpeedSensor();
+	initAuxSpeedSensors();
+	initAuxDigital();
 
-	initOldAnalogInputs();
+	// Only if no other baro sensor was configured
+	initBaro();
 }
 
 // Mocking/testing helpers
 static void initSensorCli() {
-	addConsoleActionIF("set_sensor_mock", Sensor::setMockValue);
+	addConsoleActionSS("set_sensor_mock", [](const char* typeName, const char* valueStr) {
+		SensorType type = findSensorTypeByName(typeName);
+
+		if (type == SensorType::Invalid) {
+			efiPrintf("Invalid sensor type specified: %s", typeName);
+			return;
+		}
+
+		float value = atoff(valueStr);
+
+		Sensor::setMockValue(type, value);
+	});
+
 	addConsoleAction("reset_sensor_mocks", Sensor::resetAllMocks);
 	addConsoleAction("show_sensors", Sensor::showAllSensorInfo);
-	addConsoleActionI("show_sensor",
-		[](int idx) {
-			Sensor::showInfo(static_cast<SensorType>(idx));
-		});
+	addConsoleActionI("show_sensor", [](int idx) { Sensor::showInfo(static_cast<SensorType>(idx)); });
 }

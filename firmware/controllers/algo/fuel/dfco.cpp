@@ -1,11 +1,19 @@
 
+#include "pch.h"
 #include "engine_configuration.h"
 #include "sensor.h"
+#include "rusefi/interpolation.h"
 
 #include "dfco.h"
+#include "clutch_state.h"
 
 bool DfcoController::getState() const {
 	if (!engineConfiguration->coastingFuelCutEnabled) {
+		return false;
+	}
+
+	// RPM alone cannot distinguish cranking from running when thresholds overlap.
+	if (!engine->rpmCalculator.isRunning()) {
 		return false;
 	}
 
@@ -14,33 +22,50 @@ bool DfcoController::getState() const {
 	const auto map = Sensor::get(SensorType::Map);
 
 	// If some sensor is broken, inhibit DFCO
-	if (!tps || !clt || !map) {
+	if (!tps || !clt) {
+		return false;
+	}
+
+	// MAP sensor is optional, only inhibit if the sensor is present but broken
+	bool hasMap = Sensor::hasSensor(SensorType::Map);
+	if (hasMap && !map) {
 		return false;
 	}
 
 	float rpm = Sensor::getOrZero(SensorType::Rpm);
 	float vss = Sensor::getOrZero(SensorType::VehicleSpeed);
 
-	bool mapActivate = map.Value < engineConfiguration->coastingFuelCutMap;
+	// Setting to allow clutch to block DFCO activation
+	bool clutchActivate = !engineConfiguration->disableFuelCutOnClutch || !isClutchKnownNotEngaged(getClutchState());
+
+	float mapThreshold = engineConfiguration->useTableForDfcoMap
+							   ? interpolate2d(rpm, config->dfcoMapRpmValuesBins, config->dfcoMapRpmValues)
+							   : engineConfiguration->coastingFuelCutMap;
+
+	bool mapActivate = !hasMap || !m_mapHysteresis.test(map.value_or(0), mapThreshold + 1, mapThreshold - 1);
 	bool tpsActivate = tps.Value < engineConfiguration->coastingFuelCutTps;
 	bool cltActivate = clt.Value > engineConfiguration->coastingFuelCutClt;
-	// True if throttle, MAP, and CLT are all acceptable for DFCO to occur
-	bool dfcoAllowed = mapActivate && tpsActivate && cltActivate;
+	// True if throttle, MAP, CLT, and Clutch are all acceptable for DFCO to occur
+	bool dfcoAllowed = mapActivate && tpsActivate && cltActivate && clutchActivate;
 
-	bool rpmActivate = (rpm > engineConfiguration->coastingFuelCutRpmHigh);
-	bool rpmDeactivate = (rpm < engineConfiguration->coastingFuelCutRpmLow);
+	bool rpmHigh = (rpm > engineConfiguration->coastingFuelCutRpmHigh);
+	bool rpmLow = (rpm < engineConfiguration->coastingFuelCutRpmLow);
 
-	// greater than or equal so that it works if both config params are set to 0
-	bool vssActivate = (vss >= engineConfiguration->coastingFuelCutVssHigh);
-	bool vssDeactivate = (vss < engineConfiguration->coastingFuelCutVssLow);
+	// Ignore if either is set to 0kph
+	bool disableVssCheck =
+			(engineConfiguration->coastingFuelCutVssHigh == 0) || (engineConfiguration->coastingFuelCutVssLow == 0);
+	// true if disabled
+	bool vssHigh = disableVssCheck || (vss >= engineConfiguration->coastingFuelCutVssHigh);
+	// false if disabled
+	bool vssLow = !disableVssCheck && (vss < engineConfiguration->coastingFuelCutVssLow);
 
 	// RPM is high enough, VSS high enough, and DFCO allowed
-	if (dfcoAllowed && rpmActivate && vssActivate) {
+	if (dfcoAllowed && rpmHigh && vssHigh) {
 		return true;
 	}
 
 	// RPM too low, VSS too low, or DFCO not allowed
-	if (!dfcoAllowed || rpmDeactivate || vssDeactivate) {
+	if (!dfcoAllowed || rpmLow || vssLow) {
 		return false;
 	}
 
@@ -74,4 +99,23 @@ bool DfcoController::cutFuel() const {
 
 float DfcoController::getTimeSinceCut() const {
 	return m_timeSinceCut.getElapsedSeconds();
+}
+
+float DfcoController::getTimingRetard() const {
+	float cutTiming = std::clamp<float>(engineConfiguration->dfcoRetardDeg, 0, 30);
+
+	if (m_isDfco) {
+		// While cut, always retard timing
+		return cutTiming;
+	} else {
+		float timeSinceCut = m_timeSinceCut.getElapsedSeconds();
+		float rampInTime = engineConfiguration->dfcoRetardRampInTime;
+
+		if (timeSinceCut > rampInTime) {
+			// Normal operation, no retard
+			return 0;
+		} else {
+			return interpolateClamped(0, cutTiming, rampInTime, 0, timeSinceCut);
+		}
+	}
 }

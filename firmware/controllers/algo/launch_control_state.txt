@@ -1,18 +1,12 @@
 struct_no_prefix launch_control_state_s
+	bit combinedConditions;Launch control: combinedConditions
+	bit launchActivatePinState;Launch control: launchActivatePinState
+	bit isLaunchCondition;Launch control: isLaunchCondition
 
-int retardThresholdRpm
+	bit activateSwitchCondition;Launch control: activateSwitchCondition
+	bit rpmCondition;Launch control: rpmCondition
+	bit speedCondition;Launch control: speedCondition
+	bit tpsCondition;Launch control: tpsCondition
 
-bit combinedConditions
-bit launchActivatePinState
-bit isLaunchCondition
-bit isSwitchActivated
-bit isClutchActivated
-bit isValidInputPin
-
-bit     activateSwitchCondition;
-bit     rpmCondition;
-bit     speedCondition;
-bit     tpsCondition;
-
-
+	uint16_t retardThresholdRpm;Launch control: Retard threshold RPM
 end_struct

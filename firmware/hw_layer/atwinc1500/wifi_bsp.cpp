@@ -21,7 +21,7 @@ void nm_bsp_sleep(uint32 u32TimeMsec) {
 
 static tpfNmBspIsr gpfIsr = nullptr;
 
-static void isrAdapter(void*, efitick_t) {
+static void isrAdapter(void*, efitick_t, bool) {
 	if (gpfIsr) {
 		gpfIsr();
 	}
@@ -47,20 +47,19 @@ void nm_bsp_register_isr(tpfNmBspIsr pfIsr) {
 
 static SPIDriver* wifiSpi = nullptr;
 
-tstrNmBusCapabilities egstrNmBusCapabilities = { .u16MaxTrxSz = 4096 };
+tstrNmBusCapabilities egstrNmBusCapabilities = {.u16MaxTrxSz = 4096};
 
 #ifdef STM32H7XX
 // H7 SPI clock is set to 80MHz
 // fast mode is 80mhz/2 = 40MHz
-SPIConfig wifi_spicfg = {
+static SPIConfig wifi_spicfg = {
 		.circular = false,
-		.end_cb = NULL,
-		.ssport = NULL,
+		.end_cb = nullptr,
+		.ssport = nullptr,
 		.sspad = 0,
 		.cfg1 = 7 // 8 bits per byte
-			| 2 << 28 /* MBR = 2, divider = 8 */,
-		.cfg2 = 0
-};
+			  | 0 << 28 /* MBR = 0, divider = 2 */,
+		.cfg2 = 0};
 
 #else // Not H7, ie F4/F7
 
@@ -68,18 +67,9 @@ SPIConfig wifi_spicfg = {
 // 216mhz F7: 54 or 27 MHz depending on whcih SPI device
 
 static SPIConfig wifi_spicfg = {
-		.circular = false,
-		.end_cb = NULL,
-		.ssport = NULL,
-		.sspad = 0,
-		.cr1 = SPI_BaudRatePrescaler_2,
-		.cr2 = 0
-};
+		.circular = false, .end_cb = nullptr, .ssport = nullptr, .sspad = 0, .cr1 = SPI_BaudRatePrescaler_2, .cr2 = 0};
 
 #endif
-
-static OutputPin wifiCs;
-static OutputPin wifiReset;
 
 sint8 nm_bus_init(void*) {
 	auto spi = getWifiSpiDevice();
@@ -87,32 +77,78 @@ sint8 nm_bus_init(void*) {
 		return M2M_ERR_BUS_FAIL;
 	}
 
+	// Force turn on SPI
+	turnOnSpi(spi);
+
 	// Set up chip select, reset
-	wifiCs.initPin("WiFi CS", getWifiCsPin());
-	wifiCs.setValue(1);
-	wifiReset.initPin("WiFi RST", getWifiResetPin());
+	efiSetPadMode("WiFi CS", getWifiCsPin(), PAL_MODE_OUTPUT_PUSHPULL | PAL_STM32_OSPEED_HIGHEST);
+	wifi_spicfg.ssport = getBrainPinPort(getWifiCsPin());
+	wifi_spicfg.sspad = getBrainPinIndex(getWifiCsPin());
+	palSetPad(wifi_spicfg.ssport, wifi_spicfg.sspad);
+
+	efiSetPadMode("WiFi RST", getWifiResetPin(), PAL_MODE_OUTPUT_PUSHPULL);
+	auto rstPort = getBrainPinPort(getWifiResetPin());
+	auto rstPin = getBrainPinIndex(getWifiResetPin());
 
 	// Reset the chip
-	wifiReset.setValue(0);
+	palClearPad(rstPort, rstPin);
 	chThdSleepMilliseconds(10);
-	wifiReset.setValue(1);
+	palSetPad(rstPort, rstPin);
 	chThdSleepMilliseconds(10);
 
 	// Set up SPI
-	wifiSpi = getSpiDevice(getWifiSpiDevice());
-	wifi_spicfg.ssport = wifiCs.m_port;
-	wifi_spicfg.sspad = wifiCs.m_pin;
+	wifiSpi = getSpiDevice(spi);
 	spiStart(wifiSpi, &wifi_spicfg);
-
-	// Take exclusive access of the bus for WiFi use, don't release it until the bus is de-init.
-	spiAcquireBus(wifiSpi);
 
 	return M2M_SUCCESS;
 }
 
-sint8 nm_bus_deinit(void) {
-	spiReleaseBus(wifiSpi);
+static void resetSpiDevice(SPIDriver* spi) {
+#if STM32_SPI_USE_SPI1
+	if (spi == &SPID1) {
+		rccResetSPI1();
+	}
+#endif // STM32_SPI_USE_SPI1
+
+#if STM32_SPI_USE_SPI2
+	if (spi == &SPID2) {
+		rccResetSPI2();
+	}
+#endif // STM32_SPI_USE_SPI2
+
+#if STM32_SPI_USE_SPI3
+	if (spi == &SPID3) {
+		rccResetSPI3();
+	}
+#endif // STM32_SPI_USE_SPI3
+
+#if STM32_SPI_USE_SPI4
+	if (spi == &SPID4) {
+		rccResetSPI4();
+	}
+#endif // STM32_SPI_USE_SPI4
+
+#if STM32_SPI_USE_SPI5
+	if (spi == &SPID5) {
+		rccResetSPI5();
+	}
+#endif // STM32_SPI_USE_SPI5
+
+#if STM32_SPI_USE_SPI6
+	if (spi == &SPID6) {
+		rccResetSPI6();
+	}
+#endif // STM32_SPI_USE_SPI6
+}
+
+sint8 nm_bus_deinit() {
 	spiStop(wifiSpi);
+	resetSpiDevice(wifiSpi);
+
+	efiSetPadUnused(getWifiCsPin());
+	efiSetPadUnused(getWifiResetPin());
+
+	nm_bsp_interrupt_ctrl(0);
 
 	return M2M_SUCCESS;
 }
@@ -122,12 +158,12 @@ sint8 nm_bus_speed(uint8 /*level*/) {
 	return M2M_SUCCESS;
 }
 
-extern "C" void resetSpiDevice(SPIDriver* spi);
-
 sint8 nm_spi_rw(uint8* pu8Mosi, uint8* pu8Miso, uint16 u16Sz) {
-	spiSelectI(wifiSpi);
+	ScopePerf perf(PE::WifiSpi);
 
 	if (u16Sz < 16) {
+		spiSelectI(wifiSpi);
+
 		for (size_t i = 0; i < u16Sz; i++) {
 			uint8 tx = pu8Mosi ? pu8Mosi[i] : 0;
 
@@ -144,13 +180,14 @@ sint8 nm_spi_rw(uint8* pu8Mosi, uint8* pu8Miso, uint16 u16Sz) {
 		// }
 		// #endif
 
-		// #ifdef STM32H7XX
-		// /* workaround for silicon errata */
-		// /* see https://github.com/rusefi/rusefi/issues/2395 */
-		// resetSpiDevice(wifiSpi);
-		// spiStart(wifiSpi, &wifi_spicfg);
-		// #endif
+#ifdef STM32H7XX
+		/* workaround for silicon errata */
+		/* see https://github.com/rusefi/rusefi/issues/2395 */
+		resetSpiDevice(wifiSpi);
+		spiStart(wifiSpi, &wifi_spicfg);
+#endif
 
+		spiSelectI(wifiSpi);
 		if (pu8Mosi && pu8Miso) {
 			spiExchange(wifiSpi, u16Sz, pu8Mosi, pu8Miso);
 		} else if (pu8Mosi) {

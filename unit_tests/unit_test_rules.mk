@@ -17,11 +17,9 @@ include $(PROJECT_DIR)/rusefi_rules.mk
 BOARDS_DIR = $(PROJECT_DIR)/config/boards
 
 # User may want to pass in a forced value for SANITIZE
-# ifeq ($(SANITIZE),)
-#	SANITIZE = yes
-# endif
-
-SANITIZE = no
+ifeq ($(SANITIZE),)
+	SANITIZE = yes
+endif
 
 IS_MAC = no
 UNAME_S := $(shell uname -s)
@@ -38,7 +36,7 @@ ifeq ($(USE_OPT),)
 endif
 
 ifeq ($(COVERAGE),yes)
-	USE_OPT += -fprofile-arcs -ftest-coverage
+	USE_OPT += -fPIC -fprofile-arcs -ftest-coverage
 endif
 
 
@@ -153,7 +151,8 @@ endif
 #
 
 # List all user C define here, like -D_DEBUG=1
-UDEFS =
+# Not an ARM target: build CMSIS-DSP without CMSIS-Core
+UDEFS = -D__GNUC_PYTHON__
 
 # Define ASM defines here
 UADEFS =
@@ -166,6 +165,10 @@ ULIBDIR =
 
 # List all user libraries here
 ULIBS = -lm
+
+ifneq ($(IS_MAC),yes)
+	ULIBS += -lgcov --coverage
+endif
 
 ifeq ($(COVERAGE),yes)
 	ULIBS += --coverage
@@ -197,6 +200,7 @@ include $(UNIT_TESTS_DIR)/rules.mk
 include $(PROJECT_DIR)/rusefi_pch.mk
 include $(PROJECT_DIR)/fome_generated.mk
 include $(PROJECT_DIR)/gitversion.mk
+include $(PROJECT_DIR)/controllers/modules/modules_header_gen.mk
 
 .PHONY: CLEAN_RULE_HOOK CLEAN_PCH_HOOK CLEAN_BUNDLE_HOOK
 

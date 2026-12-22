@@ -16,7 +16,7 @@ public class EnumNames {
 	"SingleTimerExecutorDoExecute",
 	"SingleTimerExecutorScheduleTimerCallback",
 	"PeriodicControllerPeriodicTask",
-	"PeriodicTimerControllerPeriodicTask",
+	"MainLoop",
 	"AdcCallbackFast",
 	"AdcProcessSlow",
 	"AdcConversionSlow",
@@ -51,5 +51,10 @@ public class EnumNames {
 	"GlobalUnlock",
 	"SoftwareKnockProcess",
 	"LogTriggerTooth",
+	"LuaTickFunction",
+	"VvtHandleShaftSignal",
+	"WifiSpi",
+	"WifiHandleEvents",
+	"Idle"
 	};
 }

@@ -4,11 +4,11 @@ import com.devexperts.logging.Logging;
 import com.rusefi.core.MessagesCentral;
 import com.rusefi.io.CommandQueue;
 import com.rusefi.io.LinkManager;
-import com.rusefi.io.serial.BaudRateHolder;
 import com.rusefi.ui.*;
 import com.rusefi.ui.console.MainFrame;
 import com.rusefi.ui.console.TabbedPanel;
 import com.rusefi.ui.engine.EngineSnifferPanel;
+import com.rusefi.ui.knock.KnockSpectrogramPanel;
 import com.rusefi.ui.lua.LuaScriptPanel;
 import com.rusefi.ui.util.DefaultExceptionHandler;
 import com.rusefi.ui.util.JustOneInstance;
@@ -26,7 +26,6 @@ import java.util.Map;
 import static com.devexperts.logging.Logging.getLogging;
 import static com.rusefi.StartupFrame.setFrameIcon;
 import static com.rusefi.core.preferences.storage.PersistentConfiguration.getConfig;
-import static com.rusefi.core.rusEFIVersion.CONSOLE_VERSION;
 
 /**
  * @see StartupFrame
@@ -37,15 +36,12 @@ public class ConsoleUI {
 
     public static final String TAB_INDEX = "main_tab";
     protected static final String PORT_KEY = "port";
-    protected static final String SPEED_KEY = "speed";
     public static EngineSnifferPanel engineSnifferPanel;
 
     private final TabbedPanel tabbedPane;
     private final String port;
 
     public final UIContext uiContext = new UIContext();
-
-    public boolean showTriggerShapePane = false;
 
     /**
      * We can listen to tab activation event if we so desire
@@ -62,10 +58,8 @@ public class ConsoleUI {
         this.port = port;
         MainFrame mainFrame = new MainFrame(this, tabbedPane);
         setFrameIcon(mainFrame.getFrame().getFrame());
-        log.info("FOME EFI Console " + CONSOLE_VERSION);
 
         getConfig().getRoot().setProperty(PORT_KEY, port);
-        getConfig().getRoot().setProperty(SPEED_KEY, BaudRateHolder.INSTANCE.baudRate);
 
         LinkManager linkManager = uiContext.getLinkManager();
         // todo: this blocking IO operation should NOT be happening on the UI thread
@@ -85,18 +79,13 @@ public class ConsoleUI {
 
         tabbedPaneAdd("Engine Sniffer", engineSnifferPanel.getPanel(), engineSnifferPanel.getTabSelectedListener());
 
-        SensorSnifferPane sensorSniffer = new SensorSnifferPane(uiContext, getConfig().getRoot().getChild("sensor_sniffer"));
-        tabbedPaneAdd("Sensor Sniffer", sensorSniffer.getPanel(), sensorSniffer.getTabSelectedListener());
+        tabbedPane.addTab("Knock Spectrogram", new KnockSpectrogramPanel(uiContext).getContent());
 
 //        if (tabbedPane.paneSettings.showStimulatorPane && !LinkManager.isSimulationMode && !LinkManager.isLogViewerMode(port)) {
 //            // todo: rethink this UI? special command line key to enable it?
 //            EcuStimulator stimulator = EcuStimulator.getInstance();
 //            tabbedPane.addTab("ECU stimulation", stimulator.getPanel());
 //        }
-
-        // TODO: always false?
-        if (showTriggerShapePane)
-            tabbedPane.addTab("Trigger Shape", new AverageAnglePanel(uiContext).getPanel());
 
         int selectedIndex = getConfig().getRoot().getIntProperty(TAB_INDEX, DEFAULT_TAB_INDEX);
         if (selectedIndex < tabbedPane.tabbedPane.getTabCount())
@@ -153,9 +142,6 @@ public class ConsoleUI {
         JustOneInstance.onStart();
         try {
             boolean isPortDefined = args.length > 0;
-            boolean isBaudRateDefined = args.length > 1;
-            if (isBaudRateDefined)
-                BaudRateHolder.INSTANCE.baudRate = Integer.parseInt(args[1]);
 
             String port = null;
             if (isPortDefined)

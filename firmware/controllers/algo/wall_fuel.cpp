@@ -13,7 +13,7 @@ void WallFuel::resetWF() {
 
 float WallFuel::adjust(float desiredMassGrams) {
 	invocationCounter++;
-	if (cisnan(desiredMassGrams)) {
+	if (std::isnan(desiredMassGrams)) {
 		return desiredMassGrams;
 	}
 
@@ -82,21 +82,13 @@ float WallFuelController::computeTau() const {
 	// CLT failure, this is not critical to get perfect
 	float clt = Sensor::get(SensorType::Clt).value_or(90);
 
-	float tau = interpolate2d(
-		clt,
-		config->wwCltBins,
-		config->wwTauCltValues
-	);
+	float tau = interpolate2d(clt, config->wwCltBins, config->wwTauCltValues);
 
 	// If you have a MAP sensor, apply MAP correction
 	if (Sensor::hasSensor(SensorType::Map)) {
 		auto map = Sensor::get(SensorType::Map).value_or(60);
 
-		tau *= interpolate2d(
-			map,
-			config->wwMapBins,
-			config->wwTauMapValues
-		);
+		tau *= interpolate2d(map, config->wwMapBins, config->wwTauMapValues);
 	}
 
 	return tau;
@@ -111,25 +103,17 @@ float WallFuelController::computeBeta() const {
 	// CLT failure, this is not critical to get perfect
 	float clt = Sensor::get(SensorType::Clt).value_or(90);
 
-	float beta = interpolate2d(
-		clt,
-		config->wwCltBins,
-		config->wwBetaCltValues
-	);
+	float beta = interpolate2d(clt, config->wwCltBins, config->wwBetaCltValues);
 
 	// If you have a MAP sensor, apply MAP correction
 	if (Sensor::hasSensor(SensorType::Map)) {
 		auto map = Sensor::get(SensorType::Map).value_or(60);
 
-		beta *= interpolate2d(
-			map,
-			config->wwMapBins,
-			config->wwBetaMapValues
-		);
+		beta *= interpolate2d(map, config->wwMapBins, config->wwBetaMapValues);
 	}
 
 	// Clamp to 0..1 (you can't have more than 100% of the fuel hit the wall!)
-	return clampF(0, beta, 1);
+	return std::clamp<float>(beta, 0, 1);
 }
 
 void WallFuelController::onFastCallback() {
@@ -158,7 +142,7 @@ void WallFuelController::onFastCallback() {
 		return;
 	}
 
-	float alpha = expf_taylor(-120 / (rpm * tau));
+	float alpha = expf(-120 / (rpm * tau));
 
 	// If beta is larger than alpha, the system is underdamped.
 	// For reasonable values {tau, beta}, this should only be possible

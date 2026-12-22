@@ -7,15 +7,14 @@
 
 #include "pch.h"
 
+#include <rusefi/crc.h>
 #include <string.h>
 
 #include "cyclic_buffer.h"
+#include "fifo_buffer.h"
 
 #include "malfunction_central.h"
 #include "cli_registry.h"
-
-#include "mmc_card.h"
-#include "fl_stack.h"
 
 #include "big_buffer.h"
 
@@ -44,20 +43,20 @@ TEST(util, crc) {
 	ASSERT_FLOAT_EQ(1.2, efiRound(1.2345, 0.1));
 	ASSERT_FLOAT_EQ(0.2, efiRound(0.2345, 0.1));
 
-	const char * A = "A";
+	const char* A = "A";
 
 	uint32_t c = crc32(A, 1);
 	printf("crc32(A)=%x\r\n", c);
-	assertEqualsM("crc32 1", 0xd3d99e8b, c);
+	EXPECT_EQ(0xd3d99e8b, c) << "crc32 1";
 
-	const char * line = "AbcDEFGF";
+	const char* line = "AbcDEFGF";
 	c = crc32(line, 8);
 	printf("crc32(line)=%x\r\n", c);
-	assertEqualsM("crc32 line", 0x4775a7b1, c);
+	EXPECT_EQ(0x4775a7b1, c) << "crc32 line";
 
 	c = crc32(line, 1);
 	c = crc32inc(line + 1, c, 8 - 1);
-	assertEqualsM("crc32 line inc", 0x4775a7b1, c);
+	EXPECT_EQ(0x4775a7b1, c) << "crc32 line inc";
 }
 
 TEST(util, cyclicBufferContains) {
@@ -88,10 +87,83 @@ TEST(util, cyclicBuffer) {
 
 		ASSERT_EQ(4, sb.maxValue(3));
 		ASSERT_EQ(4, sb.maxValue(113));
-		ASSERT_EQ( 2,  sb.minValue(3)) << "minValue(3)";
+		ASSERT_EQ(2, sb.minValue(3)) << "minValue(3)";
 		ASSERT_EQ(1, sb.minValue(113));
 	}
+}
 
+namespace {
+// Counts how many times it gets copied
+struct CopyCounter {
+	CopyCounter() = default;
+	explicit CopyCounter(int v)
+		: value(v) {}
+	CopyCounter(const CopyCounter& other)
+		: value(other.value) {
+		copies++;
+	}
+	CopyCounter& operator=(const CopyCounter& other) {
+		value = other.value;
+		copies++;
+		return *this;
+	}
+
+	int value = 0;
+	static int copies;
+};
+
+int CopyCounter::copies = 0;
+} // namespace
+
+// The CAN threads pass whole frames through this on a small stack, so there can't be any temporary copies
+TEST(util, fifoBufferDoesntMakeExtraCopies) {
+	fifo_buffer_sync<CopyCounter, 2> fifo;
+	const CopyCounter first(10), second(20), third(30);
+	CopyCounter::copies = 0;
+
+	// Only the copy in to the buffer
+	EXPECT_TRUE(fifo.put(first));
+	EXPECT_EQ(1, CopyCounter::copies);
+	EXPECT_TRUE(fifo.put(second));
+	EXPECT_EQ(2, CopyCounter::copies);
+
+	// Full: not added, and not copied
+	EXPECT_FALSE(fifo.put(third));
+	EXPECT_EQ(2, CopyCounter::copies);
+
+	// Only the copy out of the buffer
+	CopyCounter result;
+	EXPECT_TRUE(fifo.get(result, 0));
+	EXPECT_EQ(10, result.value);
+	EXPECT_EQ(3, CopyCounter::copies);
+
+	// Wraps around
+	EXPECT_TRUE(fifo.put(third));
+	EXPECT_TRUE(fifo.get(result, 0));
+	EXPECT_EQ(20, result.value);
+	EXPECT_TRUE(fifo.get(result, 0));
+	EXPECT_EQ(30, result.value);
+	EXPECT_TRUE(fifo.isEmpty());
+}
+
+TEST(util, forEachSetBit) {
+	for (uint32_t mask = 0; mask <= UINT16_MAX; mask++) {
+		size_t actual[16];
+		size_t actualCount = 0;
+
+		forEachSetBit(static_cast<uint16_t>(mask), [&](size_t idx) { actual[actualCount++] = idx; });
+
+		size_t expectedCount = 0;
+		for (size_t idx = 0; idx < 16; idx++) {
+			if (mask & (1u << idx)) {
+				ASSERT_LT(expectedCount, actualCount) << "mask " << mask;
+				EXPECT_EQ(idx, actual[expectedCount]) << "mask " << mask;
+				expectedCount++;
+			}
+		}
+
+		EXPECT_EQ(expectedCount, actualCount) << "mask " << mask;
+	}
 }
 
 static void testMalfunctionCentralRemoveNonExistent() {
@@ -149,11 +221,11 @@ TEST(misc, testMalfunctionCentral) {
 	addError(code);
 
 	getErrorCodes(&localCopy);
-	ASSERT_EQ( 1,  localCopy.count) << "count #1";
+	ASSERT_EQ(1, localCopy.count) << "count #1";
 	ASSERT_EQ(code, localCopy.error_codes[0]);
 
 	// let's remove value which is not in the collection
-	removeError((ObdCode) 22);
+	removeError((ObdCode)22);
 	// element not present - nothing to removed
 	ASSERT_EQ(1, localCopy.count);
 	ASSERT_EQ(code, localCopy.error_codes[0]);
@@ -164,7 +236,7 @@ TEST(misc, testMalfunctionCentral) {
 	// todo:	ASSERT_EQ(2, localCopy.count);
 
 	for (int c = 0; c < 100; c++) {
-		addError((ObdCode) c);
+		addError((ObdCode)c);
 	}
 	getErrorCodes(&localCopy);
 	ASSERT_EQ(MAX_ERROR_CODES_COUNT, localCopy.count);
@@ -187,10 +259,10 @@ static void testEchoII(int param, int param2) {
 	lastInteger2 = param2;
 }
 
-static const char *lastFirst = NULL;
-static const char *lastThird = NULL;
+static const char* lastFirst = NULL;
+static const char* lastThird = NULL;
 
-static void testEchoSSS(const char *first, const char *second, const char *third) {
+static void testEchoSSS(const char* first, const char* second, const char* third) {
 	lastFirst = first;
 	lastThird = third;
 }
@@ -215,7 +287,7 @@ TEST(misc, testConsoleLogic) {
 
 	helpCommand();
 
-	char * cmd = "he ha";
+	char* cmd = "he ha";
 	ASSERT_EQ(2, findEndOfToken(cmd));
 
 	cmd = "\"hee\" ha";
@@ -232,21 +304,31 @@ TEST(misc, testConsoleLogic) {
 
 	ASSERT_EQ(10, tokenLength(UNKNOWN_COMMAND));
 
-	// handling invalid token should work
+	// handling invalid token should work, and report failure
 	strcpy(buffer, "sdasdafasd asd");
-	handleConsoleLine(buffer);
+	EXPECT_FALSE(handleConsoleLine(buffer));
 
 	printf("\r\naddConsoleActionI\r\n");
 	addConsoleActionI("echoi", testEchoI);
 	strcpy(buffer, "echoi 239");
-	handleConsoleLine(buffer);
+	EXPECT_TRUE(handleConsoleLine(buffer));
 	ASSERT_EQ(239, lastInteger);
+
+	// wrong argument count fails
+	strcpy(buffer, "echoi 1 2");
+	EXPECT_FALSE(handleConsoleLine(buffer));
+
+	// a handler can reject its arguments, and that doesn't stick to the next command
+	addConsoleActionI("echoi_reject", [](int) { failConsoleCommand(); });
+	strcpy(buffer, "echoi_reject 1");
+	EXPECT_FALSE(handleConsoleLine(buffer));
+	strcpy(buffer, "echoi 239");
+	EXPECT_TRUE(handleConsoleLine(buffer));
 
 	printf("\r\naddConsoleActionI 240 with two spaces\r\n");
 	strcpy(buffer, "echoi  240");
 	handleConsoleLine(buffer);
 	ASSERT_EQ(240, lastInteger);
-
 
 	printf("\r\naddConsoleActionII\r\n");
 	addConsoleActionII("echoii", testEchoII);
@@ -280,34 +362,20 @@ TEST(misc, testConsoleLogic) {
 	ASSERT_EQ(1.0, fFirst);
 	ASSERT_EQ(2.0, fSecond);
 	ASSERT_EQ(3.0, fThird);
-}
 
-TEST(misc, testFLStack) {
-	FLStack<int, 4> stack;
-	ASSERT_EQ(0, stack.size());
-
-	stack.push(123);
-	stack.push(234);
-	ASSERT_EQ(2, stack.size());
-
-	int v = stack.pop();
-	ASSERT_EQ(234, v);
-	ASSERT_EQ(1, stack.size());
-	ASSERT_EQ(123, stack.get(0));
-
-	v = stack.pop();
-	ASSERT_EQ(123, v);
-	ASSERT_EQ(0, stack.size());
-
-	stack.push(123);
-	stack.push(234);
-	stack.push(345);
-	stack.push(456);
-	ASSERT_EQ(4, stack.size());
-
-	stack.remove(123);
-	ASSERT_EQ(456, stack.get(0));
-	ASSERT_EQ(3, stack.size());
+	printf("\r\addConsoleActionRaw\r\n");
+	addConsoleActionRaw("echoraw", [](const char* s) { lastFirst = s; });
+	strcpy(buffer, "echoraw  1; 2; print(\"meow\");");
+	handleConsoleLine(buffer);
+	EXPECT_STREQ("1; 2; print(\"meow\");", lastFirst);
+	// Testing empty args
+	strcpy(buffer, "echoraw  ");
+	handleConsoleLine(buffer);
+	EXPECT_STREQ("", lastFirst);
+	// Testing empty args
+	strcpy(buffer, "echoraw");
+	handleConsoleLine(buffer);
+	EXPECT_STREQ("", lastFirst);
 }
 
 static char buff[32];
@@ -317,25 +385,26 @@ TEST(misc, testMisc) {
 	// we need a mutable array here
 	ASSERT_TRUE(strEqual("ab", efiTrim(buff)));
 
-
 	{
 		float v = atoff("1.0");
-		assertEqualsM("atoff", 1.0, v);
+		EXPECT_EQ(1.0, v);
 	}
+
 	{
 		float v = atoff("nan");
-		ASSERT_TRUE(cisnan(v)) << "NaN atoff";
+		EXPECT_TRUE(std::isnan(v));
 	}
+
 	{
 		float v = atoff("N");
-		ASSERT_TRUE(cisnan(v)) << "NaN atoff";
+		EXPECT_TRUE(std::isnan(v));
 	}
 
-//	ASSERT_EQ(true, strEqual("spa3", getPinName(SPARKOUT_3_OUTPUT)));
-//	ASSERT_EQ(SPARKOUT_12_OUTPUT, getPinByName("spa12"));
+	//	ASSERT_EQ(true, strEqual("spa3", getPinName(SPARKOUT_3_OUTPUT)));
+	//	ASSERT_EQ(SPARKOUT_12_OUTPUT, getPinByName("spa12"));
 }
 
-int getRusEfiVersion(void) {
+int getRusEfiVersion() {
 	return TS_FILE_VERSION;
 }
 

@@ -15,68 +15,54 @@
 #include "injection_gpio.h"
 
 void initPrimaryPins();
-void initOutputPins();
-
-#if EFI_GPIO_HARDWARE
-void turnAllPinsOff(void);
-#else /* EFI_GPIO_HARDWARE */
-#define turnAllPinsOff() {}
-#endif /* EFI_GPIO_HARDWARE */
-
+void turnAllPinsOff();
 
 #ifdef __cplusplus
 
-
-class IgnitionOutputPin : public NamedOutputPin {
-public:
-	IgnitionOutputPin();
-	void setHigh() override;
-	void setLow() override;
-	void reset();
-	int signalFallSparkId;
-	bool outOfOrder; // https://sourceforge.net/p/rusefi/tickets/319/
-	int8_t coilIndex;
-};
+class IgnitionOutputPin : public NamedOutputPin {};
 
 /**
  * OutputPin with semi-automated init/deinit on configuration change
  */
-class RegisteredOutputPin : public virtual OutputPin {
+class RegisteredOutputPin : public OutputPin {
 public:
-	RegisteredOutputPin(const char *registrationName, size_t pinOffset, size_t pinModeOffset);
-	RegisteredOutputPin(const char *registrationName, size_t pinOffset);
+	RegisteredOutputPin(const char* registrationName, size_t pinOffset, size_t pinModeOffset);
+	RegisteredOutputPin(const char* registrationName, size_t pinOffset);
 	void init();
 	void unregister();
-	RegisteredOutputPin* const next;
 	const char* getRegistrationName() const {
 		return m_registrationName;
 	}
+
+private:
+	// Small fields first so they pack into OutputPin's tail padding
+	const uint16_t m_pinOffset;
+	const uint16_t m_pinModeOffset;
+	const bool m_hasPinMode;
+
+public:
+	RegisteredOutputPin* const next;
+
 private:
 	const char* const m_registrationName;
-	const uint16_t m_pinOffset;
-	const bool m_hasPinMode;
-	const uint16_t m_pinModeOffset;
-	bool isPinConfigurationChanged();
+	brain_pin_e configuredPin() const;
+	pin_output_mode_e configuredMode() const;
 };
-
-class RegisteredNamedOutputPin : public RegisteredOutputPin, public NamedOutputPin {
-public:
-	RegisteredNamedOutputPin(const char* name, size_t pinOffset, size_t pinModeOffset);
-};
-
 class EnginePins {
 public:
 	EnginePins();
+	// Claim and set up each output as the configuration wants it, if it isn't already
 	void startPins();
 	void reset();
 	static void debug();
 	bool stopPins();
+	// Release each output the configuration no longer wants exactly as it is
 	void unregisterPins();
 	RegisteredOutputPin mainRelay;
 	/**
 	 * High Pressure Fuel Pump valve control
 	 */
-	RegisteredNamedOutputPin hpfpValve;
+	RegisteredOutputPin hpfpValve;
 	// this one cranks engine
 	RegisteredOutputPin starterControl;
 	// this one prevents driver from cranking engine
@@ -90,7 +76,7 @@ public:
 	RegisteredOutputPin fuelPumpRelay;
 	RegisteredOutputPin harleyAcr;
 	RegisteredOutputPin harleyAcr2;
-	OutputPin o2heater;
+	RegisteredOutputPin o2heater;
 	OutputPin luaOutputPins[LUA_PWM_COUNT];
 
 	/**
@@ -98,10 +84,10 @@ public:
 	 */
 	OutputPin errorLedPin;
 	OutputPin communicationLedPin; // blue LED on brain board by default
-	OutputPin warningLedPin; // orange LED on brain board by default
-	OutputPin runningLedPin; // green LED on brain board by default
+	OutputPin warningLedPin;	   // orange LED on brain board by default
+	OutputPin runningLedPin;	   // green LED on brain board by default
 
-	OutputPin debugTriggerSync;
+	RegisteredOutputPin debugTriggerSync;
 	RegisteredOutputPin boostPin;
 	RegisteredOutputPin idleSolenoidPin;
 	RegisteredOutputPin secondIdleSolenoidPin;
@@ -114,6 +100,9 @@ public:
 	RegisteredOutputPin tachOut;
 	RegisteredOutputPin speedoOut;
 
+	RegisteredOutputPin gppwmPins[GPPWM_CHANNELS];
+	RegisteredOutputPin vvtPins[CAM_INPUTS_COUNT];
+
 	OutputPin sdCsPin;
 	OutputPin accelerometerCs;
 
@@ -121,22 +110,18 @@ public:
 	InjectorOutputPin injectorsStage2[MAX_CYLINDER_COUNT];
 	IgnitionOutputPin coils[MAX_CYLINDER_COUNT];
 	IgnitionOutputPin trailingCoils[MAX_CYLINDER_COUNT];
-	NamedOutputPin auxValve[AUX_DIGITAL_VALVE_COUNT];
-	OutputPin tcuSolenoids[TCU_SOLENOID_COUNT];
-	OutputPin tcuTccOnoffSolenoid;
-	OutputPin tcuTccPwmSolenoid;
-	OutputPin tcuPcSolenoid;
-	OutputPin tcu32Solenoid;
 
 private:
 	void startInjectionPins();
 	void startIgnitionPins();
-	void startAuxValves();
 
 	void stopInjectionPins();
 	void stopIgnitionPins();
-	void stopAuxValves();
 };
+
+// The "output pins" configuration step (config_steps.cpp): everything in EnginePins that follows the configuration
+void stopOutputPins();
+void startOutputPins(bool isStartup);
 
 #endif /* __cplusplus */
 
@@ -153,19 +138,13 @@ private:
  */
 #define getElectricalValue1(mode) ((mode) == OM_DEFAULT || (mode) == OM_OPENDRAIN)
 
-#define getElectricalValue(logicalValue, mode) \
-	(logicalValue ? getElectricalValue1(mode) : getElectricalValue0(mode))
+#define getElectricalValue(logicalValue, mode) (logicalValue ? getElectricalValue1(mode) : getElectricalValue0(mode))
 
-#if EFI_GPIO_HARDWARE
+ioportmask_t getHwPin(const char* msg, brain_pin_e brainPin);
+ioportid_t getHwPort(const char* msg, brain_pin_e brainPin);
+const char* portname(ioportid_t GPIOx);
 
-EXTERNC ioportmask_t getHwPin(const char *msg, brain_pin_e brainPin);
-EXTERNC ioportid_t getHwPort(const char *msg, brain_pin_e brainPin);
-const char *portname(ioportid_t GPIOx);
-
-#endif /* EFI_GPIO_HARDWARE */
-
-void printSpiConfig(const char *msg, spi_device_e device);
-brain_pin_e parseBrainPin(const char *str);
+brain_pin_e parseBrainPin(const char* str);
 
 extern EnginePins enginePins;
 

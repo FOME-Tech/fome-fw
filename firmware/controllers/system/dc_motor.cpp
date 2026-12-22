@@ -1,7 +1,7 @@
 /**
  * @file DcMotor.cpp
  * @brief DC motor controller
- * 
+ *
  * @date Dec 22, 2018
  * @author Matthew Kennedy
  */
@@ -10,9 +10,13 @@
 
 #include "dc_motor.h"
 
+// Lowest battery voltage the duty is compensated for. Below this the bridge can't drive the motor
+// anyway, and with the ECU powered while the battery input reads ~0V (USB, or kept on with the
+// ignition off) an unbounded ratio turns duty 0 into NaN and any other duty into 100%.
+static constexpr float minCompensationVoltage = 5;
+
 TwoPinDcMotor::TwoPinDcMotor(OutputPin& disablePin)
-	: m_disable(&disablePin)
-{
+	: m_disable(&disablePin) {
 	disable("init");
 }
 
@@ -31,7 +35,7 @@ void TwoPinDcMotor::enable() {
 	m_msg = nullptr;
 }
 
-void TwoPinDcMotor::disable(const char *msg) {
+void TwoPinDcMotor::disable(const char* msg) {
 	if (m_disable) {
 		m_disable->setValue(true);
 	}
@@ -53,13 +57,13 @@ float TwoPinDcMotor::get() const {
 /**
  * @param duty value between -1.0 and 1.0
  */
-bool TwoPinDcMotor::set(float duty)
-{
+bool TwoPinDcMotor::set(float duty) {
 	m_value = duty;
 
 	// For low voltage, voltageRatio will be >1 to boost duty so that motor current stays the same
 	// At high voltage, the inverse will be true to keep behavior always the same.
-	float voltageRatio = 14 / Sensor::get(SensorType::BatteryVoltage).value_or(14);
+	float batteryVoltage = Sensor::get(SensorType::BatteryVoltage).value_or(14);
+	float voltageRatio = 14 / std::max(batteryVoltage, minCompensationVoltage);
 	duty *= voltageRatio;
 
 	// If not init, don't try to set
@@ -84,8 +88,7 @@ bool TwoPinDcMotor::set(float duty)
 		duty = 1.0f;
 	}
 	// Disable for very small duty
-	else if (duty < 0.01f)
-	{
+	else if (duty < 0.01f) {
 		duty = 0.0f;
 	}
 

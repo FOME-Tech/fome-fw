@@ -1,7 +1,9 @@
 package com.rusefi.pinout;
 
 import com.devexperts.logging.Logging;
-import com.rusefi.*;
+import com.rusefi.EnumsReader;
+import com.rusefi.PinType;
+import com.rusefi.VariableRegistry;
 import com.rusefi.enum_reader.Value;
 import com.rusefi.newparse.DefinitionsState;
 import com.rusefi.newparse.parsing.Definition;
@@ -9,13 +11,13 @@ import com.rusefi.util.SystemOut;
 import org.jetbrains.annotations.NotNull;
 import org.yaml.snakeyaml.Yaml;
 
-import java.io.*;
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
 import java.util.*;
 
 import static com.devexperts.logging.Logging.getLogging;
-import static com.rusefi.VariableRegistry.FULL_JAVA_ENUM;
 import static com.rusefi.VariableRegistry.ENUM_SUFFIX;
-import static com.rusefi.output.JavaSensorsConsumer.quote;
 
 public class PinoutLogic {
     private static final Logging log = getLogging(PinoutLogic.class);
@@ -27,11 +29,15 @@ public class PinoutLogic {
 
     private final ArrayList<PinState> globalList = new ArrayList<>();
     private final Map</*id*/String, /*tsName*/String> tsNameById = new TreeMap<>();
-    private final StringBuilder header = new StringBuilder("//DO NOT EDIT MANUALLY, let automation work hard.\n\n");
+    private final StringBuilder header = new StringBuilder("// DO NOT EDIT MANUALLY, let automation work hard.\n\n");
     private final BoardInputs boardInputs;
 
     public PinoutLogic(BoardInputs boardInputs) {
         this.boardInputs = boardInputs;
+    }
+
+    private static String quote(String string) {
+        return "\"" + string + "\"";
     }
 
     private static Map.Entry<String, Value> find(EnumsReader.EnumState enumList, String id) {
@@ -81,46 +87,42 @@ public class PinoutLogic {
             String pinType = namePinType.getPinType();
             String nothingName = namePinType.getNothingName();
             EnumsReader.EnumState enumList = enumsReader.getEnums().get(pinType);
-            EnumPair pair = enumToOptionsList(nothingName, enumList, kv.getValue());
-            if (pair.getSimpleForm().length() > 0) {
-                // we seem to be here if specific pin category like switch_inputs has no pins
-                parseState.addDefinition(registry, outputEnumName + ENUM_SUFFIX, pair.getShorterForm(), Definition.OverwritePolicy.IgnoreNew);
+            String options = enumToOptionsList(nothingName, enumList, kv.getValue());
+            if (!options.isEmpty()) {
+                // empty if a specific pin category like switch_inputs has no pins on this board
+                parseState.addDefinition(registry, outputEnumName + ENUM_SUFFIX, options, Definition.OverwritePolicy.IgnoreNew);
             }
-            parseState.addDefinition(registry, outputEnumName + FULL_JAVA_ENUM, pair.getSimpleForm(), Definition.OverwritePolicy.IgnoreNew);
         }
     }
 
+    /**
+     * The list of pin names for one pin category, as a dense TS options list - a name's position in
+     * the list is its {@link com.rusefi.PinType#getPinType} enum value. Values this board doesn't
+     * route anywhere are listed as INVALID, which TunerStudio hides from the dropdown.
+     */
     @NotNull
-    public static EnumPair enumToOptionsList(String nothingName, EnumsReader.EnumState enumList, ArrayList<String> values) {
-        StringBuilder simpleForm = new StringBuilder();
-
-        Map<Integer, String> pinMap = new HashMap<>();
+    public static String enumToOptionsList(String nothingName, EnumsReader.EnumState enumList, ArrayList<String> values) {
+        StringBuilder sb = new StringBuilder();
 
         for (int i = 0; i < values.size(); i++) {
-            appendCommaIfNeeded(simpleForm);
+            appendCommaIfNeeded(sb);
             String key = findKey(enumList, i);
 
             String value = values.get(i);
-            if (i == 0) {
-                pinMap.put(i, NONE);
-            } else if (value != null) {
-                pinMap.put(i, value);
-            }
             if (key.equals(nothingName)) {
-                simpleForm.append(QUOTED_NONE);
+                sb.append(QUOTED_NONE);
             } else if (value == null) {
-                simpleForm.append(QUOTED_INVALID);
+                sb.append(QUOTED_INVALID);
             } else {
-                String quotedValue = quote(value);
-                simpleForm.append(quotedValue);
+                sb.append(quote(value));
             }
         }
-        String keyValueForm = VariableRegistry.getHumanSortedTsKeyValueString(pinMap);
-        return new EnumPair(keyValueForm, simpleForm.toString());
+
+        return sb.toString();
     }
 
     private static void appendCommaIfNeeded(StringBuilder sb) {
-        if (sb.length() > 0)
+        if (!sb.isEmpty())
             sb.append(",");
     }
 
@@ -174,7 +176,7 @@ public class PinoutLogic {
                 }
             } else if (pinId instanceof String) {
                 String pinIdString = (String) pinId;
-                if (pinIdString.length() == 0) {
+                if (pinIdString.isEmpty()) {
                     throw new IllegalStateException("Unexpected empty ID field");
                 }
                 addPinToList(pinIdString, (String) pinTsName, (String) pinClass);
@@ -210,16 +212,16 @@ public class PinoutLogic {
 
             getTsNameByIdFile.append("#include \"pch.h\"\n\n");
             getTsNameByIdFile.append("// see comments at declaration in pin_repository.h\n");
-            getTsNameByIdFile.append("const char * getBoardSpecificPinName(brain_pin_e brainPin) {\n");
-            getTsNameByIdFile.append("\tswitch(brainPin) {\n");
+            getTsNameByIdFile.append("const char* getBoardSpecificPinName(brain_pin_e brainPin) {\n");
+            getTsNameByIdFile.append("\tswitch (brainPin) {\n");
 
             for (Map.Entry</*id*/String, /*tsName*/String> e : tsNameById.entrySet()) {
                 if (e.getKey().contains("ADC")) // we only support GPIO pins at the moment no support for ADC
                     continue;
-                getTsNameByIdFile.append("\t\tcase Gpio::" + e.getKey() + ": return " + quote(e.getValue()) + ";\n");
+                getTsNameByIdFile.append("\t\tcase Gpio::" + e.getKey() + ":\n\t\t\treturn " + quote(e.getValue()) + ";\n");
             }
 
-            getTsNameByIdFile.append("\t\tdefault: return nullptr;\n");
+            getTsNameByIdFile.append("\t\tdefault:\n\t\t\treturn nullptr;\n");
             getTsNameByIdFile.append("\t}\n");
 
             getTsNameByIdFile.append("\treturn nullptr;\n}\n");
@@ -228,7 +230,7 @@ public class PinoutLogic {
 
     private void readFiles() throws IOException {
         for (Object yamlFile : boardInputs.getBoardYamlKeys()) {
-            header.append("// auto-generated by PinoutLogic.java based on " + yamlFile + "\n");
+            header.append("// auto-generated by PinoutLogic.java based on " + boardInputs.getDisplayName(yamlFile) + "\n");
             readMetaInfo(yamlFile.toString(), boardInputs.getReader(yamlFile));
         }
         log.info("Got from " + boardInputs.getBoardYamlKeys().size() + " file(s): " + this);

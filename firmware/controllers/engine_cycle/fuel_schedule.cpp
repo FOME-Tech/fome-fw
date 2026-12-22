@@ -11,94 +11,121 @@
 
 extern bool printFuelDebug;
 
-void endSimultaneousInjection(InjectionEvent *event) {
-	endSimultaneousInjectionOnlyTogglePins();
-	event->update();
-}
+// Durations under 50us-ish aren't safe for the scheduler as their order may be swapped, resulting in a stuck open
+// injector, see https://github.com/rusefi/rusefi/pull/596 for more details
+static constexpr floatms_t minInjectionDurationMs = 0.050f;
 
-static InjectionEvent* argToEvent(uintptr_t arg) {
-	return reinterpret_cast<InjectionEvent*>(arg & ~(1UL));
-}
+void startInjection(InjectorContext ctx) {
+	forEachSetBit(ctx.outputsMask, [&ctx](size_t idx) {
+		enginePins.injectors[idx].open();
 
-void turnInjectionPinLow(uintptr_t arg) {
-	auto event = argToEvent(arg);
-
-	efitick_t nowNt = getTimeNowNt();
-
-	for (size_t i = 0; i < efi::size(event->outputs); i++) {
-		InjectorOutputPin *output = event->outputs[i];
-		if (output) {
-			output->close(nowNt);
+		if (ctx.stage2Active) {
+			enginePins.injectorsStage2[idx].open();
 		}
-	}
+	});
+}
 
-	efitick_t nextSplitDuration = event->splitInjectionDuration;
-	if (nextSplitDuration > 0) {
-		event->splitInjectionDuration = 0;
+void endInjection(InjectorContext ctx) {
+	forEachSetBit(ctx.outputsMask, [](size_t idx) { enginePins.injectors[idx].close(); });
 
+	if (ctx.splitDurationUs > 0) {
 		efitick_t openTime = getTimeNowNt() + MS2NT(2);
-		efitick_t closeTime = openTime + nextSplitDuration;
+		efitick_t closeTime = openTime + US2NT(ctx.splitDurationUs);
 
-		getExecutorInterface()->scheduleByTimestampNt("inj", nullptr, openTime, { &turnInjectionPinHigh, arg });
-		getExecutorInterface()->scheduleByTimestampNt("inj", nullptr, closeTime, { turnInjectionPinLow, arg });
-	} else {
-		event->update();
+		// Zero out the split duration so it doesn't repeat
+		ctx.splitDurationUs = 0;
+
+		TimedAction secondHalf[] = {
+				{openTime, {&startInjection, ctx}},
+				{closeTime, {&endInjection, ctx}},
+		};
+
+		if (getScheduler()->scheduleTogether("split inj", secondHalf, efi::size(secondHalf))) {
+			// The second half's end prepares for the next cycle
+			return;
+		}
+
+		// Couldn't schedule the second half: carry on as if it was done
+	}
+
+	// No splits remaining, prepare for next cycle
+	if (ctx.eventIndex < efi::size(getFuelSchedule()->elements)) {
+		getFuelSchedule()->elements[ctx.eventIndex].update();
 	}
 }
 
-static void turnInjectionPinLowStage2(InjectionEvent* event) {
-	efitick_t nowNt = getTimeNowNt();
-
-	for (size_t i = 0; i < efi::size(event->outputsStage2); i++) {
-		InjectorOutputPin *output = event->outputsStage2[i];
-		if (output) {
-			output->close(nowNt);
-		}
-	}
+void endInjectionStage2(InjectorContext ctx) {
+	forEachSetBit(ctx.outputsMask, [](size_t idx) { enginePins.injectorsStage2[idx].close(); });
 }
 
-void turnInjectionPinHigh(uintptr_t arg) {
-	efitick_t nowNt = getTimeNowNt();
+// Whether a non-sequential pulse from this event should also fire the injector belonging to the event
+// at otherIndex (in firing order).
+//
+// Each event switches mode at the end of its own pulse, so a switch to sequential rolls through the
+// cylinders one at a time. Once a cylinder's own event has gone sequential, its next intake should
+// get only its own full pulse. A batch/simultaneous pulse from another event that hasn't switched yet
+// would add to that, so it must leave this injector out. Up to that point everything fires as
+// normal, so the last non-sequential intake is still complete. The result is every cylinder gets
+// exactly one cycle of fuel per intake through the transition.
+bool InjectionEvent::shouldFireInjectorAtIndex(size_t otherIndex) const {
+	return engine->injectionEvents.elements[otherIndex].m_injectionMode != IM_SEQUENTIAL;
+}
 
-	// clear last bit to recover the pointer
-	InjectionEvent* event = argToEvent(arg);
+uint16_t InjectionEvent::calculateInjectorOutputMask() const {
+	uint16_t mask = 0;
 
-	// extract last bit
-	bool stage2Active = arg & 1;
+	switch (m_injectionMode) {
+		case IM_SIMULTANEOUS:
+			// Simultaneous mode fires all injectors
+			for (size_t i = 0; i < engine->engineState.cylinderCount; i++) {
+				if (i == ownIndex || shouldFireInjectorAtIndex(i)) {
+					mask |= 1 << getCylinderNumberAtIndex(i);
+				}
+			}
+			break;
+		case IM_SINGLE_POINT:
+			// Single point only fires injector 1
+			mask = 1;
+			break;
+		case IM_BATCH: {
+			// In batch mode, also fire the cylinder 360 degrees out to support "two-wire batch" mode
 
-	for (size_t i = 0; i < efi::size(event->outputs); i++) {
-		InjectorOutputPin *output = event->outputs[i];
+			// Compute the position of this cylinder's twin in the firing order
+			// Each injector gets fired as a primary (the same as sequential), but also
+			// fires the injector 360 degrees later in the firing order.
+			size_t twinIndex = (ownIndex + (engine->engineState.cylinderCount / 2)) % engine->engineState.cylinderCount;
 
-		if (output) {
-			output->open(nowNt);
-		}
-	}
-
-	if (stage2Active) {
-		for (size_t i = 0; i < efi::size(event->outputsStage2); i++) {
-			InjectorOutputPin *output = event->outputsStage2[i];
-
-			if (output) {
-				output->open(nowNt);
+			if (shouldFireInjectorAtIndex(twinIndex)) {
+				mask |= 1 << getCylinderNumberAtIndex(twinIndex);
 			}
 		}
+			// falls through
+		case IM_SEQUENTIAL:
+			// In batch+sequential, fire this cylinder's injector
+			mask |= 1 << cylinderNumber;
+			break;
 	}
+
+	return mask;
 }
 
-void InjectionEvent::onTriggerTooth(efitick_t nowNt, float currentPhase, float nextPhase) {
+void InjectionEvent::onTriggerTooth(const EnginePhaseInfo& phase) {
 	auto eventAngle = injectionStartAngle;
 
 	// Determine whether our angle is going to happen before (or near) the next tooth
-	if (!isPhaseInRange(eventAngle, currentPhase, nextPhase)) {
+	if (!isPhaseInRange(EngPhase{eventAngle}, phase)) {
 		return;
 	}
 
+	bool isSimultaneous = m_injectionMode == IM_SIMULTANEOUS;
+
 	// don't allow split inj in simultaneous mode
-	// TODO: #364 implement logic to actually enable split injections
-	bool doSplitInjection = false && !isSimultaneous;
+	bool doSplitInjection = engine->engineState.doSplitInjection && !isSimultaneous;
 
 	// Select fuel mass from the correct cylinder
-	auto injectionMassGrams = getEngineState()->injectionMass[this->cylinderNumber];
+	auto cycleMassGrams = engine->cylinders[this->cylinderNumber].getInjectionMass();
+
+	float injectionMassGrams = cycleMassGrams * getInjectionModeDurationMultiplier(m_injectionMode);
 
 	// Perform wall wetting adjustment on fuel mass, not duration, so that
 	// it's correct during fuel pressure (injector flow) or battery voltage (deadtime) transients
@@ -115,12 +142,13 @@ void InjectionEvent::onTriggerTooth(efitick_t nowNt, float currentPhase, float n
 	{
 		// Log this fuel as consumed
 
-		bool isCranking = getEngineRotationState()->isCranking();
-		int numberOfInjections = isCranking ? getNumberOfInjections(engineConfiguration->crankingInjectionMode) : getNumberOfInjections(engineConfiguration->injectionMode);
+#ifdef MODULE_TRIP_ODO
+		int numberOfInjections = getNumberOfInjections(m_injectionMode);
 
 		float actualInjectedMass = numberOfInjections * (injectionMassStage1 + injectionMassStage2);
 
-		engine->module<TripOdometer>()->consumeFuel(actualInjectedMass, nowNt);
+		engine->module<TripOdometer>()->consumeFuel(actualInjectedMass, phase.timestamp);
+#endif // MODULE_TRIP_ODO
 	}
 
 	if (doSplitInjection) {
@@ -128,14 +156,18 @@ void InjectionEvent::onTriggerTooth(efitick_t nowNt, float currentPhase, float n
 		injectionMassStage1 = injectionMassStage1 / 2;
 	}
 
-	const floatms_t injectionDurationStage1 = engine->module<InjectorModelPrimary>()->getInjectionDuration(injectionMassStage1);
-	const floatms_t injectionDurationStage2 = injectionMassStage2 > 0 ? engine->module<InjectorModelSecondary>()->getInjectionDuration(injectionMassStage2) : 0;
+	const floatms_t injectionDurationStage1 =
+			engine->module<InjectorModelPrimary>()->getInjectionDuration(injectionMassStage1);
+	const floatms_t injectionDurationStage2 =
+			injectionMassStage2 > 0
+					? engine->module<InjectorModelSecondary>()->getInjectionDuration(injectionMassStage2)
+					: 0;
 
 #if EFI_PRINTF_FUEL_DETAILS
 	if (printFuelDebug) {
 		printf("fuel injectionDuration=%.2fms adjusted=%.2fms\n",
-				getEngineState()->injectionDuration,
-		  injectionDurationStage1);
+			   getEngineState()->injectionDuration,
+			   injectionDurationStage1);
 	}
 #endif /*EFI_PRINTF_FUEL_DETAILS */
 
@@ -144,7 +176,7 @@ void InjectionEvent::onTriggerTooth(efitick_t nowNt, float currentPhase, float n
 		engine->outputChannels.actualLastInjectionStage2 = injectionDurationStage2;
 	}
 
-	if (cisnan(injectionDurationStage1) || cisnan(injectionDurationStage2)) {
+	if (std::isnan(injectionDurationStage1) || std::isnan(injectionDurationStage2)) {
 		warning(ObdCode::CUSTOM_OBD_NAN_INJECTION, "NaN injection pulse");
 		return;
 	}
@@ -154,11 +186,7 @@ void InjectionEvent::onTriggerTooth(efitick_t nowNt, float currentPhase, float n
 	}
 
 	// If somebody commanded an impossibly short injection, do nothing.
-	// Durations under 50us-ish aren't safe for the scheduler
-	// as their order may be swapped, resulting in a stuck open injector
-	// see https://github.com/rusefi/rusefi/pull/596 for more details
-	if (injectionDurationStage1 < 0.050f)
-	{
+	if (injectionDurationStage1 < minInjectionDurationMs) {
 		return;
 	}
 
@@ -168,71 +196,56 @@ void InjectionEvent::onTriggerTooth(efitick_t nowNt, float currentPhase, float n
 	// Only bother with the second stage if it's long enough to be relevant
 	bool hasStage2Injection = durationUsStage2 > 50;
 
+	InjectorContext ctx;
+	ctx.eventIndex = ownIndex;
+	ctx.stage2Active = hasStage2Injection;
+	ctx.outputsMask = calculateInjectorOutputMask();
+
+	if (doSplitInjection) {
+		ctx.splitDurationUs = durationUsStage1;
+	}
+
 #if EFI_PRINTF_FUEL_DETAILS
 	if (printFuelDebug) {
-		InjectorOutputPin *output = outputs[0];
-		printf("handleFuelInjectionEvent fuelout %s injection_duration %dus engineCycleDuration=%.1fms\t\n", output->getName(), (int)durationUsStage1,
-				(int)MS2US(getCrankshaftRevolutionTimeMs(Sensor::getOrZero(SensorType::Rpm))) / 1000.0);
+		printf("handleFuelInjectionEvent fuelout %06x injection_duration %dus engineCycleDuration=%.1fms\t\n",
+			   ctx.outputsMask,
+			   (int)durationUsStage1,
+			   (int)MS2US(getCrankshaftRevolutionTimeMs(Sensor::getOrZero(SensorType::Rpm))) / 1000.0);
 	}
 #endif /*EFI_PRINTF_FUEL_DETAILS */
 
-	action_s startAction, endActionStage1, endActionStage2;
-	// We use different callbacks based on whether we're running sequential mode or not - everything else is the same
-	if (isSimultaneous) {
-		startAction = startSimultaneousInjection;
-		endActionStage1 = { &endSimultaneousInjection, this };
-	} else {
-		uintptr_t startActionPtr = reinterpret_cast<uintptr_t>(this);
-
-		if (hasStage2Injection) {
-			// Set the low bit in the arg if there's a secondary injection to start too
-			startActionPtr |= 1;
-		}
-
-		// sequential or batch
-		startAction = { &turnInjectionPinHigh, startActionPtr };
-		endActionStage1 = { &turnInjectionPinLow, startActionPtr };
-		endActionStage2 = { &turnInjectionPinLowStage2, this };
-	}
-
 	// Correctly wrap injection start angle
-	float angleFromNow = eventAngle - currentPhase;
+	float angleFromNow = eventAngle - phase.currentEngPhase.angle;
 	if (angleFromNow < 0) {
 		angleFromNow += getEngineState()->engineCycle;
 	}
 
-	// Schedule opening (stage 1 + stage 2 open together)
-	efitick_t startTime = scheduleByAngle(nullptr, nowNt, angleFromNow, startAction);
+	// Opening (stage 1 + stage 2 open together), closing stage 1, and closing stage 2 if applicable.
+	// These are scheduled all together or not at all: an opening without its closing would leave the
+	// injector open.
+	efitick_t startTime = getTimeAfterAngle(phase.timestamp, angleFromNow);
 
-	// Schedule closing stage 1
-	efitick_t durationStage1Nt = US2NT((int)durationUsStage1);
-	efitick_t turnOffTimeStage1 = startTime + durationStage1Nt;
+	TimedAction actions[3] = {
+			{startTime, {&startInjection, ctx}},
+			{startTime + US2NT((int)durationUsStage1), {&endInjection, ctx}},
+	};
+	size_t actionCount = 2;
 
-	if (doSplitInjection) {
-		this->splitInjectionDuration = durationStage1Nt;
-	} else {
-		this->splitInjectionDuration = 0;
+	if (hasStage2Injection) {
+		actions[actionCount++] = {startTime + US2NT((int)durationUsStage2), {&endInjectionStage2, ctx}};
 	}
 
-	getExecutorInterface()->scheduleByTimestampNt("inj", nullptr, turnOffTimeStage1, endActionStage1);
-
-	// Schedule closing stage 2 (if applicable)
-	if (hasStage2Injection && endActionStage2) {
-		efitick_t turnOffTimeStage2 = startTime + US2NT((int)durationUsStage2);
-		getExecutorInterface()->scheduleByTimestampNt("inj stage 2", nullptr, turnOffTimeStage2, endActionStage2);
+	if (!getScheduler()->scheduleTogether("inj", actions, actionCount)) {
+		return;
 	}
 
 #if EFI_UNIT_TEST
-	printf("scheduling injection angle=%.2f/delay=%d injectionDuration=%d %d\r\n", angleFromNow, (int)NT2US(startTime - nowNt), (int)durationUsStage1, (int)durationUsStage2);
+	printf("scheduling injection angle=%.2f/delay=%d injectionDuration=%d %d\r\n",
+		   angleFromNow,
+		   (int)NT2US(startTime - phase.timestamp),
+		   (int)durationUsStage1,
+		   (int)durationUsStage2);
 #endif
-#if EFI_DEFAILED_LOGGING
-	efiPrintf("handleFuel pin=%s eventIndex %d duration=%.2fms %d", outputs[0]->name,
-			injEventIndex,
-			injectionDurationStage1,
-			getRevolutionCounter());
-	efiPrintf("handleFuel pin=%s delay=%.2f %d", outputs[0]->name, NT2US(startTime - nowNt),
-			getRevolutionCounter());
-#endif /* EFI_DEFAILED_LOGGING */
 }
 
 FuelSchedule::FuelSchedule() {
@@ -247,11 +260,9 @@ WallFuel& InjectionEvent::getWallFuel() {
 
 void FuelSchedule::invalidate() {
 	isReady = false;
-}
 
-void FuelSchedule::resetOverlapping() {
-	for (size_t i = 0; i < efi::size(enginePins.injectors); i++) {
-		enginePins.injectors[i].reset();
+	for (auto& element : elements) {
+		element.forgetStartAngle();
 	}
 }
 
@@ -263,10 +274,10 @@ static float getInjectionAngleCorrection(float fuelMs, float oneDegreeUs) {
 		return 0;
 	}
 
-	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, !cisnan(fuelMs), "NaN fuelMs", false);
+	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, !std::isnan(fuelMs), "NaN fuelMs", false);
 
 	angle_t injectionDurationAngle = MS2US(fuelMs) / oneDegreeUs;
-	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, !cisnan(injectionDurationAngle), "NaN injectionDurationAngle", false);
+	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, !std::isnan(injectionDurationAngle), "NaN injectionDurationAngle", false);
 	assertAngleRange(injectionDurationAngle, "injectionDuration_r", ObdCode::CUSTOM_INJ_DURATION);
 
 	if (mode == InjectionTimingMode::Center) {
@@ -278,15 +289,11 @@ static float getInjectionAngleCorrection(float fuelMs, float oneDegreeUs) {
 	}
 }
 
-InjectionEvent::InjectionEvent() {
-	memset(outputs, 0, sizeof(outputs));
-}
-
 // Returns the start angle of this injector in engine coordinates (0-720 for a 4 stroke),
 // or unexpected if unable to calculate the start angle due to missing information.
-expected<float> InjectionEvent::computeInjectionAngle() const {
+expected<angle_t> OneCylinder::computeInjectionAngle(injection_mode_e mode) const {
 	floatus_t oneDegreeUs = getEngineRotationState()->getOneDegreeUs();
-	if (cisnan(oneDegreeUs)) {
+	if (std::isnan(oneDegreeUs)) {
 		// in order to have fuel schedule we need to have current RPM
 		return unexpected;
 	}
@@ -297,7 +304,7 @@ expected<float> InjectionEvent::computeInjectionAngle() const {
 
 	// User configured offset - degrees after TDC combustion
 	floatus_t injectionOffset = getEngineState()->injectionOffset;
-	if (cisnan(injectionOffset)) {
+	if (std::isnan(injectionOffset)) {
 		// injection offset map not ready - we are not ready to schedule fuel events
 		return unexpected;
 	}
@@ -309,28 +316,33 @@ expected<float> InjectionEvent::computeInjectionAngle() const {
 	getTunerStudioOutputChannels()->injectionOffset = openingAngle;
 
 	// Convert from cylinder-relative to cylinder-1-relative
-	openingAngle += getCylinderAngle(ownIndex, cylinderNumber);
+	openingAngle += getAngleOffset();
 
-	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, !cisnan(openingAngle), "findAngle#3", false);
+	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, !std::isnan(openingAngle), "findAngle#3", false);
 	assertAngleRange(openingAngle, "findAngle#a33", ObdCode::CUSTOM_ERR_6544);
 
 	wrapAngle(openingAngle, "addFuel#2", ObdCode::CUSTOM_ERR_6555);
 
 #if EFI_UNIT_TEST
-	printf("registerInjectionEvent openingAngle=%.2f inj %d\r\n", openingAngle, cylinderNumber);
+	printf("registerInjectionEvent openingAngle=%.2f inj %d\r\n", openingAngle, m_cylinderNumber);
 #endif
 
 	return openingAngle;
 }
 
-bool InjectionEvent::updateInjectionAngle() {
-	auto result = computeInjectionAngle();
-
-	if (result) {
+bool InjectionEvent::updateInjectionAngle(injection_mode_e mode) {
+	if (auto result = engine->cylinders[cylinderNumber].computeInjectionAngle(mode)) {
 		// If injector duty cycle is high, lock injection SOI so that we
 		// don't miss injections at or above 100% duty
-		if (getEngineState()->shouldUpdateInjectionTiming) {
+		bool lockForHighDuty = !getEngineState()->shouldUpdateInjectionTiming;
+
+		// With no fuel (fuel cut), the angle would be worked out for a pulse of no length, so the first pulse
+		// after the cut would end a whole pulse late. Keep the angle from the last real pulse instead.
+		bool noFuel = getEngineState()->injectionDuration < minInjectionDurationMs;
+
+		if (!m_hasStartAngle || !(lockForHighDuty || noFuel)) {
 			injectionStartAngle = result.Value;
+			m_hasStartAngle = true;
 		}
 
 		return true;
@@ -343,49 +355,23 @@ bool InjectionEvent::updateInjectionAngle() {
  * @returns false in case of error, true if success
  */
 bool InjectionEvent::update() {
-	bool updatedAngle = updateInjectionAngle();
-
-	if (!updatedAngle) {
-		return false;
-	}
+	cylinderNumber = getCylinderNumberAtIndex(ownIndex);
 
 	injection_mode_e mode = getCurrentInjectionMode();
-	engine->outputChannels.currentInjectionMode = static_cast<uint8_t>(mode);
 
-	// Map order index -> cylinder index (firing order)
-	// Single point only uses injector 1 (index 0)
-	int injectorIndex = mode == IM_SINGLE_POINT ? 0 : ID2INDEX(getCylinderId(ownIndex));
+	if (updateInjectionAngle(mode)) {
+		m_injectionMode = mode;
 
-	InjectorOutputPin* secondOutput = nullptr;
-	InjectorOutputPin* secondOutputStage2 = nullptr;
+		engine->outputChannels.currentInjectionMode = static_cast<uint8_t>(mode);
 
-	if (mode == IM_BATCH) {
-		/**
-		 * also fire the 2nd half of the injectors so that we can implement a batch mode on individual wires
-		 */
-		// Compute the position of this cylinder's twin in the firing order
-		// Each injector gets fired as a primary (the same as sequential), but also
-		// fires the injector 360 degrees later in the firing order.
-		int secondOrder = (ownIndex + (engineConfiguration->cylindersCount / 2)) % engineConfiguration->cylindersCount;
-		int secondIndex = ID2INDEX(getCylinderId(secondOrder));
-		secondOutput = &enginePins.injectors[secondIndex];
-		secondOutputStage2 = &enginePins.injectorsStage2[secondIndex];
+		return true;
+	} else {
+		return false;
 	}
-
-	outputs[0] = &enginePins.injectors[injectorIndex];
-	outputs[1] = secondOutput;
-	isSimultaneous = mode == IM_SIMULTANEOUS;
-	// Stash the cylinder number so we can select the correct fueling bank later
-	cylinderNumber = injectorIndex;
-
-	outputsStage2[0] = &enginePins.injectorsStage2[injectorIndex];
-	outputsStage2[1] = secondOutputStage2;
-
-	return true;
 }
 
 void FuelSchedule::addFuelEvents() {
-	for (size_t cylinderIndex = 0; cylinderIndex < engineConfiguration->cylindersCount; cylinderIndex++) {
+	for (size_t cylinderIndex = 0; cylinderIndex < engine->engineState.cylinderCount; cylinderIndex++) {
 		bool result = elements[cylinderIndex].update();
 
 		if (!result) {
@@ -398,14 +384,14 @@ void FuelSchedule::addFuelEvents() {
 	isReady = true;
 }
 
-void FuelSchedule::onTriggerTooth(efitick_t nowNt, float currentPhase, float nextPhase) {
+void FuelSchedule::onTriggerTooth(const EnginePhaseInfo& phase) {
 	// Wait for schedule to be built - this happens the first time we get RPM
 	if (!isReady) {
 		return;
 	}
 
-	for (size_t i = 0; i < engineConfiguration->cylindersCount; i++) {
-		elements[i].onTriggerTooth(nowNt, currentPhase, nextPhase);
+	for (size_t i = 0; i < engine->engineState.cylinderCount; i++) {
+		elements[i].onTriggerTooth(phase);
 	}
 }
 

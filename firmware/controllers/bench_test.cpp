@@ -80,8 +80,8 @@ struct BenchParams {
 };
 
 static void runBench(BenchParams& params) {
-	int onTimeUs = MS2US(maxF(0.1, params.OnTimeMs));
-	int offTimeUs = MS2US(maxF(0.1, params.OffTimeMs));
+	int onTimeUs = MS2US(std::max(0.1f, params.OnTimeMs));
+	int offTimeUs = MS2US(std::max(0.1f, params.OffTimeMs));
 
 	if (onTimeUs > TOO_FAR_INTO_FUTURE_US) {
 		firmwareError(ObdCode::CUSTOM_ERR_BENCH_PARAM, "onTime above limit %dus", TOO_FAR_INTO_FUTURE_US);
@@ -100,9 +100,12 @@ static void runBench(BenchParams& params) {
 		efitick_t startTime = nowNt + US2NT(50);
 		efitick_t endTime = startTime + US2NT(onTimeUs);
 
-		// Schedule both events
-		engine->executor.scheduleByTimestampNt("bstart", nullptr, startTime, {benchOn, params.Pin});
-		engine->executor.scheduleByTimestampNt("bend", nullptr, endTime, {benchOff, params.Pin});
+		// Schedule both events, or neither: an output turned on with nothing to turn it off would stay on
+		TimedAction pulse[] = {
+				{startTime, {benchOn, params.Pin}},
+				{endTime, {benchOff, params.Pin}},
+		};
+		engine->scheduler.scheduleTogether("bench", pulse, efi::size(pulse));
 
 		// Wait one full cycle time for the event + delay to happen
 		chThdSleepMicroseconds(onTimeUs + offTimeUs);
@@ -115,15 +118,14 @@ static void runBench(BenchParams& params) {
 }
 
 static bool isBenchTestPending = false;
-static bool widebandUpdatePending = false;
+static int8_t widebandUpdatePendingIndex = -1;
 
 static BenchParams benchParams;
 
 static chibios_rt::CounterSemaphore benchSemaphore(0);
 
-static void pinbench(float ontime, float offtime, size_t iterations, OutputPin& pin)
-{
-	benchParams = { &pin, ontime, offtime, iterations };
+static void pinbench(float ontime, float offtime, size_t iterations, OutputPin& pin) {
+	benchParams = {&pin, ontime, offtime, iterations};
 
 	// let's signal bench thread to wake up
 	isBenchTestPending = true;
@@ -137,7 +139,7 @@ static void cancelBenchTest() {
 /*==========================================================================*/
 
 static void doRunFuelInjBench(size_t humanIndex, float onTime, float offTime, int count) {
-	if (humanIndex < 1 || humanIndex > engineConfiguration->cylindersCount) {
+	if (humanIndex < 1 || humanIndex > engine->engineState.cylinderCount) {
 		efiPrintf("Invalid index: %d", humanIndex);
 		return;
 	}
@@ -145,19 +147,11 @@ static void doRunFuelInjBench(size_t humanIndex, float onTime, float offTime, in
 }
 
 static void doRunSparkBench(size_t humanIndex, float onTime, float offTime, int count) {
-	if (humanIndex < 1 || humanIndex > engineConfiguration->cylindersCount) {
+	if (humanIndex < 1 || humanIndex > engine->engineState.cylinderCount) {
 		efiPrintf("Invalid index: %d", humanIndex);
 		return;
 	}
 	pinbench(onTime, offTime, count, enginePins.coils[humanIndex - 1]);
-}
-
-static void doRunSolenoidBench(size_t humanIndex, float onTime, float offTime, int count) {
-	if (humanIndex < 1 || humanIndex > TCU_SOLENOID_COUNT) {
-		efiPrintf("Invalid index: %d", humanIndex);
-		return;
-	}
-	pinbench(onTime, offTime, count, enginePins.tcuSolenoids[humanIndex - 1]);
 }
 
 static void doRunBenchTestLuaOutput(size_t humanIndex, float onTime, float offTime, int count) {
@@ -199,14 +193,6 @@ static void sparkBench(float onTime, float offTime, float count) {
 }
 
 /**
- * solenoid #2, 1000ms ON, 1000ms OFF, repeat 3 times
- * tcusolbench 2 1000 1000 3
- */
-static void tcuSolenoidBench(float humanIndex, float onTime, float offTime, float count) {
-	doRunSolenoidBench((int)humanIndex, onTime, offTime, (int)count);
-}
-
-/**
  * channel #1, 5ms ON, 1000ms OFF, repeat 3 times
  * fsiobench2 1 5 1000 3
  */
@@ -214,26 +200,22 @@ static void luaOutBench2(float humanIndex, float onTime, float offTime, float co
 	doRunBenchTestLuaOutput((int)humanIndex, onTime, offTime, (int)count);
 }
 
-static void fanBenchExt(float onTime) {
-	pinbench(onTime, 100.0, 1.0, enginePins.fanRelay);
+void fanBench() {
+	engine->module<FanControl1>()->benchTest();
 }
 
-void fanBench(void) {
-	fanBenchExt(3000.0);
-}
-
-void fan2Bench(void) {
-	pinbench(3000.0, 100.0, 1.0, enginePins.fanRelay2);
+void fan2Bench() {
+	engine->module<FanControl2>()->benchTest();
 }
 
 /**
  * we are blinking for 16 seconds so that one can click the button and walk around to see the light blinking
  */
-void milBench(void) {
+void milBench() {
 	pinbench(500.0, 500.0, 16, enginePins.checkEnginePin);
 }
 
-void starterRelayBench(void) {
+void starterRelayBench() {
 	pinbench(6000.0, 100.0, 1, enginePins.starterControl);
 }
 
@@ -241,28 +223,29 @@ static void fuelPumpBenchExt(float durationMs) {
 	pinbench(durationMs, 100.0, 1.0, enginePins.fuelPumpRelay);
 }
 
-void acRelayBench(void) {
+void acRelayBench() {
 	pinbench(1000.0, 100.0, 1, enginePins.acRelay);
 }
 
-static void mainRelayBench(void) {
-	// main relay is usually "ON" via FSIO thus bench testing that one is pretty unusual
-	engine->mainRelayBenchStartNt = getTimeNowNt();
+static void mainRelayBench() {
+	engine->module<MainRelayController>()->benchTest();
 }
 
-static void hpfpValveBench(void) {
+static void hpfpValveBench() {
 	pinbench(20.0, engineConfiguration->benchTestOffTime, engineConfiguration->benchTestCount, enginePins.hpfpValve);
 }
 
-void fuelPumpBench(void) {
+void fuelPumpBench() {
 	fuelPumpBenchExt(3000.0);
 }
 
-class BenchController : public ThreadController<UTILITY_THREAD_STACK_SIZE> {
+class BenchController : public ThreadController<768> {
 public:
-	BenchController() : ThreadController("BenchTest", PRIO_BENCH_TEST) { }
+	BenchController()
+		: ThreadController("BenchTest", PRIO_BENCH_TEST) {}
+
 private:
-	void ThreadTask() override	{
+	void ThreadTask() override {
 		while (true) {
 			benchSemaphore.wait();
 
@@ -271,11 +254,11 @@ private:
 				runBench(benchParams);
 			}
 
-			if (widebandUpdatePending) {
-	#if EFI_WIDEBAND_FIRMWARE_UPDATE && EFI_CAN_SUPPORT
-				updateWidebandFirmware();
-	#endif
-				widebandUpdatePending = false;
+			if (widebandUpdatePendingIndex >= 0) {
+#if EFI_WIDEBAND_FIRMWARE_UPDATE && EFI_CAN_SUPPORT
+				updateWidebandFirmware(widebandUpdatePendingIndex);
+#endif
+				widebandUpdatePendingIndex = -1;
 			}
 		}
 	}
@@ -284,130 +267,145 @@ private:
 static BenchController instance;
 
 static void handleBenchCategory(uint16_t index) {
-	switch(index) {
-	case BENCH_MAIN_RELAY:
-		mainRelayBench();
-		return;
-	case BENCH_HPFP_VALVE:
-		hpfpValveBench();
-		return;
-	case BENCH_STARTER_ENABLE_RELAY:
-		starterRelayBench();
-		return;
-	case BENCH_CHECK_ENGINE_LIGHT:
-		// cmd_test_check_engine_light
-		milBench();
-		return;
-	case BENCH_AC_COMPRESSOR_RELAY:
-		acRelayBench();
-		return;
-	case BENCH_FAN_RELAY:
-		fanBench();
-		return;
-	case BENCH_IDLE_VALVE:
-		// cmd_test_idle_valve
+	switch (index) {
+		case BENCH_MAIN_RELAY:
+			mainRelayBench();
+			return;
+		case BENCH_HPFP_VALVE:
+			hpfpValveBench();
+			return;
+		case BENCH_STARTER_ENABLE_RELAY:
+			starterRelayBench();
+			return;
+		case BENCH_CHECK_ENGINE_LIGHT:
+			// cmd_test_check_engine_light
+			milBench();
+			return;
+		case BENCH_AC_COMPRESSOR_RELAY:
+			acRelayBench();
+			return;
+		case BENCH_FAN_RELAY:
+			fanBench();
+			return;
+		case BENCH_IDLE_VALVE:
+			// cmd_test_idle_valve
 #if EFI_IDLE_CONTROL
-		startIdleBench();
+			startIdleBench();
 #endif /* EFI_IDLE_CONTROL */
-		return;
-	case BENCH_FAN_RELAY_2:
-		fan2Bench();
-		return;
-	case BENCH_CANCEL:
-		cancelBenchTest();
-		return;
-	case BENCH_FUEL_PUMP_ON:
-		engine->module<FuelPumpController>()->forcePumpState(true);
-		return;
-	case BENCH_FUEL_PUMP_OFF:
-		engine->module<FuelPumpController>()->forcePumpState(false);
-		return;
+			return;
+		case BENCH_FAN_RELAY_2:
+			fan2Bench();
+			return;
+		case BENCH_CANCEL:
+			cancelBenchTest();
+			return;
+		case BENCH_FUEL_PUMP_ON:
+			engine->module<FuelPumpController>()->forcePumpState(true);
+			return;
+		case BENCH_FUEL_PUMP_OFF:
+			engine->module<FuelPumpController>()->forcePumpState(false);
+			return;
 #if EFI_VVT_PID
-	case BENCH_VVT_1_TARGET_BUMP:
-		engine->module<VvtController1>()->setTargetOffset(engineConfiguration->vvtBumpAmount);
-		return;
-	case BENCH_VVT_2_TARGET_BUMP:
-		engine->module<VvtController2>()->setTargetOffset(engineConfiguration->vvtBumpAmount);
-		return;
-	case BENCH_VVT_3_TARGET_BUMP:
-		engine->module<VvtController3>()->setTargetOffset(engineConfiguration->vvtBumpAmount);
-		return;
-	case BENCH_VVT_4_TARGET_BUMP:
-		engine->module<VvtController4>()->setTargetOffset(engineConfiguration->vvtBumpAmount);
-		return;
+		case BENCH_VVT_1_TARGET_BUMP:
+			engine->module<VvtController1>()->setTargetOffset(engineConfiguration->vvtBumpAmount);
+			return;
+		case BENCH_VVT_2_TARGET_BUMP:
+			engine->module<VvtController2>()->setTargetOffset(engineConfiguration->vvtBumpAmount);
+			return;
+		case BENCH_VVT_3_TARGET_BUMP:
+			engine->module<VvtController3>()->setTargetOffset(engineConfiguration->vvtBumpAmount);
+			return;
+		case BENCH_VVT_4_TARGET_BUMP:
+			engine->module<VvtController4>()->setTargetOffset(engineConfiguration->vvtBumpAmount);
+			return;
 #endif // EFI_VVT_PID
-	default:
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "Unexpected bench function %d", index);
+		default:
+			firmwareError("Unexpected bench function %d", index);
 	}
 }
 
 static void handleCommandX14(uint16_t index) {
 	switch (index) {
-	case TS_GRAB_TPS_CLOSED:
-		grabTPSIsClosed();
-		return;
-	case TS_GRAB_TPS_WOT:
-		grabTPSIsWideOpen();
-		return;
-	// case 4: tps2_closed
-	// case 5: tps2_wot
-	case TS_GRAB_PEDAL_UP:
-		grabPedalIsUp();
-		return;
-	case TS_GRAB_PEDAL_WOT:
-		grabPedalIsWideOpen();
-		return;
-	case TS_RESET_TLE8888:
+		case COMMAND_X14_GRAB_PEDAL_UP:
+			grabPedalIsUp();
+			return;
+		case COMMAND_X14_GRAB_PEDAL_DOWN:
+			grabPedalIsWideOpen();
+			return;
+		case COMMAND_X14_RESET_TLE8888:
 #if (BOARD_TLE8888_COUNT > 0)
-		tle8888_req_init();
+			tle8888_req_init();
 #endif
-		return;
-	case 0xA:
-		// cmd_write_config
+			return;
+		case COMMAND_X14_WRITE_CONFIG:
+			// cmd_write_config
 #if EFI_INTERNAL_FLASH
-		writeToFlashNow();
+			writeToFlashNow();
 #endif /* EFI_INTERNAL_FLASH */
-		return;
+			return;
 #if EFI_EMULATE_POSITION_SENSORS
-	case 0xD:
-		enableTriggerStimulator();
-		return;
-	case 0xF:
-		disableTriggerStimulator();
-		return;
-	case 0x13:
-		enableExternalTriggerStimulator();
-		return;
+		case COMMAND_X14_ENABLE_SELF_STIM:
+			enableTriggerStimulator();
+			return;
+		case COMMAND_X14_DISABLE_SELF_STIM:
+			disableTriggerStimulator();
+			return;
+		case COMMAND_X14_ENABLE_EXTERNAL_STIM:
+			enableExternalTriggerStimulator();
+			return;
 #endif // EFI_EMULATE_POSITION_SENSORS
 #if EFI_ELECTRONIC_THROTTLE_BODY
-	case 0xE:
-		etbAutocal(0);
-		return;
-	case 0x11:
-		etbAutocal(1);
-		return;
-	case 0xC:
-		engine->etbAutoTune = true;
-		return;
-	case 0x10:
-		engine->etbAutoTune = false;
+		case COMMAND_X14_ETB_AUTO_CALIBRATE:
+			etbAutocal(0);
+			return;
+		case COMMAND_X14_ETB2_AUTO_CALIBRATE:
+			etbAutocal(1);
+			return;
+		case COMMAND_X14_ETB_AUTOTUNE:
+			engine->etbAutoTune = true;
+			return;
+		case COMMAND_X14_ETB_AUTOTUNE_STOP:
+			engine->etbAutoTune = false;
 #if EFI_TUNER_STUDIO
-		engine->outputChannels.calibrationMode = (uint8_t)TsCalMode::None;
+			engine->outputChannels.calibrationMode = (uint8_t)TsCalMode::None;
 #endif // EFI_TUNER_STUDIO
-		return;
-#endif
-	case 0x12:
-		widebandUpdatePending = true;
-		benchSemaphore.signal();
-		return;
-	case 0x15:
+			return;
+		case COMMAND_X14_ETB_DISABLE_JAM_DETECT:
+			engine->etbIgnoreJamProtection = true;
+			return;
+#endif // EFI_ELECTRONIC_THROTTLE_BODY
+		case COMMAND_X14_WIDEBAND_UPDATE_0:
+			widebandUpdatePendingIndex = 0;
+			benchSemaphore.signal();
+			return;
+		case COMMAND_X14_WIDEBAND_UPDATE_1:
+			widebandUpdatePendingIndex = 1;
+			benchSemaphore.signal();
+			return;
+		case COMMAND_X14_WIDEBAND_UPDATE_2:
+			widebandUpdatePendingIndex = 2;
+			benchSemaphore.signal();
+			return;
+		case COMMAND_X14_WIDEBAND_UPDATE_3:
+			widebandUpdatePendingIndex = 3;
+			benchSemaphore.signal();
+			return;
+		case COMMAND_X14_BURN_WITHOUT_FLASH:
 #if EFI_PROD_CODE
-		extern bool burnWithoutFlash;
-		burnWithoutFlash = true;
+			extern bool burnWithoutFlash;
+			burnWithoutFlash = true;
 #endif // EFI_PROD_CODE
-		return;
-	default:
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "Unexpected bench x14 %d", index);
+			return;
+#if EFI_SHAFT_POSITION_INPUT
+		case COMMAND_X14_FORCE_RESYNC:
+			engine->triggerCentral.syncAndReport(2, 1);
+			return;
+#endif // EFI_SHAFT_POSITION_INPUT
+		case COMMAND_X14_SPLIT_INJ:
+			engine->engineState.requestSplitInjection ^= true;
+			return;
+		default:
+			firmwareError("Unexpected bench x14 %d", index);
 	}
 }
 
@@ -415,11 +413,12 @@ extern bool rebootForPresetPending;
 
 static void fatalErrorForPresetApply() {
 	rebootForPresetPending = true;
-	firmwareError(ObdCode::OBD_PCM_Processor_Fault,
-		"\n\nTo complete preset apply:\n"
-		"   1. Close TunerStudio\n"
-		"   2. Power cycle ECU\n"
-		"   3. Open TunerStudio and reconnect\n\n");
+	firmwareError(
+			ObdCode::OBD_PCM_Processor_Fault,
+			"\n\nTo complete preset apply:\n"
+			"   1. Close TunerStudio\n"
+			"   2. Power cycle ECU\n"
+			"   3. Open TunerStudio and reconnect\n\n");
 }
 
 void executeTSCommand(uint16_t subsystem, uint16_t index) {
@@ -428,104 +427,84 @@ void executeTSCommand(uint16_t subsystem, uint16_t index) {
 	bool running = !engine->rpmCalculator.isStopped();
 
 	switch (subsystem) {
-	case TS_CLEAR_WARNINGS:
-		clearWarnings();
-		break;
+		case TS_CLEAR_WARNINGS:
+			clearWarnings();
+			break;
 
-	case TS_DEBUG_MODE:
-		engineConfiguration->debugMode = (debug_mode_e)index;
-		break;
+		case TS_IGNITION_CATEGORY:
+			if (!running) {
+				doRunSparkBench(
+						index,
+						engineConfiguration->ignTestOnTime,
+						engineConfiguration->ignTestOffTime,
+						engineConfiguration->ignTestCount);
+			}
+			break;
 
-	case TS_IGNITION_CATEGORY:
-		if (!running) {
-			doRunSparkBench(index, engineConfiguration->ignTestOnTime,
-				engineConfiguration->ignTestOffTime, engineConfiguration->ignTestCount);
-		}
-		break;
+		case TS_INJECTOR_CATEGORY:
+			if (!running) {
+				doRunFuelInjBench(
+						index,
+						engineConfiguration->benchTestOnTime,
+						engineConfiguration->benchTestOffTime,
+						engineConfiguration->benchTestCount);
+			}
+			break;
 
-	case TS_INJECTOR_CATEGORY:
-		if (!running) {
-			doRunFuelInjBench(index, engineConfiguration->benchTestOnTime,
-				engineConfiguration->benchTestOffTime, engineConfiguration->benchTestCount);
-		}
-		break;
+		case TS_LUA_OUTPUT_CATEGORY:
+			if (!running) {
+				doRunBenchTestLuaOutput(
+						index, 4.0, engineConfiguration->benchTestOffTime, engineConfiguration->benchTestCount);
+			}
+			break;
 
-	case TS_SOLENOID_CATEGORY:
-		if (!running) {
-			doRunSolenoidBench(index, 1000.0,
-				1000.0, engineConfiguration->benchTestCount);
-		}
-		break;
-
-	case TS_LUA_OUTPUT_CATEGORY:
-		if (!running) {
-			doRunBenchTestLuaOutput(index, 4.0,
-				engineConfiguration->benchTestOffTime, engineConfiguration->benchTestCount);
-		}
-		break;
-
-	case TS_X14:
-		handleCommandX14(index);
-		break;
-#if defined(EFI_WIDEBAND_FIRMWARE_UPDATE) && EFI_CAN_SUPPORT
-	case TS_WIDEBAND:
-		setWidebandOffset(index);
-		break;
+		case TS_X14:
+			handleCommandX14(index);
+			break;
+#if EFI_WIDEBAND_FIRMWARE_UPDATE && EFI_CAN_SUPPORT
+		case TS_WIDEBAND:
+			setWidebandOffset(index);
+			break;
 #endif // EFI_WIDEBAND_FIRMWARE_UPDATE && EFI_CAN_SUPPORT
-	case TS_BENCH_CATEGORY:
-		handleBenchCategory(index);
-		break;
+		case TS_BENCH_CATEGORY:
+			handleBenchCategory(index);
+			break;
 
-	case TS_SET_ENGINE_TYPE:
-		fatalErrorForPresetApply();
-		setEngineType(index);
-		break;
+		case TS_SET_ENGINE_TYPE:
+			fatalErrorForPresetApply();
+			setEngineType(index);
+			break;
 
-	case TS_SET_DEFAULT_ENGINE:
-		fatalErrorForPresetApply();
-		setEngineType(engine_type_e::DEFAULT_ENGINE_TYPE);
-		break;
+		case TS_SET_DEFAULT_ENGINE:
+			fatalErrorForPresetApply();
+			setEngineType(engine_type_e::DEFAULT_ENGINE_TYPE);
+			break;
 
-	case 0x79:
-		scheduleStopEngine();
-		break;
+		case 0x79:
+			scheduleStopEngine();
+			break;
 
-	case 0xba:
+		case 0xba:
 #if EFI_PROD_CODE
-		jump_to_bootloader();
+			jump_to_bootloader();
 #endif /* EFI_PROD_CODE */
-		break;
+			break;
 
-	case 0xbb:
+		case 0xbb:
 #if EFI_PROD_CODE
-		rebootNow();
+			rebootNow();
 #endif /* EFI_PROD_CODE */
-		break;
+			break;
 
 #if EFI_USE_OPENBLT
-	case 0xbc:
-		/* Jump to OpenBLT if present */
-		jump_to_openblt();
-		break;
+		case 0xbc:
+			/* Jump to OpenBLT if present */
+			jump_to_openblt();
+			break;
 #endif
 
-	default:
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "Unexpected bench subsystem %d %d", subsystem, index);
-	}
-}
-
-void onConfigurationChangeBenchTest() {
-	// default values if configuration was not specified
-	if (engineConfiguration->benchTestOnTime == 0) {
-		engineConfiguration->benchTestOnTime = 4; 
-	}
-
-	if (engineConfiguration->benchTestOffTime < 5) {
-		engineConfiguration->benchTestOffTime = 500;
-	}
-
-	if (engineConfiguration->benchTestCount < 1) {
-		engineConfiguration->benchTestCount = 3;
+		default:
+			firmwareError("Unexpected bench subsystem %d %d", subsystem, index);
 	}
 }
 
@@ -539,18 +518,18 @@ void initBenchTest() {
 	addConsoleActionFFF(CMD_SPARK_BENCH, sparkBench);
 	addConsoleActionFFFF("sparkbench2", sparkBenchExt);
 
-	addConsoleActionFFFF("tcusolbench", tcuSolenoidBench);
-
 	addConsoleAction(CMD_AC_RELAY_BENCH, acRelayBench);
 
 	addConsoleAction(CMD_FAN_BENCH, fanBench);
 	addConsoleAction(CMD_FAN2_BENCH, fan2Bench);
-	addConsoleActionF("fanbench2", fanBenchExt);
 
 	addConsoleAction("mainrelaybench", mainRelayBench);
 
 #if EFI_WIDEBAND_FIRMWARE_UPDATE && EFI_CAN_SUPPORT
-	addConsoleAction("update_wideband", []() { widebandUpdatePending = true; });
+	addConsoleActionI("update_wideband", [](int index) {
+		widebandUpdatePendingIndex = index;
+		benchSemaphore.signal();
+	});
 	addConsoleActionI("set_wideband_index", [](int index) { setWidebandOffset(index); });
 #endif // EFI_WIDEBAND_FIRMWARE_UPDATE && EFI_CAN_SUPPORT
 
@@ -559,8 +538,7 @@ void initBenchTest() {
 	addConsoleAction(CMD_HPFP_BENCH, hpfpValveBench);
 
 	addConsoleActionFFFF("luabench2", luaOutBench2);
-	instance.start();
-	onConfigurationChangeBenchTest();
+	instance.startThread();
 }
 
 #endif /* EFI_UNIT_TEST */

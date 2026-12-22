@@ -1,6 +1,9 @@
-// This file handles the "big buffer" - a shared buffer that can be used by multiple users depending on which function is enabled
+// This file handles the "big buffer" - a shared buffer that can be used by multiple users depending on which function
+// is enabled
 
 #pragma once
+
+#include "rusefi_generated.h"
 
 #ifndef BIG_BUFFER_SIZE
 #define BIG_BUFFER_SIZE 8192

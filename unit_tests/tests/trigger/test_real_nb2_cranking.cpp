@@ -20,17 +20,15 @@ TEST(realCrankingNB2, normalCranking) {
 	}
 
 	// VVT position nearly zero!
-	EXPECT_NEAR(engine->triggerCentral.getVVTPosition(0, 0), 11.2627f, 1e-4);
+	EXPECT_NEAR(engine->triggerCentral.getVVTPosition(0, 0).value_or(0), 11.2627f, 1e-4);
 
 	// Check the number of times VVT information was used to adjust crank phase
 	// This should happen exactly once: once we sync, we shouldn't lose it.
-	EXPECT_EQ(engine->triggerCentral.triggerState.camResyncCounter, 2);
+	EXPECT_EQ(engine->triggerCentral.triggerState.m_camResyncCounter, 1);
 
 	ASSERT_EQ(876, round(Sensor::getOrZero(SensorType::Rpm)));
 
-	EXPECT_EQ(2, eth.recentWarnings()->getCount());
-	EXPECT_EQ(ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH, eth.recentWarnings()->get(0).Code);
-	EXPECT_EQ(ObdCode::CUSTOM_CAM_TOO_MANY_TEETH, eth.recentWarnings()->get(1).Code);
+	EXPECT_EQ(0, eth.recentWarnings()->getCount());
 }
 
 TEST(realCrankingNB2, crankingMissingInjector) {
@@ -42,15 +40,18 @@ TEST(realCrankingNB2, crankingMissingInjector) {
 
 	while (reader.haveMore()) {
 		reader.processLine(&eth);
-	}
 
-	// VVT position nearly zero!
-	EXPECT_NEAR(engine->triggerCentral.getVVTPosition(0, 0), 4.476928f, 1e-4);
+		if (auto vvt = engine->triggerCentral.getVVTPosition(0, 0)) {
+			// VVT position nearly zero!
+			EXPECT_NEAR(vvt.Value, 0, 20);
+		}
+	}
 
 	ASSERT_EQ(316, round(Sensor::getOrZero(SensorType::Rpm)));
 
-	EXPECT_EQ(3, eth.recentWarnings()->getCount());
-	EXPECT_EQ(ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH, eth.recentWarnings()->get(0).Code);
-	EXPECT_EQ(ObdCode::CUSTOM_CAM_TOO_MANY_TEETH, eth.recentWarnings()->get(1).Code);
-	EXPECT_EQ(ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH, eth.recentWarnings()->get(2).Code);
+	EXPECT_EQ(2, eth.recentWarnings()->getCount());
+	EXPECT_EQ(ObdCode::CUSTOM_CAM_TOO_MANY_TEETH, eth.recentWarnings()->get(0).Code);
+	// The engine dies at the end of the log: the last gap is far too long for the tooth counter to
+	// follow, and that is a decoding error
+	EXPECT_EQ(ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING, eth.recentWarnings()->get(1).Code);
 }

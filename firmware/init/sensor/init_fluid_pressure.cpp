@@ -7,26 +7,33 @@
 #include "linear_func.h"
 
 static LinearFunc oilpSensorFunc;
-static FunctionalSensor oilpSensor(SensorType::OilPressure, /* timeout = */ MS2NT(50));
+static FunctionalSensor oilpSensor(SensorType::OilPressure, /* timeoutPeriod = */ MS2NT(50));
 
 static LinearFunc fuelPressureFuncLow;
-static FunctionalSensor fuelPressureSensorLow(SensorType::FuelPressureLow, /* timeout = */ MS2NT(50));
+static FunctionalSensor fuelPressureSensorLow(SensorType::FuelPressureLow, /* timeoutPeriod = */ MS2NT(50));
 
 static LinearFunc fuelPressureFuncHigh;
-static FunctionalSensor fuelPressureSensorHigh(SensorType::FuelPressureHigh, /* timeout = */ MS2NT(50));
+static FunctionalSensor fuelPressureSensorHigh(SensorType::FuelPressureHigh, /* timeoutPeriod = */ MS2NT(50));
 
 static ProxySensor injectorPressure(SensorType::FuelPressureInjector);
 
 static LinearFunc auxLinear1Func;
-static FunctionalSensor auxLinear1Sensor(SensorType::AuxLinear1, /* timeout = */ MS2NT(50));
+static FunctionalSensor auxLinear1Sensor(SensorType::AuxLinear1, /* timeoutPeriod = */ MS2NT(50));
 
 static LinearFunc auxLinear2Func;
-static FunctionalSensor auxLinear2Sensor(SensorType::AuxLinear2, /* timeout = */ MS2NT(50));
+static FunctionalSensor auxLinear2Sensor(SensorType::AuxLinear2, /* timeoutPeriod = */ MS2NT(50));
+
+static LinearFunc auxLinear3Func;
+static FunctionalSensor auxLinear3Sensor(SensorType::AuxLinear3, /* timeoutPeriod = */ MS2NT(50));
+
+static LinearFunc auxLinear4Func;
+static FunctionalSensor auxLinear4Sensor(SensorType::AuxLinear4, /* timeoutPeriod = */ MS2NT(50));
 
 /**
  * @param bandwidth Hertz, used by low pass filter in to analog subscribers
  */
-static void initFluidPressure(LinearFunc& func, FunctionalSensor& sensor, const linear_sensor_s& cfg, float bandwidth) {
+template <typename TConfig>
+static void initFluidPressure(LinearFunc& func, FunctionalSensor& sensor, const TConfig& cfg, float bandwidth) {
 	auto channel = cfg.hwChannel;
 
 	// Only register if we have a sensor
@@ -57,12 +64,12 @@ void initFluidPressure() {
 	initFluidPressure(fuelPressureFuncHigh, fuelPressureSensorHigh, engineConfiguration->highPressureFuel, 100);
 	initFluidPressure(auxLinear1Func, auxLinear1Sensor, engineConfiguration->auxLinear1, 10);
 	initFluidPressure(auxLinear2Func, auxLinear2Sensor, engineConfiguration->auxLinear2, 10);
+	initFluidPressure(auxLinear3Func, auxLinear3Sensor, engineConfiguration->auxLinear3, 10);
+	initFluidPressure(auxLinear4Func, auxLinear4Sensor, engineConfiguration->auxLinear4, 10);
 
 	injectorPressure.setProxiedSensor(
-		engineConfiguration->injectorPressureType == IPT_High
-		? SensorType::FuelPressureHigh
-		: SensorType::FuelPressureLow
-	);
+			engineConfiguration->injectorPressureType == IPT_High ? SensorType::FuelPressureHigh
+																  : SensorType::FuelPressureLow);
 
 	injectorPressure.Register();
 }
@@ -73,4 +80,6 @@ void deinitFluidPressure() {
 	AdcSubscription::UnsubscribeSensor(fuelPressureSensorHigh, engineConfiguration->highPressureFuel.hwChannel);
 	AdcSubscription::UnsubscribeSensor(auxLinear1Sensor, engineConfiguration->auxLinear1.hwChannel);
 	AdcSubscription::UnsubscribeSensor(auxLinear2Sensor, engineConfiguration->auxLinear2.hwChannel);
+	AdcSubscription::UnsubscribeSensor(auxLinear3Sensor, engineConfiguration->auxLinear3.hwChannel);
+	AdcSubscription::UnsubscribeSensor(auxLinear4Sensor, engineConfiguration->auxLinear4.hwChannel);
 }

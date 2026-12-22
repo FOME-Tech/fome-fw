@@ -2,7 +2,7 @@
  * @file	speed_density_base.cpp
  *
  * Base for speed density (ie, ideal gas law) math shared by multiple fueling modes.
- * 
+ *
  * @date July 22, 2020
  * @author Matthew Kennedy, (C) 2020
  */
@@ -25,5 +25,5 @@ mass_t idealGasLaw(float volume, float pressure, float temperature) {
 
 /*static*/ mass_t SpeedDensityBase::getAirmassImpl(float ve, float manifoldPressure, float temperature) {
 	mass_t cycleAir = ve * idealGasLaw(engineConfiguration->displacement, manifoldPressure, temperature);
-	return cycleAir / engineConfiguration->cylindersCount;
+	return cycleAir / engine->engineState.cylinderCount;
 }

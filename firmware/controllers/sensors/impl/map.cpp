@@ -7,8 +7,6 @@
  */
 #include "pch.h"
 
-#if EFI_ANALOG_SENSORS
-
 /**
  * This function checks if Baro/MAP sensor value is inside of expected range
  * @return unchanged mapKPa parameter or NaN
@@ -16,80 +14,65 @@
 static float validateBaroMap(float mapKPa) {
 	// Highest interstate is the Eisenhower Tunnel at 11158 feet -> 66 kpa
 	// Lowest point is the Dead Sea, -1411 feet -> 106 kpa
-	if (cisnan(mapKPa) || mapKPa > 110 || mapKPa < 60) {
+	if (std::isnan(mapKPa) || mapKPa > 110 || mapKPa < 60) {
 		warning(ObdCode::OBD_Barometric_Press_Circ, "Invalid start-up baro pressure = %.2fkPa", mapKPa);
 		return NAN;
 	}
 	return mapKPa;
 }
 
-#if EFI_PROD_CODE
-
-extern int mapMinBufferLength;
-
-static void printMAPInfo() {
-#if EFI_ANALOG_SENSORS
-	efiPrintf("instant value=%.2fkPa", Sensor::getOrZero(SensorType::Map));
-
-#if EFI_MAP_AVERAGING
-	efiPrintf("map type=%d/%s MAP=%.2fkPa mapMinBufferLength=%d", engineConfiguration->map.sensor.type,
-			getAir_pressure_sensor_type_e(engineConfiguration->map.sensor.type),
-			Sensor::getOrZero(SensorType::Map),
-			mapMinBufferLength);
-#endif // EFI_MAP_AVERAGING
-
-	adc_channel_e mapAdc = engineConfiguration->map.sensor.hwChannel;
-	char pinNameBuffer[16];
-
-	efiPrintf("MAP %.2fv @%s", getVoltage("mapinfo", mapAdc),
-			getPinNameByAdcChannel("map", mapAdc, pinNameBuffer));
-	if (engineConfiguration->map.sensor.type == MT_CUSTOM) {
-		efiPrintf("at %.2fv=%.2f at %.2fv=%.2f",
-				engineConfiguration->mapLowValueVoltage,
-				engineConfiguration->map.sensor.lowValue,
-				engineConfiguration->mapHighValueVoltage,
-				engineConfiguration->map.sensor.highValue);
-	}
-
-	if (Sensor::hasSensor(SensorType::BarometricPressure)) {
-		efiPrintf("baro type=%d value=%.2f", engineConfiguration->baroSensor.type, Sensor::get(SensorType::BarometricPressure).value_or(-1));
-		if (engineConfiguration->baroSensor.type == MT_CUSTOM) {
-			efiPrintf("min=%.2f@%.2f max=%.2f@%.2f",
-					engineConfiguration->baroSensor.lowValue,
-					engineConfiguration->mapLowValueVoltage,
-					engineConfiguration->baroSensor.highValue,
-					engineConfiguration->mapHighValueVoltage);
-		}
-	}
-#endif /* EFI_ANALOG_SENSORS */
-}
-#endif /* EFI_PROD_CODE */
+// Set once the power-up MAP reading has been taken (or rejected), so it's only attempted once.
+static bool fixedBaroDone = false;
 
 void initMapDecoder() {
-	if (engineConfiguration->useFixedBaroCorrFromMap) {
-		// Read initial MAP sensor value and store it for Baro correction.
-		float storedInitialBaroPressure = Sensor::get(SensorType::MapSlow).value_or(101.325);
-		efiPrintf("Get initial baro MAP pressure = %.2fkPa", storedInitialBaroPressure);
-		// validate if it's within a reasonable range (the engine should not be spinning etc.)
-		storedInitialBaroPressure = validateBaroMap(storedInitialBaroPressure);
-		if (!cisnan(storedInitialBaroPressure)) {
-			efiPrintf("Using this fixed MAP pressure to override the baro correction!");
+	// The slow ADC hasn't produced a sample yet at init, so the capture itself happens in
+	// updateFixedBaroFromMap() once MAP is valid.
+	fixedBaroDone = false;
+}
 
-			// TODO: do literally anything other than this
-			Sensor::setMockValue(SensorType::BarometricPressure, storedInitialBaroPressure);
-		} else {
-			efiPrintf("The baro pressure is invalid. The fixed baro correction will be disabled!");
-		}
+static bool isEngineTurning() {
+#if EFI_SHAFT_POSITION_INPUT
+	if (engine->triggerCentral.engineMovedRecently()) {
+		return true;
+	}
+#endif // EFI_SHAFT_POSITION_INPUT
+
+	return Sensor::getOrZero(SensorType::Rpm) > 0;
+}
+
+void updateFixedBaroFromMap() {
+	if (fixedBaroDone || !engineConfiguration->useFixedBaroCorrFromMap) {
+		return;
 	}
 
-#if EFI_PROD_CODE
-	addConsoleAction("mapinfo", printMAPInfo);
-#endif
+	auto map = Sensor::get(SensorType::MapSlow);
+	if (!map) {
+		// No MAP reading yet, keep waiting. Baro meanwhile comes from any other baro sensor, or
+		// is absent so consumers fall back to standard atmosphere.
+		return;
+	}
+
+	// One shot: whatever happens below, don't try again until the next restart.
+	fixedBaroDone = true;
+
+	if (isEngineTurning()) {
+		// Manifold isn't at atmospheric pressure if the engine is turning
+		warning(ObdCode::OBD_Barometric_Press_Circ, "Engine turning at start-up, MAP not used as baro");
+		efiPrintf("Engine already turning, the fixed baro correction will be disabled!");
+		return;
+	}
+
+	efiPrintf("Get initial baro MAP pressure = %.2fkPa", map.Value);
+	// validate if it's within a reasonable range
+	float storedInitialBaroPressure = validateBaroMap(map.Value);
+
+	if (!std::isnan(storedInitialBaroPressure)) {
+		efiPrintf("Using this fixed MAP pressure to override the baro correction!");
+
+		// A mock overrides whatever baro sensor (analog or onboard) is registered, which is exactly
+		// what this option is documented to do.
+		Sensor::setMockValue(SensorType::BarometricPressure, storedInitialBaroPressure);
+	} else {
+		efiPrintf("The baro pressure is invalid. The fixed baro correction will be disabled!");
+	}
 }
-
-#else /* EFI_ANALOG_SENSORS */
-
-void initMapDecoder() {
-}
-
-#endif /* EFI_ANALOG_SENSORS */

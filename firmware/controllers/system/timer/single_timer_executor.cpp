@@ -8,7 +8,8 @@
  * with the level of precision we need, and realistically it should not.
  *
  * Update: actually newer ChibiOS has tickless mode and what we have here is pretty much the same thing :)
- * open question if rusEfi should simply migrate to ChibiOS tickless scheduling (which would increase coupling with ChibiOS)
+ * open question if rusEfi should simply migrate to ChibiOS tickless scheduling (which would increase coupling with
+ * ChibiOS)
  *
  * See https://rusefi.com/forum/viewtopic.php?f=5&t=373&start=360#p30895
  * for some performance data: with 'debug' firmware we spend about 5% of CPU in TIM5 handler which seem to be executed
@@ -22,7 +23,6 @@
 
 #include "pch.h"
 
-
 #include "single_timer_executor.h"
 #include "efitime.h"
 
@@ -34,61 +34,69 @@
 uint32_t hwSetTimerDuration;
 
 void globalTimerCallback() {
-	efiAssertVoid(ObdCode::CUSTOM_ERR_6624, getCurrentRemainingStack() > EXPECTED_REMAINING_STACK, "lowstck#2y");
-
-	___engine.executor.onTimerCallback();
+	___engine.scheduler.onTimerCallback();
 }
 
 SingleTimerExecutor::SingleTimerExecutor()
 	// 8us is roughly the cost of the interrupt + overhead of a single timer event
-	: queue(US2NT(8))
-{
-}
+	: queue(US2NT(8)) {}
 
-void SingleTimerExecutor::scheduleForLater(const char *msg, scheduling_s *scheduling, int delayUs, action_s action) {
-	scheduleByTimestamp(msg, scheduling, getTimeNowUs() + delayUs, action);
-}
-
-/**
- * @brief Schedule an event at specific delay after now
- *
- * Invokes event callback after the specified amount of time.
- * callback would be executed either on ISR thread or current thread if we would need to execute right away
- *
- * @param [in, out] scheduling Data structure to keep this event in the collection.
- * @param [in] delayUs the number of microseconds before the output signal immediate output if delay is zero.
- * @param [in] dwell the number of ticks of output duration.
- */
-void SingleTimerExecutor::scheduleByTimestamp(const char *msg, scheduling_s *scheduling, efitimeus_t timeUs, action_s action) {
-	scheduleByTimestampNt(msg, scheduling, US2NT(timeUs), action);
-}
-
-void SingleTimerExecutor::scheduleByTimestampNt(const char *msg, scheduling_s* scheduling, efitick_t nt, action_s action) {
-	ScopePerf perf(PE::SingleTimerExecutorScheduleByTimestamp);
-
-#if EFI_ENABLE_ASSERTS
-	efitick_t deltaTimeNt = nt - getTimeNowNt();
+bool SingleTimerExecutor::isTooFarIntoFuture(const char* msg, efitick_t nt) const {
+	efidur_t deltaTimeNt = nt - getTimeNowNt();
 
 	if (deltaTimeNt >= TOO_FAR_INTO_FUTURE_NT) {
 		// we are trying to set callback for too far into the future. This does not look right at all
 		int32_t intDeltaTimeNt = (int32_t)deltaTimeNt;
-		firmwareError(ObdCode::CUSTOM_ERR_TASK_TIMER_OVERFLOW, "scheduleByTimestampNt() too far: %d %s", intDeltaTimeNt, msg);
-		return;
+		firmwareError(ObdCode::CUSTOM_ERR_TASK_TIMER_OVERFLOW, "schedule() too far: %ld %s", intDeltaTimeNt, msg);
+		return true;
 	}
-#endif
 
-	scheduleCounter++;
+	return false;
+}
+
+// Call under lock, straight after inserting
+void SingleTimerExecutor::onInserted(EventQueue::InsertResult result) {
+	if (!reentrantFlag) {
+		executeAllPendingActions();
+		if (result == EventQueue::InsertResult::InsertedAtHead) {
+			scheduleTimerCallback();
+		}
+	}
+}
+
+bool SingleTimerExecutor::schedule(const char* msg, scheduling_s* scheduling, efitick_t nt, action_s action) {
+	ScopePerf perf(PE::SingleTimerExecutorScheduleByTimestamp);
+
+	if (isTooFarIntoFuture(msg, nt)) {
+		return false;
+	}
 
 	// Lock for queue insertion - we may already be locked, but that's ok
 	chibios_rt::CriticalSectionLocker csl;
 
-	bool needToResetTimer = queue.insertTask(scheduling, nt, action);
-	if (!reentrantFlag) {
-		executeAllPendingActions();
-		if (needToResetTimer) {
-			scheduleTimerCallback();
+	auto result = queue.insertTask(scheduling, nt, action);
+	onInserted(result);
+
+	return result != EventQueue::InsertResult::Failed;
+}
+
+bool SingleTimerExecutor::scheduleTogether(const char* msg, const TimedAction* actions, size_t count) {
+	ScopePerf perf(PE::SingleTimerExecutorScheduleByTimestamp);
+
+	for (size_t i = 0; i < count; i++) {
+		if (isTooFarIntoFuture(msg, actions[i].time)) {
+			return false;
 		}
 	}
+
+	// Lock for queue insertion - we may already be locked, but that's ok
+	chibios_rt::CriticalSectionLocker csl;
+
+	// Insert them all before running anything that's due, so that none can run before its partners are in
+	auto result = queue.insertTogether(actions, count);
+	onInserted(result);
+
+	return result != EventQueue::InsertResult::Failed;
 }
 
 void SingleTimerExecutor::cancel(scheduling_s* scheduling) {
@@ -99,8 +107,6 @@ void SingleTimerExecutor::cancel(scheduling_s* scheduling) {
 }
 
 void SingleTimerExecutor::onTimerCallback() {
-	timerCallbackCounter++;
-
 	chibios_rt::CriticalSectionLocker csl;
 
 	executeAllPendingActions();
@@ -113,7 +119,6 @@ void SingleTimerExecutor::onTimerCallback() {
 void SingleTimerExecutor::executeAllPendingActions() {
 	ScopePerf perf(PE::SingleTimerExecutorDoExecute);
 
-	executeAllPendingActionsInvocationCounter++;
 	/**
 	 * Let's execute actions we should execute at this point.
 	 * reentrantFlag takes care of the use case where the actions we are executing are scheduling
@@ -141,8 +146,6 @@ void SingleTimerExecutor::executeAllPendingActions() {
 		}
 
 	} while (didExecute);
-
-	maxExecuteCounter = maxI(maxExecuteCounter, executeCounter);
 
 	if (!isLocked()) {
 		firmwareError(ObdCode::CUSTOM_ERR_LOCK_ISSUE, "Someone has stolen my lock");
@@ -172,21 +175,8 @@ void SingleTimerExecutor::scheduleTimerCallback() {
 	setHardwareSchedulerTimer(nowNt, nextEventTimeNt.Value);
 }
 
-void initSingleTimerExecutorHardware(void) {
+void initSingleTimerExecutorHardware() {
 	initMicrosecondTimer();
 }
 
-void executorStatistics() {
-	if (engineConfiguration->debugMode == DBG_EXECUTOR) {
-#if EFI_TUNER_STUDIO
-		engine->outputChannels.debugIntField1 = ___engine.executor.timerCallbackCounter;
-		engine->outputChannels.debugIntField2 = ___engine.executor.executeAllPendingActionsInvocationCounter;
-		engine->outputChannels.debugIntField3 = ___engine.executor.scheduleCounter;
-		engine->outputChannels.debugIntField4 = ___engine.executor.executeCounter;
-		engine->outputChannels.debugIntField5 = ___engine.executor.maxExecuteCounter;
-#endif /* EFI_TUNER_STUDIO */
-	}
-}
-
 #endif /* EFI_SIGNAL_EXECUTOR_ONE_TIMER */
-

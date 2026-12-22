@@ -10,34 +10,37 @@ struct FuelingBank {
 
 static FuelingBank banks[STFT_BANK_COUNT];
 
-static Deadband<25> idleDeadband;
 static Deadband<2> overrunDeadband;
 static Deadband<2> loadDeadband;
 
 static SensorType getSensorForBankIndex(size_t index) {
 	switch (index) {
-		case 0: return SensorType::Lambda1;
-		case 1: return SensorType::Lambda2;
-		default: return SensorType::Invalid;
+		case 0:
+			return SensorType::Lambda1;
+		case 1:
+			return SensorType::Lambda2;
+		case 2:
+			return SensorType::Lambda3;
+		case 3:
+			return SensorType::Lambda4;
+		default:
+			return SensorType::Invalid;
 	}
 }
 
-size_t computeStftBin(int rpm, float load, stft_s& cfg) {
-	// Low RPM -> idle
-	if (idleDeadband.lt(rpm, cfg.maxIdleRegionRpm))
-	{
+size_t computeStftBin(float load, stft_s& cfg) {
+	// Idle controller says we're idling -> idle
+	if (engine->module<IdleController>()->isIdlingOrTaper()) {
 		return 0;
 	}
 
 	// Low load -> overrun
-	if (overrunDeadband.lt(load, cfg.maxOverrunLoad))
-	{
+	if (overrunDeadband.lt(load, cfg.maxOverrunLoad)) {
 		return 1;
 	}
 
 	// High load -> power
-	if (loadDeadband.gt(load, cfg.minPowerLoad))
-	{
+	if (loadDeadband.gt(load, cfg.minPowerLoad)) {
 		return 2;
 	}
 
@@ -80,10 +83,10 @@ static bool shouldCorrect() {
 bool shouldUpdateCorrection(SensorType sensor) {
 	const auto& cfg = engineConfiguration->stft;
 
-	// Pause (but don't reset) correction if the AFR is off scale.
-	// It's probably a transient and poorly tuned transient correction
-	auto afr = Sensor::getOrZero(sensor) * STOICH_RATIO;
-	if (!afr || afr < cfg.minAfr || afr > cfg.maxAfr) {
+	// Pause (but don't reset) correction if lambda is off scale.
+	// It's probably a transient and/or poorly tuned transient correction
+	auto lambda = Sensor::get(sensor);
+	if (!lambda || lambda.Value < cfg.minLambda || lambda.Value > cfg.maxLambda) {
 		return false;
 	}
 
@@ -108,7 +111,7 @@ ClosedLoopFuelResult fuelClosedLoopCorrection() {
 		return {};
 	}
 
-	size_t binIdx = computeStftBin(Sensor::getOrZero(SensorType::Rpm), getFuelingLoad(), engineConfiguration->stft);
+	size_t binIdx = computeStftBin(getFuelingLoad(), engineConfiguration->stft);
 
 #if EFI_TUNER_STUDIO
 	engine->outputChannels.fuelClosedLoopBinIdx = binIdx;
@@ -122,10 +125,10 @@ ClosedLoopFuelResult fuelClosedLoopCorrection() {
 		SensorType sensor = getSensorForBankIndex(i);
 
 		// todo: push configuration at startup
-		cell.configure(&engineConfiguration->stft.cellCfgs[binIdx], sensor);
+		cell.configure(engineConfiguration->stft.cellCfgs[binIdx], sensor);
 
 		if (shouldUpdateCorrection(sensor)) {
-			cell.update(engineConfiguration->stft.deadband * 0.01f, engineConfiguration->stftIgnoreErrorMagnitude);
+			cell.update(engineConfiguration->stftIgnoreErrorMagnitude);
 		}
 
 		result.banks[i] = cell.getAdjustment();

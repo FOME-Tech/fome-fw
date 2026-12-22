@@ -14,33 +14,31 @@ TEST(crankingVW, vwRealCrankingFromFile) {
 
 	reader.open("tests/trigger/resources/nick_1.csv");
 	EngineTestHelper eth(engine_type_e::VW_ABA);
-	engineConfiguration->alwaysInstantRpm = true;
 	eth.setTriggerType(trigger_type_e::TT_60_2_VW);
 
 	while (reader.haveMore()) {
 		reader.processLine(&eth);
 	}
 
-	ASSERT_EQ( 0, eth.recentWarnings()->getCount())<< "warningCounter#vwRealCranking";
-	ASSERT_EQ( 1695, round(Sensor::getOrZero(SensorType::Rpm)))<< reader.lineIndex();
+	ASSERT_EQ(0, eth.recentWarnings()->getCount()) << "warningCounter#vwRealCranking";
+	ASSERT_EQ(1695, round(Sensor::getOrZero(SensorType::Rpm))) << reader.lineIndex();
 }
 
 TEST(crankingVW, crankingTwiceWithGap) {
 	EngineTestHelper eth(engine_type_e::VW_ABA);
-	engineConfiguration->alwaysInstantRpm = true;
 	eth.setTriggerType(trigger_type_e::TT_60_2_VW);
 
 	{
 		CsvReader reader(1, /* vvtCount */ 0);
 
 		reader.open("tests/trigger/resources/nick_1.csv");
-		
+
 		while (reader.haveMore()) {
 			reader.processLine(&eth);
 		}
 
-		ASSERT_EQ(0, eth.recentWarnings()->getCount())<< "warningCounter#vwRealCranking";
-		ASSERT_EQ(1695, round(Sensor::getOrZero(SensorType::Rpm)))<< reader.lineIndex();
+		ASSERT_EQ(0, eth.recentWarnings()->getCount()) << "warningCounter#vwRealCranking";
+		ASSERT_EQ(1695, round(Sensor::getOrZero(SensorType::Rpm))) << reader.lineIndex();
 	}
 
 	auto now = getTimeNowNt();
@@ -50,13 +48,13 @@ TEST(crankingVW, crankingTwiceWithGap) {
 		CsvReader reader(1, /* vvtCount */ 0, 10);
 
 		reader.open("tests/trigger/resources/nick_1.csv");
-		
+
 		while (reader.haveMore()) {
 			reader.processLine(&eth);
 		}
 
 		ASSERT_EQ(0, eth.recentWarnings()->getCount());
-		ASSERT_EQ(1695, round(Sensor::getOrZero(SensorType::Rpm)))<< reader.lineIndex();
+		ASSERT_EQ(1695, round(Sensor::getOrZero(SensorType::Rpm))) << reader.lineIndex();
 	}
 
 	{
@@ -64,12 +62,12 @@ TEST(crankingVW, crankingTwiceWithGap) {
 		CsvReader reader(1, /* vvtCount */ 0, 314.159);
 
 		reader.open("tests/trigger/resources/nick_1.csv");
-		
+
 		while (reader.haveMore()) {
 			reader.processLine(&eth);
 		}
 
 		ASSERT_EQ(0, eth.recentWarnings()->getCount());
-		ASSERT_EQ(1695, round(Sensor::getOrZero(SensorType::Rpm)))<< reader.lineIndex();
+		ASSERT_EQ(1695, round(Sensor::getOrZero(SensorType::Rpm))) << reader.lineIndex();
 	}
 }

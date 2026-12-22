@@ -1,4 +1,4 @@
-	/**
+/**
  * @file	console_io.cpp
  *
  * @date Dec 29, 2012
@@ -38,17 +38,10 @@
 
 #include "console_io.h"
 #include "tunerstudio.h"
-#include "connector_uart_dma.h"
 
 #if EFI_SIMULATOR
 #include "rusEfiFunctionalTest.h"
 #endif /*EFI_SIMULATOR */
-
-bool consoleByteArrived = false;
-
-void onDataArrived(bool valid) {
-	consoleByteArrived = valid;
-}
 
 CommandHandler console_line_callback;
 

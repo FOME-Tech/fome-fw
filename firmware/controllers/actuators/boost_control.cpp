@@ -6,22 +6,18 @@
  */
 #include "pch.h"
 
-#if EFI_BOOST_CONTROL
+#if EFI_ENGINE_CONTROL
 
 #include "boost_control.h"
 #include "electronic_throttle.h"
+#include "gppwm_channel.h"
 
-#define NO_PIN_PERIOD 500
-
-#if defined(HAS_OS_ACCESS)
-#error "Unexpected OS ACCESS HERE"
-#endif
-
-static boostOpenLoop_Map3D_t boostMapOpen;
-static boostOpenLoop_Map3D_t boostMapClosed;
+static Map3D<BOOST_RPM_COUNT, BOOST_LOAD_COUNT, uint8_t, int16_t, int16_t> boostMapOpen;
+static Map3D<BOOST_RPM_COUNT, BOOST_LOAD_COUNT, uint8_t, int16_t, int16_t> boostMapClosed;
 static SimplePwm boostPwmControl("boost");
 
-void BoostController::init(IPwm* pwm, const ValueProvider3D* openLoopMap, const ValueProvider3D* closedLoopTargetMap, pid_s* pidParams) {
+void BoostController::init(
+		IPwm* pwm, const ValueProvider3D* openLoopMap, const ValueProvider3D* closedLoopTargetMap, pid_s* pidParams) {
 	m_pwm = pwm;
 	m_openLoopMap = openLoopMap;
 	m_closedLoopTargetMap = closedLoopTargetMap;
@@ -29,7 +25,7 @@ void BoostController::init(IPwm* pwm, const ValueProvider3D* openLoopMap, const 
 	m_pid.initPidClass(pidParams);
 	resetLua();
 
-	hasInitBoost = true;
+	m_hasInitBoost = true;
 }
 
 void BoostController::resetLua() {
@@ -38,45 +34,58 @@ void BoostController::resetLua() {
 	luaOpenLoopAdd = 0;
 }
 
-void BoostController::onConfigurationChange(engine_configuration_s const * previousConfig) {
-	if (!m_pid.isSame(&previousConfig->boostPid)) {
-		m_shouldResetPid = true;
-	}
-}
-
 expected<float> BoostController::observePlant() const {
 	return Sensor::get(SensorType::Map);
 }
 
-expected<float> BoostController::getSetpoint() {
-	// If we're in open loop only mode, disregard any target computation.
-	// Open loop needs to work even in case of invalid closed loop config
-	isNotClosedLoop = engineConfiguration->boostType != CLOSED_LOOP;
-	if (isNotClosedLoop) {
-		boostControllerClosedLoopPart = 0;
-		return (float)boostControllerClosedLoopPart;
+static SensorResult getAxisValue(gppwm_channel_e channel) {
+	if (channel == GPPWM_Tps) {
+		// Back compat to use pedal if ETB is configured, otherwise real TPS
+		return Sensor::get(SensorType::DriverThrottleIntent);
 	}
 
-	float rpm = Sensor::getOrZero(SensorType::Rpm);
+	return readGppwmChannel(channel);
+}
 
-	auto driverIntent = Sensor::get(SensorType::DriverThrottleIntent);
-	isTpsInvalid = !driverIntent.Valid;
+expected<float> BoostController::getSetpoint() {
+	m_lastTarget = getSetpointImpl();
+	boostControlTarget = m_lastTarget.value_or(0);
+	return m_lastTarget;
+}
 
-	if (isTpsInvalid) {
+expected<float> BoostController::getSetpointImpl() {
+	// If we're in open loop only mode, disregard any target computation.
+	// Open loop needs to work even in case of invalid closed loop config
+	if (engineConfiguration->boostType != CLOSED_LOOP) {
+		return 0;
+	}
+
+	auto xAxis = getAxisValue(engineConfiguration->boostClosedLoopXAxis);
+	if (!xAxis) {
 		return unexpected;
 	}
 
-	efiAssert(ObdCode::OBD_PCM_Processor_Fault, m_closedLoopTargetMap != nullptr, "boost closed loop target", unexpected);
+	auto yAxis = getAxisValue(engineConfiguration->boostClosedLoopYAxis);
+	if (!yAxis) {
+		return unexpected;
+	}
 
-	float target = m_closedLoopTargetMap->getValue(rpm, driverIntent.Value);
+	boostClosedLoopXAxisValue = xAxis.Value;
+	boostClosedLoopYAxisValue = yAxis.Value;
+
+	efiAssert(
+			ObdCode::OBD_PCM_Processor_Fault, m_closedLoopTargetMap != nullptr, "boost closed loop target", unexpected);
+
+	float target = m_closedLoopTargetMap->getValue(xAxis.Value, yAxis.Value);
 
 	// Add any blends if configured
 	for (size_t i = 0; i < efi::size(config->boostClosedLoopBlends); i++) {
-		auto result = calculateBlend(config->boostClosedLoopBlends[i], rpm, driverIntent.Value);
+		auto result = calculateBlend(config->boostClosedLoopBlends[i], xAxis.Value, yAxis.Value);
 
-		engine->outputChannels.boostClosedLoopBlendParameter[i] = result.BlendParameter;
-		engine->outputChannels.boostClosedLoopBlendBias[i] = result.Bias;
-		engine->outputChannels.boostClosedLoopBlendOutput[i] = result.Value;
+		boostClosedLoopBlendParameter[i] = result.BlendParameter;
+		boostClosedLoopBlendBias[i] = result.Bias;
+		boostClosedLoopBlendOutput[i] = result.Value;
+		boostClosedLoopBlendYAxis[i] = result.TableYAxis;
 
 		target += result.Value;
 	}
@@ -88,29 +97,36 @@ expected<percent_t> BoostController::getOpenLoop(float target) {
 	// Boost control open loop doesn't care about target - only TPS/RPM
 	UNUSED(target);
 
-	float rpm = Sensor::getOrZero(SensorType::Rpm);
-	auto driverIntent = Sensor::get(SensorType::DriverThrottleIntent);
-
-	isTpsInvalid = !driverIntent.Valid;
-
-	if (isTpsInvalid) {
+	auto xAxis = getAxisValue(engineConfiguration->boostOpenLoopXAxis);
+	if (!xAxis) {
 		return unexpected;
 	}
 
+	auto yAxis = getAxisValue(engineConfiguration->boostOpenLoopYAxis);
+	if (!yAxis) {
+		return unexpected;
+	}
+
+	boostOpenLoopXAxisValue = xAxis.Value;
+	boostOpenLoopYAxisValue = yAxis.Value;
+
 	efiAssert(ObdCode::OBD_PCM_Processor_Fault, m_openLoopMap != nullptr, "boost open loop", unexpected);
 
-	float openLoop = luaOpenLoopAdd + m_openLoopMap->getValue(rpm, driverIntent.Value);
+	float openLoop = luaOpenLoopAdd + m_openLoopMap->getValue(xAxis.Value, yAxis.Value);
 
 	// Add any blends if configured
 	for (size_t i = 0; i < efi::size(config->boostOpenLoopBlends); i++) {
-		auto result = calculateBlend(config->boostOpenLoopBlends[i], rpm, driverIntent.Value);
+		auto result = calculateBlend(config->boostOpenLoopBlends[i], xAxis.Value, yAxis.Value);
 
-		engine->outputChannels.boostOpenLoopBlendParameter[i] = result.BlendParameter;
-		engine->outputChannels.boostOpenLoopBlendBias[i] = result.Bias;
-		engine->outputChannels.boostOpenLoopBlendOutput[i] = result.Value;
+		boostOpenLoopBlendParameter[i] = result.BlendParameter;
+		boostOpenLoopBlendBias[i] = result.Bias;
+		boostOpenLoopBlendOutput[i] = result.Value;
+		boostOpenLoopBlendYAxis[i] = result.TableYAxis;
 
 		openLoop += result.Value;
 	}
+
+	openLoop = std::clamp<float>(openLoop, 0, 100);
 
 	openLoopPart = openLoop;
 	return openLoop;
@@ -118,15 +134,8 @@ expected<percent_t> BoostController::getOpenLoop(float target) {
 
 percent_t BoostController::getClosedLoopImpl(float target, float manifoldPressure) {
 	// If we're in open loop only mode, make no closed loop correction.
-	isNotClosedLoop = engineConfiguration->boostType != CLOSED_LOOP;
-	if (isNotClosedLoop) {
+	if (engineConfiguration->boostType != CLOSED_LOOP) {
 		return 0;
-	}
-
-	// Reset PID if requested
-	if (m_shouldResetPid) {
-		m_pid.reset();
-		m_shouldResetPid = false;
 	}
 
 	// If the engine isn't running, don't correct.
@@ -143,17 +152,24 @@ percent_t BoostController::getClosedLoopImpl(float target, float manifoldPressur
 		return 0;
 	}
 
+	if (auto mapRate = Sensor::getRate(SensorType::Map)) {
+		m_pid.setDTermOverride(-mapRate.Value);
+	} else {
+		m_pid.setDTermOverride(unexpected);
+	}
+
 	return m_pid.getOutput(target, manifoldPressure, FAST_CALLBACK_PERIOD_MS / 1000.0f);
 }
 
 expected<percent_t> BoostController::getClosedLoop(float target, float manifoldPressure) {
-	boostControllerClosedLoopPart = getClosedLoopImpl(target, manifoldPressure);
+	float closedLoop = getClosedLoopImpl(target, manifoldPressure);
+
+	// Only for display/logging: don't use it for control, since it's a scaled integer
+	boostControllerClosedLoopPart = closedLoop;
 
 	m_pid.postState(engine->outputChannels.boostStatus);
 
-	boostControlTarget = target;
-
-	return (float)boostControllerClosedLoopPart;
+	return closedLoop;
 }
 
 void BoostController::setOutput(expected<float> output) {
@@ -176,18 +192,21 @@ void BoostController::setOutput(expected<float> output) {
 }
 
 void BoostController::onFastCallback() {
-	if (!hasInitBoost) {
+	if (!m_hasInitBoost) {
 		return;
 	}
 
 	m_pid.iTermMin = -20;
 	m_pid.iTermMax = 20;
 
-	rpmTooLow = Sensor::getOrZero(SensorType::Rpm) < engineConfiguration->boostControlMinRpm;
+	rpmTooLow = Sensor::getOrZero(SensorType::Rpm) <= engineConfiguration->boostControlMinRpm;
 	tpsTooLow = Sensor::getOrZero(SensorType::Tps1) < engineConfiguration->boostControlMinTps;
 	mapTooLow = Sensor::getOrZero(SensorType::Map) < engineConfiguration->boostControlMinMap;
 
 	if (rpmTooLow || tpsTooLow || mapTooLow) {
+		// Keep the target current for anything that reads it while we're inactive
+		getSetpoint();
+
 		// Passing unexpected will use the safe duty cycle configured by the user
 		setOutput(unexpected);
 	} else {
@@ -202,9 +221,15 @@ void setDefaultBoostParameters() {
 	engineConfiguration->boostPid.iFactor = 0.3;
 	engineConfiguration->boostPid.maxValue = 20;
 	engineConfiguration->boostPid.minValue = -20;
+	engineConfiguration->boostOpenLoopXAxis = GPPWM_Rpm;
+	engineConfiguration->boostOpenLoopYAxis = GPPWM_Tps;
+	engineConfiguration->boostClosedLoopXAxis = GPPWM_Rpm;
+	engineConfiguration->boostClosedLoopYAxis = GPPWM_Tps;
 
 	setLinearCurve(config->boostRpmBins, 0, 8000, 1);
 	setLinearCurve(config->boostTpsBins, 0, 100, 1);
+	setLinearCurve(config->boostClosedLoopXAxisBins, 0, 8000, 1);
+	setLinearCurve(config->boostClosedLoopYAxisBins, 0, 100, 1);
 
 	for (int loadIndex = 0; loadIndex < BOOST_LOAD_COUNT; loadIndex++) {
 		for (int rpmIndex = 0; rpmIndex < BOOST_RPM_COUNT; rpmIndex++) {
@@ -219,52 +244,54 @@ void setDefaultBoostParameters() {
 	engineConfiguration->etbWastegatePid.maxValue = 60;
 }
 
-void startBoostPin() {
-#if !EFI_UNIT_TEST
-	// Only init if a pin is set, no need to start PWM without a pin
-	if (!engineConfiguration->isBoostControlEnabled || !isBrainPinValid(engineConfiguration->boostControlPin)) {
-		return;
-	}
+static ConfiguredPwm boostOutput(boostPwmControl);
 
-	startSimplePwm(
-		&boostPwmControl,
-		"Boost",
-		&engine->executor,
-		&enginePins.boostPin,
-		engineConfiguration->boostPwmFrequency,
-		0
-	);
-#endif /* EFI_UNIT_TEST */
+static bool isBoostPwmWanted() {
+	return engineConfiguration->isBoostControlEnabled && isBrainPinValid(engineConfiguration->boostControlPin) &&
+		   engineConfiguration->boostPwmFrequency >= 1;
 }
 
-void initBoostCtrl() {
+static bool hasEtbWastegate() {
+	for (size_t i = 0; i < efi::size(engineConfiguration->etbFunctions); i++) {
+		if (engineConfiguration->etbFunctions[i] == DC_Wastegate) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void stopBoostControl() {
+	boostOutput.stopIfUnwanted(isBoostPwmWanted());
+}
+
+void startBoostControl(bool isStartup) {
+	float frequency = engineConfiguration->boostPwmFrequency;
+
+	boostOutput.startIfWanted(isStartup, isBoostPwmWanted(), "Boost", &enginePins.boostPin, frequency, 0);
+
+	if (boostOutput.isRunning()) {
+		// Already running: follow a frequency change
+		boostPwmControl.setFrequency(frequency);
+	}
+
 	// todo: why do we have 'isBoostControlEnabled' setting exactly?
 	// 'initVvtActuators' is an example of a subsystem without explicit enable
-	if (!engineConfiguration->isBoostControlEnabled) {
-		return;
+	bool controllerWanted = engineConfiguration->isBoostControlEnabled &&
+							(isBrainPinValid(engineConfiguration->boostControlPin) || hasEtbWastegate());
+
+	auto& controller = engine->module<BoostController>().unmock();
+
+	// The first time it's wanted. What it's given never changes, and it reads the enable on every update
+	// (zero output when off), so after that there's nothing to redo.
+	if (controllerWanted && !controller.hasInit()) {
+		// Set up open & closed loop tables
+		boostMapOpen.init(config->boostTableOpenLoop, config->boostTpsBins, config->boostRpmBins);
+		boostMapClosed.init(
+				config->boostTableClosedLoop, config->boostClosedLoopYAxisBins, config->boostClosedLoopXAxisBins);
+
+		controller.init(&boostPwmControl, &boostMapOpen, &boostMapClosed, &engineConfiguration->boostPid);
 	}
-
-	bool hasAnyEtbWastegate = false;
-
-	for (size_t i = 0; i < efi::size(engineConfiguration->etbFunctions); i++) {
-		hasAnyEtbWastegate |= engineConfiguration->etbFunctions[i] == DC_Wastegate;
-	}
-
-	// If we have neither a boost PWM pin nor ETB wastegate, nothing more to do
-	if (!isBrainPinValid(engineConfiguration->boostControlPin) && !hasAnyEtbWastegate) {
-		return;
-	}
-
-	// Set up open & closed loop tables
-	boostMapOpen.init(config->boostTableOpenLoop, config->boostTpsBins, config->boostRpmBins);
-	boostMapClosed.init(config->boostTableClosedLoop, config->boostTpsBins, config->boostRpmBins);
-
-	// Set up boost controller instance
-	engine->module<BoostController>().unmock().init(&boostPwmControl, &boostMapOpen, &boostMapClosed, &engineConfiguration->boostPid);
-
-#if !EFI_UNIT_TEST
-	startBoostPin();
-#endif
 }
 
-#endif
+#endif // EFI_ENGINE_CONTROL

@@ -5,8 +5,8 @@
 
 set -euo pipefail
 
-export GTEST_TOTAL_SHARDS=600
-for IDX in {0..599}
+export GTEST_TOTAL_SHARDS=1000
+for IDX in {0..999}
 do
 	export GTEST_SHARD_INDEX=$IDX
 	build/fome_test

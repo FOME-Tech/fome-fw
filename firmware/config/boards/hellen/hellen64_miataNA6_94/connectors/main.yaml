@@ -48,6 +48,18 @@ pins:
     ts_name: 1H - Ignition 2 & 3
     type: ign
 
+  - id: E4
+    class: outputs
+    ts_name: IGN 3
+    function: Coil #3
+    type: ign
+
+  - id: E3
+    class: outputs
+    ts_name: IGN 4
+    function: Coil #4
+    type: ign
+
   - pin: 1I
     function: USB GND
     type: gnd
@@ -364,6 +376,12 @@ pins:
     id: C6
     class: outputs
     ts_name: ETB EN 
+  
+  - pin: D1
+    id: E12
+    class: event_inputs
+    ts_name: Digital 1
+    function: Digital Input
 
 
 

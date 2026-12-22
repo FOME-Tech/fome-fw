@@ -3,7 +3,8 @@
 #include "lua_lib.h"
 
 // XOR of the array, skipping target index
-#define VAG_CHECKSUM " \
+#define VAG_CHECKSUM                                                                                                   \
+	" \
 function xorChecksum(data, targetIndex) \
 	local index = 1 \
 	local result = 0 \
@@ -18,7 +19,6 @@ function xorChecksum(data, targetIndex) \
 end \
 "
 
-
 TEST(LuaVag, Checksum) {
 	const char* realdata = VAG_CHECKSUM R"(
 
@@ -28,7 +28,7 @@ TEST(LuaVag, Checksum) {
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 0x60);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 0x60);
 }
 
 // LSB (Least Significant Byte comes first) "Intel"
@@ -59,76 +59,75 @@ TEST(LuaVag, packMotor1) {
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 0);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 0);
 }
 
 #define realMotor1Packet "\ndata = { 0x00, 0x27, 0x8A, 0x1A, 0x36, 0x4F, 0x19, 0x38}\n "
 
 TEST(LuaVag, unpackMotor1_engine_torq) {
-	const char* script = 	GET_BIT_RANGE_LSB	realMotor1Packet	R"(
+	const char* script = GET_BIT_RANGE_LSB realMotor1Packet R"(
 	function testFunc()
 		engineTorque = getBitRange(data, 8, 8) * 0.39
 		return engineTorque
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 15.21);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 15.21);
 }
 
 TEST(LuaVag, unpackMotor1_rpm) {
-	const char* realdata = 	GET_BIT_RANGE_LSB	realMotor1Packet	R"(
+	const char* realdata = GET_BIT_RANGE_LSB realMotor1Packet R"(
 	function testFunc()
 		rpm = getBitRange(data, 16, 16) * 0.25
 		return rpm
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 1698.5);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 1698.5);
 }
 
 TEST(LuaVag, unpackMotor1_inner_torq) {
-	const char* realdata = 	GET_BIT_RANGE_LSB	realMotor1Packet	R"(
+	const char* realdata = GET_BIT_RANGE_LSB realMotor1Packet R"(
 	function testFunc()
 		innerTorqWithoutExt = getBitRange(data, 32, 8) * 0.4
 		return innerTorqWithoutExt
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 21.6);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 21.6);
 }
 
 TEST(LuaVag, unpackMotor1_tps) {
-	const char* realdata = 	GET_BIT_RANGE_LSB	realMotor1Packet	R"(
+	const char* realdata = GET_BIT_RANGE_LSB realMotor1Packet R"(
 	function testFunc()
 		tps = getBitRange(data, 40, 8) * 0.4
 		return tps
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 31.6);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 31.6);
 }
 
 TEST(LuaVag, unpackMotor1_torq_loss) {
-	const char* realdata = 	GET_BIT_RANGE_LSB	realMotor1Packet	R"(
+	const char* realdata = GET_BIT_RANGE_LSB realMotor1Packet R"(
 	function testFunc()
 		torqueLoss = getBitRange(data, 48, 8) * 0.39
 		return torqueLoss
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 9.75);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 9.75);
 }
 
-
 TEST(LuaVag, unpackMotor1_torq_req) {
-	const char* realdata = 	GET_BIT_RANGE_LSB	realMotor1Packet	R"(
+	const char* realdata = GET_BIT_RANGE_LSB realMotor1Packet R"(
 	function testFunc()
 		requestedTorque = getBitRange(data, 56, 8) * 0.39
 		return requestedTorque
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 21.84);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 21.84);
 }
 
 #define realMotor3Packet "\ndata = { 0x00, 0x62, 0xFA, 0xDA, 0x22, 0x00, 0x00, 0xFA}\n "
@@ -156,30 +155,29 @@ TEST(LuaVag, packMotor3) {
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 0);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 0);
 }
 
-
 TEST(LuaVag, unpackMotor3_tps) {
-	const char* script = 	GET_BIT_RANGE_LSB	realMotor3Packet	R"(
+	const char* script = GET_BIT_RANGE_LSB realMotor3Packet R"(
 	function testFunc()
 		tps = getBitRange(data, 56, 8) * 0.40
 		return tps
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 100);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 100);
 }
 
 TEST(LuaVag, unpackMotor3_pps) {
-	const char* script = 	GET_BIT_RANGE_LSB	realMotor3Packet	R"(
+	const char* script = GET_BIT_RANGE_LSB realMotor3Packet R"(
 	function testFunc()
 		pps = getBitRange(data, 16, 8) * 0.40
 		return pps
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 100);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 100);
 }
 
 TEST(LuaVag, setBitRange) {
@@ -197,7 +195,7 @@ TEST(LuaVag, setBitRange) {
 		end
 		)";
 
-	    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 0);
+		EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 0);
 	}
 
 	{
@@ -214,9 +212,8 @@ TEST(LuaVag, setBitRange) {
 		end
 		)";
 
-	    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 0);
+		EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 0);
 	}
-
 
 	{
 		const char* script = PRINT_ARRAY ARRAY_EQUALS SET_BIT_RANGE_LSB R"(
@@ -232,66 +229,65 @@ TEST(LuaVag, setBitRange) {
 		end
 		)";
 
-	    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 0);
+		EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 0);
 	}
-
 }
 
 TEST(LuaVag, unpackMotor3_iat) {
-	const char* script = 	GET_BIT_RANGE_LSB	realMotor3Packet	R"(
+	const char* script = GET_BIT_RANGE_LSB realMotor3Packet R"(
 	function testFunc()
 		iat = getBitRange(data, 8, 8) * 0.75 - 48
 		return iat
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 25.5);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 25.5);
 }
 
 TEST(LuaVag, unpackMotor3_desired_wheel_torque) {
-	const char* script = 	GET_BIT_RANGE_LSB	realMotor3Packet	R"(
+	const char* script = GET_BIT_RANGE_LSB realMotor3Packet R"(
 	function testFunc()
 		desired_wheel_torque = getBitRange(data, 24, 12) * 0.39
 		return desired_wheel_torque
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 284.7);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 284.7);
 }
 
 #define realMotor6Packet "\ndata = { 0x3D, 0x54, 0x69, 0x7E, 0xFE, 0xFF, 0xFF, 0x80}\n "
 
 TEST(LuaVag, unpackMotor6_actual_torq) {
-	const char* script = 	GET_BIT_RANGE_LSB	realMotor6Packet	R"(
+	const char* script = GET_BIT_RANGE_LSB realMotor6Packet R"(
 	function testFunc()
 		actualTorque = getBitRange(data, 16, 8) * 0.39
 		return actualTorque
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 40.95);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 40.95);
 }
 
 TEST(LuaVag, unpackMotor6_target_torq) {
-	const char* script = 	GET_BIT_RANGE_LSB	realMotor6Packet	R"(
+	const char* script = GET_BIT_RANGE_LSB realMotor6Packet R"(
 	function testFunc()
 		targetTorque = getBitRange(data, 8, 8) * 0.39
 		return targetTorque
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 32.76);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 32.76);
 }
 
 TEST(LuaVag, unpackMotor6_feedback) {
-	const char* script = 	GET_BIT_RANGE_LSB	realMotor6Packet	R"(
+	const char* script = GET_BIT_RANGE_LSB realMotor6Packet R"(
 	function testFunc()
 		feedbackGearbox = getBitRange(data, 40, 8) * 0.39
 		return feedbackGearbox
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 99.45);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 99.45);
 }
 
 TEST(LuaVag, packMotor6) {
@@ -316,7 +312,7 @@ TEST(LuaVag, packMotor6) {
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 0);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 0);
 }
 
 TEST(LuaVag, ChecksumMotor6) {
@@ -327,7 +323,7 @@ TEST(LuaVag, ChecksumMotor6) {
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 0x3D);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 0x3D);
 }
 
 #define realMotor5Packet "\ndata = { 0x1C, 0x08, 0xF3, 0x55, 0x19, 0x00, 0x06, 0xAD}\n "
@@ -340,16 +336,16 @@ TEST(LuaVag, ChecksumMotor5) {
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 0xAD);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(realdata).value_or(0), 0xAD);
 }
 
 TEST(LuaVag, unpackMotor5_fuel) {
-	const char* script = 	GET_BIT_RANGE_LSB	realMotor5Packet	R"(
+	const char* script = GET_BIT_RANGE_LSB realMotor5Packet R"(
 	function testFunc()
 		fuelConsumption = getBitRange(data, 16, 15)
 		return fuelConsumption
 	end
 	)";
 
-    EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 22003);
+	EXPECT_NEAR_M3(testLuaReturnsNumberOrNil(script).value_or(0), 22003);
 }

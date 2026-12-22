@@ -18,67 +18,67 @@ FW_DIR=$(readlink -f $FW_DIR)
 echo "FW dir is $FW_DIR"
 cd $FW_DIR
 
-mkdir -p .dep
-echo "Calling make for the main firmware..."
-make -j6 -r PROJECT_BOARD=$PROJECT_BOARD PROJECT_CPU=$PROJECT_CPU BOARD_DIR=$BOARD_DIR
-[ -e build/fome.hex ] || { echo "FAILED to compile by $SCRIPT_NAME with $PROJECT_BOARD $DEBUG_LEVEL_OPT and $EXTRA_PARAMS"; exit 1; }
-if [ "${USE_OPENBLT-no}" = "yes" ]; then
-  # TODO: why is this rm necessary?
-  rm -f pch/pch.h.gch/*
-  echo "Calling make for the bootloader..."
-  cd bootloader; make -j6 PROJECT_BOARD=$PROJECT_BOARD PROJECT_CPU=$PROJECT_CPU BOARD_DIR=$BOARD_DIR; cd ..
-  [ -e bootloader/blbuild/fome_bl.hex ] || { echo "FAILED to compile OpenBLT by $SCRIPT_NAME with $PROJECT_BOARD"; exit 1; }
-fi
-
 if uname | grep "NT"; then
-  HEX2DFU=../misc/encedo_hex2dfu/hex2dfu.exe
+  export HEX2DFU=../misc/encedo_hex2dfu/hex2dfu.exe
 else
-  HEX2DFU=../misc/encedo_hex2dfu/hex2dfu.bin
+  export HEX2DFU=../misc/encedo_hex2dfu/hex2dfu.bin
 fi
 chmod u+x $HEX2DFU
 
 mkdir -p deliver
-rm -f deliver/*
+rm -rf deliver/*
+mkdir -p deliver/temp
 
-# delete everything we're going to regenerate
-rm build/fome.bin build/fome.srec
+# Build bootloader first (if OpenBLT) so we can embed its image in the main firmware
+if [ "${USE_OPENBLT-no}" = "yes" ]; then
+  mkdir -p .dep
+  mkdir -p build
+  echo "Calling make for the bootloader..."
+  cd bootloader; make -j20 PROJECT_BOARD=$PROJECT_BOARD PROJECT_CPU=$PROJECT_CPU BOARD_DIR=$BOARD_DIR; cd ..
+  [ -e bootloader/blbuild/fome_bl.hex ] || { echo "FAILED to compile OpenBLT by $SCRIPT_NAME with $PROJECT_BOARD"; exit 1; }
 
-# Extract the firmware's base address from the elf - it may be different depending on exact CPU
-firmwareBaseAddress="$(objdump -h -j .vectors build/fome.elf | awk '/.vectors/ {print $5 }')"
-checksumAddress="$(printf "%X\n" $((0x$firmwareBaseAddress+0x1c)))"
+  # Add a checksum to the bootloader image
+  $FW_DIR/config/boards/write_firmware_checksum.sh bootloader/blbuild/fome_bl.elf deliver/temp/bootloader
 
-echo "Base address is 0x$firmwareBaseAddress"
-echo "Checksum address is 0x$checksumAddress"
+  # Generate bootloader image header for embedding in main firmware
+  # static const ensures the image is stored in flash, not copied to RAM
+  echo "Generating bootloader_image.h..."
+  xxd -i deliver/temp/bootloader.bin \
+    | sed 's/deliver_temp_bootloader_bin/bootloader_image/g; s/^unsigned/static const unsigned/' \
+    > generated/bootloader_image.h
 
-echo "$SCRIPT_NAME: invoking hex2dfu to place image checksum"
-$HEX2DFU -i build/fome.hex -c $checksumAddress -b build/fome.bin
-rm build/fome.hex
-# re-make hex, srec with the checksum in place
-objcopy -I binary -O ihex --change-addresses=0x$firmwareBaseAddress build/fome.bin build/fome.hex
-objcopy -I binary -O srec --change-addresses=0x$firmwareBaseAddress build/fome.bin build/fome.srec
+  # Clean up shared build artifacts before firmware build
+  rm -f pch/pch.h.gch/*
+  rm -f engine_modules_generated*
+  rm -f modules_list_generated*
+fi
+
+mkdir -p .dep # ChibiOS build's DEPDIR
+mkdir -p build # ChibiOS build's BUILDDIR
+echo "Calling make for the main firmware..."
+make -j20 -r PROJECT_BOARD=$PROJECT_BOARD PROJECT_CPU=$PROJECT_CPU BOARD_DIR=$BOARD_DIR
+[ -e build/fome.hex ] || { echo "FAILED to compile by $SCRIPT_NAME with $PROJECT_BOARD $DEBUG_LEVEL_OPT and $EXTRA_PARAMS"; exit 1; }
+
+# Add a checksum to the main firmware image
+$FW_DIR/config/boards/write_firmware_checksum.sh build/fome.elf deliver/temp/main_firmware
 
 if [ "$USE_OPENBLT" = "yes" ]; then
   # this image is suitable for update through bootloader only
   # srec is the only format used by OpenBLT host tools
-  cp build/fome.srec deliver/fome_update.srec
+  cp deliver/temp/main_firmware.srec deliver/fome_update.srec
 else
   # standalone image (for use with no bootloader)
-  cp build/fome.bin  deliver/
+  cp deliver/temp/main_firmware.bin deliver/fome.bin
 fi
 
 # bootloader and combined image
 if [ "$USE_OPENBLT" = "yes" ]; then
-  echo "$SCRIPT_NAME: invoking hex2dfu for OpenBLT"
-
-  # do we need all these formats?
-  cp bootloader/blbuild/fome_bl.bin  deliver/fome_bl.bin
+  # Bootloader checksum was already added before firmware build (above)
+  cp deliver/temp/bootloader.srec deliver/fome_bl.srec
 
   echo "$SCRIPT_NAME: invoking hex2dfu for combined OpenBLT+FOME image"
-  $HEX2DFU -i bootloader/blbuild/fome_bl.hex -i build/fome.hex -b deliver/fome.bin
+  $HEX2DFU -i deliver/temp/bootloader.hex -i deliver/temp/main_firmware.hex -b deliver/fome.bin
 fi
 
-echo "$SCRIPT_NAME: build folder content:"
-ls -l build
-
 echo "$SCRIPT_NAME: deliver folder content:"
-ls -l deliver
+ls -lh deliver

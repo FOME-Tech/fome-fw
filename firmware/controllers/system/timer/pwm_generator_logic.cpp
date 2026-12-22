@@ -10,7 +10,6 @@
 
 #include "pch.h"
 
-
 #if EFI_PROD_CODE
 #include "mpu_util.h"
 #endif // EFI_PROD_CODE
@@ -20,13 +19,13 @@
 // 99% duty cycle
 #define FULL_PWM_THRESHOLD 0.99
 
-SimplePwm::SimplePwm()
-{
+SimplePwm::SimplePwm() {
 	seq.waveCount = 1;
 	seq.phaseCount = 2;
 }
 
-SimplePwm::SimplePwm(const char *name) : SimplePwm()  {
+SimplePwm::SimplePwm(const char* name)
+	: SimplePwm() {
 	m_name = name;
 }
 
@@ -50,7 +49,7 @@ void SimplePwm::setSimplePwmDutyCycle(float dutyCycle) {
 		// we are here in order to not change pin once PWM stop was requested
 		return;
 	}
-	if (cisnan(dutyCycle)) {
+	if (std::isnan(dutyCycle)) {
 		warning(ObdCode::CUSTOM_DUTY_INVALID, "%s spwd:dutyCycle %.2f", m_name, dutyCycle);
 		return;
 	} else if (dutyCycle < 0) {
@@ -92,11 +91,12 @@ void SimplePwm::setSimplePwmDutyCycle(float dutyCycle) {
 /**
  * returns absolute timestamp of state change
  */
-static efitick_t getNextSwitchTimeNt(PwmConfig *state) {
+static efitick_t getNextSwitchTimeNt(PwmConfig* state) {
 	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, state->safe.phaseIndex < PWM_PHASE_MAX_COUNT, "phaseIndex range", 0);
 	int iteration = state->safe.iteration;
 	// we handle PM_ZERO and PM_FULL separately
-	float switchTime = state->mode == PM_NORMAL ? state->multiChannelStateSequence->getSwitchTime(state->safe.phaseIndex) : 1;
+	float switchTime =
+			state->mode == PM_NORMAL ? state->multiChannelStateSequence->getSwitchTime(state->safe.phaseIndex) : 1;
 	float periodNt = state->safe.periodNt;
 #if DEBUG_PWM
 	efiPrintf("iteration=%d switchTime=%.2f period=%.2f", iteration, switchTime, period);
@@ -115,7 +115,7 @@ static efitick_t getNextSwitchTimeNt(PwmConfig *state) {
 }
 
 void PwmConfig::setFrequency(float frequency) {
-	if (cisnan(frequency)) {
+	if (std::isnan(frequency)) {
 		// explicit code just to be sure
 		periodNt = NAN;
 		return;
@@ -150,7 +150,7 @@ void PwmConfig::handleCycleStart() {
 	// means we can't do any more than 2^23 / 10000 cycles = 838 iterations before a reset
 	uint32_t iterationLimitFloat = 838;
 
-	uint32_t iterationLimit = minI(iterationLimitInt32, iterationLimitFloat);
+	uint32_t iterationLimit = std::min(iterationLimitInt32, iterationLimitFloat);
 
 	efiAssertVoid(ObdCode::CUSTOM_ERR_6580, periodNt != 0, "period not initialized");
 	efiAssertVoid(ObdCode::CUSTOM_ERR_6580, iterationLimit > 0, "iterationLimit invalid");
@@ -238,9 +238,10 @@ efitick_t PwmConfig::togglePwmState() {
 		}
 	}
 #if EFI_UNIT_TEST
-	printf("PWM: nextSwitchTimeNt=%d phaseIndex=%d iteration=%d\r\n", nextSwitchTimeNt,
-			safe.phaseIndex,
-			safe.iteration);
+	printf("PWM: nextSwitchTimeNt=%d phaseIndex=%d iteration=%d\r\n",
+		   nextSwitchTimeNt,
+		   safe.phaseIndex,
+		   safe.iteration);
 #endif /* EFI_UNIT_TEST */
 	return nextSwitchTimeNt;
 }
@@ -250,7 +251,7 @@ efitick_t PwmConfig::togglePwmState() {
  *
  * First invocation happens on application thread
  */
-static void timerCallback(PwmConfig *state) {
+static void timerCallback(PwmConfig* state) {
 	ScopePerf perf(PE::PwmGeneratorCallback);
 
 	state->dbgNestingLevel++;
@@ -259,14 +260,11 @@ static void timerCallback(PwmConfig *state) {
 	efitick_t switchTimeNt = state->togglePwmState();
 	if (switchTimeNt == 0) {
 		// we are here when PWM gets stopped
-		return;
-	}
-	if (state->m_executor == nullptr) {
-		firmwareError(ObdCode::CUSTOM_NULL_EXECUTOR, "exec on %s", state->m_name);
+		state->dbgNestingLevel--;
 		return;
 	}
 
-	state->m_executor->scheduleByTimestampNt(state->m_name, &state->scheduling, switchTimeNt, { timerCallback, state });
+	engine->scheduler.schedule(state->m_name, &state->scheduling, switchTimeNt, {timerCallback, state});
 	state->dbgNestingLevel--;
 }
 
@@ -274,7 +272,7 @@ static void timerCallback(PwmConfig *state) {
  * Incoming parameters are potentially just values on current stack, so we have to copy
  * into our own permanent storage, right?
  */
-void copyPwmParameters(PwmConfig *state, MultiChannelStateSequence const * seq) {
+void copyPwmParameters(PwmConfig* state, MultiChannelStateSequence const* seq) {
 	state->multiChannelStateSequence = seq;
 	if (state->mode == PM_NORMAL) {
 		state->multiChannelStateSequence->checkSwitchTimes(1);
@@ -285,19 +283,19 @@ void copyPwmParameters(PwmConfig *state, MultiChannelStateSequence const * seq) 
  * this method also starts the timer cycle
  * See also startSimplePwm
  */
-void PwmConfig::weComplexInit(ExecutorInterface *executor,
-		MultiChannelStateSequence const * seq,
-		pwm_cycle_callback *pwmCycleCallback, pwm_gen_callback *stateChangeCallback) {
-	m_executor = executor;
+void PwmConfig::weComplexInit(
+		MultiChannelStateSequence const* seq,
+		pwm_cycle_callback* pwmCycleCallback,
+		pwm_gen_callback* stateChangeCallback) {
 	isStopRequested = false;
 
 	efiAssertVoid(ObdCode::CUSTOM_ERR_6582, periodNt != 0, "period is not initialized");
 	if (seq->phaseCount == 0) {
-		firmwareError(ObdCode::CUSTOM_ERR_PWM_1, "signal length cannot be zero");
+		firmwareError("signal length cannot be zero");
 		return;
 	}
 	if (seq->phaseCount > PWM_PHASE_MAX_COUNT) {
-		firmwareError(ObdCode::CUSTOM_ERR_PWM_2, "too many phases in PWM");
+		firmwareError("too many phases in PWM");
 		return;
 	}
 	efiAssertVoid(ObdCode::CUSTOM_ERR_6583, seq->waveCount > 0, "waveCount should be positive");
@@ -315,12 +313,14 @@ void PwmConfig::weComplexInit(ExecutorInterface *executor,
 	timerCallback(this);
 }
 
-void startSimplePwm(SimplePwm *state, const char *msg, ExecutorInterface *executor,
-		OutputPin *output, float frequency, float dutyCycle) {
+void startSimplePwm(SimplePwm* state, const char* msg, OutputPin* output, float frequency, float dutyCycle) {
 	efiAssertVoid(ObdCode::CUSTOM_ERR_PWM_STATE_ASSERT, state != NULL, "state");
 	efiAssertVoid(ObdCode::CUSTOM_ERR_PWM_DUTY_ASSERT, dutyCycle >= 0 && dutyCycle <= 1, "dutyCycle");
+
+	state->m_name = msg;
+
 	if (frequency < 1) {
-		warning(ObdCode::CUSTOM_OBD_LOW_FREQUENCY, "low frequency %.2f %s", frequency, msg);
+		warning(ObdCode::OBD_PCM_Processor_Fault, "low frequency %.2f %s", frequency, msg);
 		return;
 	}
 
@@ -333,34 +333,31 @@ void startSimplePwm(SimplePwm *state, const char *msg, ExecutorInterface *execut
 
 	state->setFrequency(frequency);
 	state->setSimplePwmDutyCycle(dutyCycle);
-	state->weComplexInit(executor, &state->seq, nullptr, applyPinState);
+	state->weComplexInit(&state->seq, nullptr, applyPinState);
 }
 
-void startSimplePwmExt(SimplePwm *state, const char *msg,
-		ExecutorInterface *executor,
-		brain_pin_e brainPin, OutputPin *output, float frequency,
-		float dutyCycle) {
+void startSimplePwmExt(
+		SimplePwm* state, const char* msg, brain_pin_e brainPin, OutputPin* output, float frequency, float dutyCycle) {
 
 	output->initPin(msg, brainPin);
 
-	startSimplePwm(state, msg, executor, output, frequency, dutyCycle);
+	startSimplePwm(state, msg, output, frequency, dutyCycle);
 }
 
 /**
  * @param dutyCycle value between 0 and 1
  */
-void startSimplePwmHard(SimplePwm *state, const char *msg,
-		ExecutorInterface *executor,
-		brain_pin_e brainPin, OutputPin *output, float frequency,
-		float dutyCycle) {
+void startSimplePwmHard(
+		SimplePwm* state, const char* msg, brain_pin_e brainPin, OutputPin* output, float frequency, float dutyCycle) {
 #if EFI_PROD_CODE && HAL_USE_PWM
 	auto hardPwm = hardware_pwm::tryInitPin(msg, brainPin, frequency, dutyCycle);
 
 	if (hardPwm) {
 		state->hardPwm = hardPwm;
+		state->m_name = msg;
 	} else {
 #endif
-		startSimplePwmExt(state, msg, executor, brainPin, output, frequency, dutyCycle);
+		startSimplePwmExt(state, msg, brainPin, output, frequency, dutyCycle);
 #if EFI_PROD_CODE && HAL_USE_PWM
 	}
 #endif
@@ -369,11 +366,11 @@ void startSimplePwmHard(SimplePwm *state, const char *msg,
 /**
  * This method controls the actual hardware pins
  */
-void applyPinState(int stateIndex, PwmConfig *state) /* pwm_gen_callback */ {
+void applyPinState(int stateIndex, PwmConfig* state) /* pwm_gen_callback */ {
 #if EFI_PROD_CODE
 	if (!engine->isPwmEnabled) {
 		for (int channelIndex = 0; channelIndex < state->multiChannelStateSequence->waveCount; channelIndex++) {
-			OutputPin *output = state->outputPins[channelIndex];
+			OutputPin* output = state->outputPins[channelIndex];
 			output->setValue(0);
 		}
 		return;
@@ -381,10 +378,45 @@ void applyPinState(int stateIndex, PwmConfig *state) /* pwm_gen_callback */ {
 #endif // EFI_PROD_CODE
 
 	efiAssertVoid(ObdCode::CUSTOM_ERR_6663, stateIndex < PWM_PHASE_MAX_COUNT, "invalid stateIndex");
-	efiAssertVoid(ObdCode::CUSTOM_ERR_6664, state->multiChannelStateSequence->waveCount <= PWM_PHASE_MAX_WAVE_PER_PWM, "invalid waveCount");
+	efiAssertVoid(
+			ObdCode::CUSTOM_ERR_6664,
+			state->multiChannelStateSequence->waveCount <= PWM_PHASE_MAX_WAVE_PER_PWM,
+			"invalid waveCount");
 	for (int channelIndex = 0; channelIndex < state->multiChannelStateSequence->waveCount; channelIndex++) {
-		OutputPin *output = state->outputPins[channelIndex];
+		OutputPin* output = state->outputPins[channelIndex];
 		bool value = state->multiChannelStateSequence->getChannelState(channelIndex, stateIndex);
 		output->setValue(value);
 	}
+}
+
+void ConfiguredPwm::stopIfUnwanted(bool wanted) {
+	if (m_running && !wanted) {
+		m_pwm.stop();
+		m_running = false;
+
+		// A stopped PWM leaves its output wherever the last edge put it, and ignores duty changes: a solenoid
+		// could stay energized. Safe from here: the PWM's timer callback writes nothing once stop is requested.
+		m_output->setValue(0);
+	}
+}
+
+void ConfiguredPwm::startIfWanted(
+		bool isStartup, bool wanted, const char* msg, OutputPin* output, float frequency, float dutyCycle) {
+	if (isStartup) {
+		m_running = false;
+	}
+
+	startIfWanted(wanted, msg, output, frequency, dutyCycle);
+}
+
+void ConfiguredPwm::startIfWanted(bool wanted, const char* msg, OutputPin* output, float frequency, float dutyCycle) {
+	if (m_running || !wanted) {
+		return;
+	}
+
+	startSimplePwm(&m_pwm, msg, output, frequency, dutyCycle);
+
+	// startSimplePwm refuses a frequency below 1 Hz (with a warning). NAN is fine: it starts paused.
+	m_running = !(frequency < 1);
+	m_output = output;
 }

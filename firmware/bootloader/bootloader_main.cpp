@@ -2,15 +2,16 @@
 #include "pch.h"
 #include "usbconsole.h"
 #include "hardware.h"
+#include "rusefi.h"
 
 extern "C" {
-	#include "boot.h"
-	#include "shared_params.h"
+#include "boot.h"
+#include "shared_params.h"
 }
 
-class BlinkyThread : public chibios_rt::BaseStaticThread<256> {
+class : public chibios_rt::BaseStaticThread<256> {
 protected:
-	void main(void) override {
+	void main() override {
 		Gpio yellow = getWarningLedPin();
 		Gpio blue = getCommsLedPin();
 		Gpio green = getRunningLedPin();
@@ -49,11 +50,46 @@ protected:
 			chThdSleepMilliseconds(250);
 		}
 	}
-};
+} blinky;
 
-static BlinkyThread blinky;
+extern "C" blt_bool FileIsFirmwareUpdateRequestedHook();
+void markBootInitDone();
 
-int main(void) {
+class : public chibios_rt::BaseStaticThread<1024> {
+	void main() override {
+		// Init openblt shared params
+		SharedParamsInit();
+
+#if (BOOT_FILE_SYS_ENABLE > 0)
+		// Force a mount of the SD card, and if the update
+		// file exists, set the backdoor so we'll do an update
+		FileInit();
+		if (BLT_TRUE == FileIsFirmwareUpdateRequestedHook()) {
+			SharedParamsInit();
+			SharedParamsWriteByIndex(0, 0x01);
+		}
+#endif
+
+		// Init openblt itself
+		BootInit();
+
+		// From here on, starting the firmware goes through a reset (see CpuStartUserProgram)
+		markBootInitDone();
+
+#if (BOOT_FILE_SYS_ENABLE > 0)
+		// Always attempt an SD firmware update (get you unstuck from corrupt firmware)
+		FileHandleFirmwareUpdateRequest();
+#endif
+
+		while (true) {
+			BootTask();
+			chThdSleepMilliseconds(1);
+		}
+	}
+} openblt;
+
+int main() {
+	preHalInit();
 	halInit();
 	chSysInit();
 
@@ -62,14 +98,11 @@ int main(void) {
 	// start the blinky thread
 	blinky.start(NORMALPRIO + 10);
 
-	// Init openblt shared params
-	SharedParamsInit();
-
-	// Init openblt itself
-	BootInit();
+	// Start openblt on its own thread
+	openblt.start(NORMALPRIO + 5);
 
 	while (true) {
-		BootTask();
+		chThdSleepMilliseconds(100);
 	}
 }
 
@@ -78,9 +111,23 @@ void efiSetPadMode(const char* msg, brain_pin_e brainPin, iomode_t mode) {
 	ioportid_t port = getHwPort(msg, brainPin);
 	ioportmask_t pin = getHwPin(msg, brainPin);
 	/* paranoid */
-	if (port == GPIO_NULL) {
+	if (!port) {
 		return;
 	}
 
 	palSetPadMode(port, pin, mode);
 }
+
+void efiSetPadUnused(brain_pin_e brainPin) {
+	ioportid_t port = getHwPort("", brainPin);
+	ioportmask_t pin = getHwPin("", brainPin);
+	/* paranoid */
+	if (!port) {
+		return;
+	}
+
+	palSetPadMode(port, pin, PAL_STM32_MODE_INPUT | PAL_STM32_PUPDR_PULLUP);
+}
+
+// Weak linked default implementation (not necessarily required for all boards)
+__attribute__((weak)) void preHalInit() {}

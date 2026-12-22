@@ -2,21 +2,19 @@ package com.rusefi;
 
 import com.rusefi.generated.RusefiConfigGrammarLexer;
 import com.rusefi.generated.RusefiConfigGrammarParser;
-import com.rusefi.util.SystemOut;
 import org.antlr.v4.runtime.*;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.ParseTreeListener;
 import org.antlr.v4.runtime.tree.ParseTreeWalker;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Paths;
 
 public class RusefiParseErrorStrategy extends DefaultErrorStrategy {
     private boolean hadError = false;
 
     public static void parseDefinitionFile(ParseTreeListener listener, String filePath) throws IOException {
-        CharStream in = new ANTLRInputStream(Files.newInputStream(Paths.get(filePath)));
+        CharStream in = CharStreams.fromPath(Paths.get(filePath));
 
         long start = System.nanoTime();
         parse(listener, in);
@@ -26,7 +24,7 @@ public class RusefiParseErrorStrategy extends DefaultErrorStrategy {
     }
 
     public static void parseDefinitionString(ParseTreeListener listener, String content) {
-        CharStream in = new ANTLRInputStream(content);
+        CharStream in = CharStreams.fromString(content);
 
         long start = System.nanoTime();
         parse(listener, in);

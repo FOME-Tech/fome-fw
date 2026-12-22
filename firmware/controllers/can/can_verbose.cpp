@@ -41,7 +41,7 @@ static void populateFrame(Status& msg) {
 	msg.warningCounter = engine->engineState.warnings.warningCounter;
 	msg.lastErrorCode = static_cast<uint16_t>(engine->engineState.warnings.lastErrorCode);
 
-	msg.revLimit = Sensor::getOrZero(SensorType::Rpm) > engineConfiguration->rpmHardLimit;
+	msg.revLimit = !engine->module<LimpManager>()->allowInjection() || !engine->module<LimpManager>()->allowIgnition();
 	msg.mainRelay = enginePins.mainRelay.getLogicValue();
 	msg.fuelPump = enginePins.fuelPumpRelay.getLogicValue();
 	msg.checkEngine = enginePins.checkEnginePin.getLogicValue();
@@ -52,8 +52,10 @@ static void populateFrame(Status& msg) {
 
 	msg.gear = Sensor::getOrZero(SensorType::DetectedGear);
 
+#ifdef MODULE_TRIP_ODO
 	// scale to units of 0.1km
 	msg.distanceTraveled = engine->module<TripOdometer>()->getDistanceMeters() / 100;
+#endif
 }
 
 struct Speeds {
@@ -69,7 +71,7 @@ static void populateFrame(Speeds& msg) {
 	auto rpm = Sensor::getOrZero(SensorType::Rpm);
 	msg.rpm = rpm;
 
-	auto timing = engine->engineState.timingAdvance[0];
+	auto timing = engine->cylinders[0].getIgnitionTimingBtdc();
 	msg.timing = timing > 360 ? timing - 720 : timing;
 
 	msg.injDuty = getInjectorDutyCycle(rpm);
@@ -87,8 +89,7 @@ struct PedalAndTps {
 	scaled_percent wastegate;
 };
 
-static void populateFrame(PedalAndTps& msg)
-{
+static void populateFrame(PedalAndTps& msg) {
 	msg.pedal = Sensor::get(SensorType::AcceleratorPedal).value_or(-1);
 	msg.tps1 = Sensor::get(SensorType::Tps1).value_or(-1);
 	msg.tps2 = Sensor::get(SensorType::Tps2).value_or(-1);
@@ -114,7 +115,7 @@ static void populateFrame(Sensors1& msg) {
 	msg.aux1 = Sensor::getOrZero(SensorType::AuxTemp1) + PACK_ADD_TEMPERATURE;
 	msg.aux2 = Sensor::getOrZero(SensorType::AuxTemp2) + PACK_ADD_TEMPERATURE;
 
-#if	HAL_USE_ADC
+#if HAL_USE_ADC
 	msg.mcuTemp = getMCUInternalTemperature() + PACK_ADD_TEMPERATURE;
 #endif
 
@@ -146,7 +147,7 @@ struct Fueling {
 
 static void populateFrame(Fueling& msg) {
 	msg.cylAirmass = engine->fuelComputer.sdAirMassInOneCylinder;
-	msg.estAirflow = engine->engineState.airflowEstimate;
+	msg.estAirflow = (float)engine->engineState.airflowEstimate;
 	msg.fuel_pulse = (float)engine->outputChannels.actualLastInjection;
 	msg.knockCount = engine->module<KnockController>()->getKnockCount();
 }
@@ -158,8 +159,10 @@ struct Fueling2 {
 };
 
 static void populateFrame(Fueling2& msg) {
+#ifdef MODULE_TRIP_ODO
 	msg.fuelConsumedGram = engine->module<TripOdometer>()->getConsumedGrams();
 	msg.fuelFlowRate = engine->module<TripOdometer>()->getConsumptionGramPerSecond();
+#endif // MODULE_TRIP_ODO
 
 	for (size_t i = 0; i < 2; i++) {
 		msg.fuelTrim[i] = 100.0f * (engine->stftCorrection[i] - 1.0f);
@@ -193,51 +196,68 @@ struct Cams {
 
 static void populateFrame(Cams& msg) {
 #if EFI_SHAFT_POSITION_INPUT
-	msg.Bank1IntakeActual  = engine->triggerCentral.getVVTPosition(0, 0);
-	msg.Bank1ExhaustActual = engine->triggerCentral.getVVTPosition(0, 1);
-	msg.Bank2IntakeActual  = engine->triggerCentral.getVVTPosition(1, 0);
-	msg.Bank2ExhaustActual = engine->triggerCentral.getVVTPosition(1, 1);
+	msg.Bank1IntakeActual = engine->triggerCentral.getVVTPosition(0, 0).value_or(0);
+	msg.Bank1ExhaustActual = engine->triggerCentral.getVVTPosition(0, 1).value_or(0);
+	msg.Bank2IntakeActual = engine->triggerCentral.getVVTPosition(1, 0).value_or(0);
+	msg.Bank2ExhaustActual = engine->triggerCentral.getVVTPosition(1, 1).value_or(0);
 #endif // EFI_SHAFT_POSITION_INPUT
 
-	// TODO: maybe don't rely on outputChannels here
-	msg.Bank1IntakeTarget = engine->outputChannels.vvtTargets[0];
-	msg.Bank1ExhaustTarget = engine->outputChannels.vvtTargets[1];
-	msg.Bank2IntakeTarget = engine->outputChannels.vvtTargets[2];
-	msg.Bank2ExhaustTarget = engine->outputChannels.vvtTargets[3];
+	msg.Bank1IntakeTarget = getLiveData<vvt_s>(0)->vvtTarget;
+	msg.Bank1ExhaustTarget = getLiveData<vvt_s>(1)->vvtTarget;
+	msg.Bank2IntakeTarget = getLiveData<vvt_s>(2)->vvtTarget;
+	msg.Bank2ExhaustTarget = getLiveData<vvt_s>(3)->vvtTarget;
 }
 
 struct Egts {
 	uint8_t egt[8];
 };
 
-static void populateFrame(Egts&) {
-	// TODO: https://github.com/FOME-Tech/fome-fw/issues/398
+static void populateFrame(Egts& msg) {
+	for (size_t i = 0; i < std::min(efi::size(msg.egt), efi::size(engine->outputChannels.egt)); i++) {
+		msg.egt[i] = engine->outputChannels.egt[i] / 5;
+	}
 }
 
-void sendCanVerbose() {
-	auto base = engineConfiguration->verboseCanBaseAddress;
-	auto isExt = engineConfiguration->rusefiVerbose29b;
-	CanBusIndex canChannel =
-		engineConfiguration->canBroadcastUseChannelTwo
-			? CanBusIndex::Bus1
-			: CanBusIndex::Bus0;
+void sendCanVerbose(CanBusIndex bus) {
+	switch (engineConfiguration->canBroadcastUseChannelTwo) {
+		case canBroadcast_e::none:
+			return;
+		case canBroadcast_e::first:
+			if (bus != CanBusIndex::Bus0) {
+				return;
+			}
+			break;
+		case canBroadcast_e::second:
+			if (bus != CanBusIndex::Bus1) {
+				return;
+			}
+			break;
+		case canBroadcast_e::both:
+			break;
+		default:
+			return;
+	}
 
-	transmitStruct<Status>		(base + 0, isExt, canChannel);
-	transmitStruct<Speeds>		(base + 1, isExt, canChannel);
-	transmitStruct<PedalAndTps>	(base + CAN_PEDAL_TPS_OFFSET, isExt, canChannel);
-	transmitStruct<Sensors1>	(base + CAN_SENSOR_1_OFFSET, isExt, canChannel);
-	transmitStruct<Sensors2>	(base + 4, isExt, canChannel);
-	transmitStruct<Fueling>		(base + 5, isExt, canChannel);
-	transmitStruct<Fueling2>	(base + 6, isExt, canChannel);
-	transmitStruct<Fueling3>	(base + 7, isExt, canChannel);
+	const auto base = engineConfiguration->verboseCanBaseAddress;
+	const auto isExt = engineConfiguration->rusefiVerbose29b;
+
+#define TX(T, off) transmitStruct<T>(base + (off), isExt, bus)
+	TX(Status, 0);
+	TX(Speeds, 1);
+	TX(PedalAndTps, 2);
+	TX(Sensors1, 3);
+	TX(Sensors2, 4);
+	TX(Fueling, 5);
+	TX(Fueling2, 6);
+	TX(Fueling3, 7);
 
 	if (engineConfiguration->canBroadcastCams) {
-		transmitStruct<Cams>	(base + 8, isExt, canChannel);
+		TX(Cams, 8);
 	}
-
 	if (engineConfiguration->canBroadcastEgt) {
-		transmitStruct<Egts>	(base + 9, isExt, canChannel);
+		TX(Egts, 9);
 	}
+#undef TX
 }
 
 #endif // EFI_CAN_SUPPORT

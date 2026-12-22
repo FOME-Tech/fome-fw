@@ -9,8 +9,10 @@ import com.rusefi.newparse.parsing.*;
 import org.antlr.v4.runtime.tree.ParseTreeListener;
 
 import java.util.*;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static com.rusefi.VariableRegistry.AUTO_ENUM_SUFFIX;
 
@@ -18,7 +20,8 @@ public class ParseState implements DefinitionsState {
     private final Map<String, Definition> definitions = new HashMap<>();
     private final Map<String, Struct> structs = new HashMap<>();
     private final List<Struct> structList = new ArrayList<>();
-    private final Map<String, Typedef> typedefs = new HashMap<>();
+    // Insertion ordered so that generated output is stable from one run to the next
+    private final Map<String, Typedef> typedefs = new LinkedHashMap<>();
     private static final Pattern CHAR_LITERAL = Pattern.compile("'.'");
     private static final Pattern AT_SIGN_REPLACEMENT = Pattern.compile("\\@\\@([A-Za-z0-9_]+)\\@\\@");
 
@@ -38,7 +41,9 @@ public class ParseState implements DefinitionsState {
 
     public ParseState(EnumsReader enumsReader) {
         this.enumsReader = enumsReader;
+    }
 
+    public void updateEnumsFromReader() {
         for (Map.Entry<String, EnumsReader.EnumState> enumType : this.enumsReader.getEnums().entrySet()) {
             String name = enumType.getKey();
 
@@ -52,6 +57,26 @@ public class ParseState implements DefinitionsState {
                 }
             }
         }
+    }
+
+    public Map<String, Definition> getDefinitions() {
+        return definitions;
+    }
+
+    /**
+     * Every enum typedef seen, keyed by name, in the order they were declared. Any enum field's
+     * {@link com.rusefi.newparse.layout.EnumLayout#enumType} names one of these.
+     */
+    public Map<String, EnumTypedef> getEnumTypedefs() {
+        Map<String, EnumTypedef> result = new LinkedHashMap<>();
+
+        typedefs.forEach((name, typedef) -> {
+            if (typedef instanceof EnumTypedef) {
+                result.put(name, (EnumTypedef)typedef);
+            }
+        });
+
+        return result;
     }
 
     private void handleIntDefinition(String name, int value) {
@@ -74,9 +99,9 @@ public class ParseState implements DefinitionsState {
         return lastStruct;
     }
 
-    private String[] resolveEnumValues(String enumName) {
+    private EnumValues resolveEnumValues(String enumName) {
         if (this.enumsReader == null) {
-            return new String[0];
+            return new EnumValues(new String[0]);
         }
 
         TreeMap<Integer, String> valueNameById = new TreeMap<>();
@@ -101,7 +126,7 @@ public class ParseState implements DefinitionsState {
             result[i] = valueNameById.getOrDefault(i, "INVALID");
         }
 
-        return result;
+        return new EnumValues(result);
     }
 
     public List<Struct> getStructs() {
@@ -222,7 +247,7 @@ public class ParseState implements DefinitionsState {
 
         String rhs = ctx.enumRhs().getText();
 
-        String[] values = null;
+        EnumValues values = null;
 
         if (rhs.startsWith("@@")) {
             String defName = rhs.replaceAll("@", "");
@@ -249,10 +274,7 @@ public class ParseState implements DefinitionsState {
         }
 
         if (values == null) {
-            values = Arrays.stream(rhs.split(","))                    // Split on commas
-                        .map(String::trim)                                  // trim whitespace
-                        .map(s -> s.replaceAll("\"", ""))   // Remove quotes
-                        .toArray(String[]::new);                            // Convert back to array
+            values = EnumValues.parse(rhs);
         }
 
         typedefs.put(typedefName, new EnumTypedef(typedefName, datatype, endBit, values));
@@ -289,7 +311,7 @@ public class ParseState implements DefinitionsState {
             return;
         }
 
-        if (ctx.fieldOption().size() == 0) {
+        if (ctx.fieldOption().isEmpty()) {
             if (ctx.SemicolonedString() != null) {
                 String text = ctx.SemicolonedString().getText();
                 options.comment = text.substring(1, text.length() - 1).trim();
@@ -311,7 +333,7 @@ public class ParseState implements DefinitionsState {
                 options.digits = Integer.parseInt(ctx.integer().getText());
 
                 // we should have consumed everything on the results list
-                assert(evalResults.size() == 0);
+                assert(evalResults.isEmpty());
             }
 
             return;
@@ -354,18 +376,56 @@ public class ParseState implements DefinitionsState {
         }
 
         // we should have consumed everything on the results list
-        assert(evalResults.size() == 0);
+        assert(evalResults.isEmpty());
+    }
+
+    // The keywords between a field's type and its name (see fieldModifier in the grammar)
+    private static class FieldModifiers {
+        final String fieldName;
+        boolean autoscale;
+        boolean autotemp;
+        boolean noLog;
+
+        FieldModifiers(List<RusefiConfigGrammarParser.FieldModifierContext> modifiers, String fieldName) {
+            this.fieldName = fieldName;
+
+            for (RusefiConfigGrammarParser.FieldModifierContext m : modifiers) {
+                if (m.Autoscale() != null) {
+                    autoscale = set(autoscale, m);
+                } else if (m.Autotemp() != null) {
+                    autotemp = set(autotemp, m);
+                } else if (m.NoLog() != null) {
+                    noLog = set(noLog, m);
+                }
+            }
+        }
+
+        private boolean set(boolean alreadySet, RusefiConfigGrammarParser.FieldModifierContext m) {
+            if (alreadySet) {
+                throw new IllegalStateException("Duplicate '" + m.getText() + "' on field " + fieldName);
+            }
+
+            return true;
+        }
+
+        void rejectNoLog(String what) {
+            if (noLog) {
+                throw new IllegalStateException("nolog is not supported on " + what + " field " + fieldName);
+            }
+        }
     }
 
     @Override
     public void exitScalarField(RusefiConfigGrammarParser.ScalarFieldContext ctx) {
         String type = ctx.identifier(0).getText();
         String name = ctx.identifier(1).getText();
-        boolean autoscale = ctx.Autoscale() != null;
+        FieldModifiers modifiers = new FieldModifiers(ctx.fieldModifier(), name);
+        boolean autoscale = modifiers.autoscale;
+        boolean autotemp = modifiers.autotemp;
 
         // First check if this is an instance of a struct
         if (structs.containsKey(type)) {
-            scope.structFields.add(new StructField(structs.get(type), name));
+            scope.addField(new StructField(structs.get(type), name, modifiers.noLog));
             return;
         }
 
@@ -388,14 +448,16 @@ public class ParseState implements DefinitionsState {
                 // Merge the read-in options list with the default from the typedef (if exists)
                 handleFieldOptionsList(options, ctx.fieldOptionsList());
 
-                scope.structFields.add(new EnumField(bTypedef.type, type, name, bTypedef.endBit, bTypedef.values, options));
+                scope.addField(new EnumField(bTypedef.type, type, name, bTypedef.endBit, bTypedef.values, options, modifiers.noLog));
                 return;
             } else if (typedef instanceof StringTypedef) {
+                modifiers.rejectNoLog("string");
+
                 options = new FieldOptions();
                 handleFieldOptionsList(options, ctx.fieldOptionsList());
 
                 StringTypedef sTypedef = (StringTypedef) typedef;
-                scope.structFields.add(new StringField(name, sTypedef.size, options.comment));
+                scope.addField(new StringField(name, sTypedef.size, options.comment));
                 return;
             } else {
                 // TODO: throw
@@ -413,7 +475,7 @@ public class ParseState implements DefinitionsState {
         // Merge the read-in options list with the default from the typedef (if exists)
         handleFieldOptionsList(options, ctx.fieldOptionsList());
 
-        scope.structFields.add(new ScalarField(Type.findByCtype(type).get(), name, options, autoscale));
+        scope.addField(new ScalarField(Type.findByCtype(type).get(), name, options, autoscale, autotemp, modifiers.noLog));
     }
 
     @Override
@@ -438,7 +500,7 @@ public class ParseState implements DefinitionsState {
         // there was no group, create and add it
         if (group == null) {
             group = new BitGroup();
-            scope.structFields.add(group);
+            scope.addField(group);
         }
 
         String comment = ctx.SemicolonedSuffix() == null ? null : ctx.SemicolonedSuffix().getText().substring(1).trim();
@@ -453,7 +515,7 @@ public class ParseState implements DefinitionsState {
             falseValue = ctx.QuotedString(1).getText();
         }
 
-        group.addBitField(new BitField(name, comment, trueValue, falseValue));
+        group.addBitField(new BitField(name, comment, trueValue, falseValue, ctx.NoLog() != null));
     }
 
     private String processComment(String comment) {
@@ -488,7 +550,9 @@ public class ParseState implements DefinitionsState {
         int[] length = this.arrayDim;
         // check if the iterate token is present
         boolean iterate = ctx.Iterate() != null;
-        boolean autoscale = ctx.Autoscale() != null;
+        FieldModifiers modifiers = new FieldModifiers(ctx.fieldModifier(), name);
+        boolean autoscale = modifiers.autoscale;
+        boolean autotemp = modifiers.autotemp;
 
         if (iterate && length.length != 1) {
             throw new IllegalStateException("Cannot iterate multi dimensional array: " + name);
@@ -499,7 +563,7 @@ public class ParseState implements DefinitionsState {
             // iterate required for structs
             assert(iterate);
 
-            scope.structFields.add(new ArrayField<>(new StructField(structs.get(type), name), length, iterate));
+            scope.addField(new ArrayField<>(new StructField(structs.get(type), name, modifiers.noLog), length, iterate));
             return;
         }
 
@@ -520,12 +584,14 @@ public class ParseState implements DefinitionsState {
                 options = new FieldOptions();
                 handleFieldOptionsList(options, ctx.fieldOptionsList());
 
-                EnumField prototype = new EnumField(bTypedef.type, type, name, bTypedef.endBit, bTypedef.values, options);
+                EnumField prototype = new EnumField(bTypedef.type, type, name, bTypedef.endBit, bTypedef.values, options, modifiers.noLog);
 
-                scope.structFields.add(new ArrayField<>(prototype, length, iterate));
+                scope.addField(new ArrayField<>(prototype, length, iterate));
                 return;
             } else if (typedef instanceof StringTypedef) {
                 StringTypedef sTypedef = (StringTypedef) typedef;
+
+                modifiers.rejectNoLog("string array");
 
                 // iterate required for strings
                 assert(iterate);
@@ -534,7 +600,7 @@ public class ParseState implements DefinitionsState {
                 handleFieldOptionsList(options, ctx.fieldOptionsList());
 
                 StringField prototype = new StringField(name, sTypedef.size, options.comment);
-                scope.structFields.add(new ArrayField<>(prototype, length, iterate));
+                scope.addField(new ArrayField<>(prototype, length, iterate));
                 return;
             } else {
                 throw new RuntimeException("didn't understand type " + type + " for element " + name);
@@ -552,9 +618,9 @@ public class ParseState implements DefinitionsState {
         // Merge the read-in options list with the default from the typedef (if exists)
         handleFieldOptionsList(options, ctx.fieldOptionsList());
 
-        ScalarField prototype = new ScalarField(Type.findByCtype(type).get(), name, options, autoscale);
+        ScalarField prototype = new ScalarField(Type.findByCtype(type).get(), name, options, autoscale, autotemp, modifiers.noLog);
 
-        scope.structFields.add(new ArrayField<>(prototype, length, iterate));
+        scope.addField(new ArrayField<>(prototype, length, iterate));
     }
 
     private int[] arrayDim = null;
@@ -570,9 +636,104 @@ public class ParseState implements DefinitionsState {
         }
     }
 
+    // Axis sizes of the table currently being parsed, in declaration order (rows then cols).
+    // Each entry is either {count} or {min, max} for a resizable axis. These are captured as the
+    // axis spec exits so that they don't collide with the numexprs of the field on the same line.
+    private final List<int[]> tableAxisSizes = new ArrayList<>();
+    private Integer tableMaxSize = null;
+
+    @Override
+    public void enterTableField(RusefiConfigGrammarParser.TableFieldContext ctx) {
+        tableAxisSizes.clear();
+        tableMaxSize = null;
+
+        // Make a new scope as if we're a struct, we'll chop it apart later
+        enterStruct(null);
+    }
+
+    @Override
+    public void exitTableMaxSize(RusefiConfigGrammarParser.TableMaxSizeContext ctx) {
+        tableMaxSize = evalResults.remove().intValue();
+    }
+
+    @Override
+    public void exitTableAxisSpec(RusefiConfigGrammarParser.TableAxisSpecContext ctx) {
+        int[] sizes = new int[ctx.numexpr().size()];
+
+        for (int i = 0; i < sizes.length; i++) {
+            sizes[i] = evalResults.remove().intValue();
+        }
+
+        tableAxisSizes.add(sizes);
+    }
+
+    @Override
+    public void exitTableField(RusefiConfigGrammarParser.TableFieldContext ctx) {
+        assert(scope != null);
+
+        ScalarField rowPrototype = (ScalarField)scope.structFields.get(0);
+        ScalarField colPrototype = (ScalarField)scope.structFields.get(1);
+        List<ScalarField> valuesPrototypes =
+                scope.structFields.stream()
+                        .skip(2)
+                        .map(f -> (ScalarField)f)
+                        .collect(Collectors.toList());
+        scope = scopes.pop();
+
+        int expectedValuesSize = valuesPrototypes.get(0).type.size;
+        assert(valuesPrototypes.stream().allMatch(v -> v.type.size == expectedValuesSize));
+
+        int[] rowSpec = tableAxisSizes.get(0);
+        int[] colSpec = tableAxisSizes.get(1);
+
+        int maxRows;
+        int maxCols;
+
+        boolean isResizable = rowSpec.length == 2 || colSpec.length == 2;
+        if (isResizable) {
+            if (rowSpec.length != 2 || colSpec.length != 2) {
+                throw new IllegalStateException("table must specify min/max on both axes, or neither");
+            }
+
+            if (tableMaxSize == null) {
+                throw new IllegalStateException("resizable table requires a maxsize");
+            }
+
+            int minRows = rowSpec[0];
+            maxRows = rowSpec[1];
+            int minCols = colSpec[0];
+            maxCols = colSpec[1];
+
+            // Check that we can at least fit a minimum size table
+            assert(tableMaxSize >= minRows * minCols);
+
+            throw new IllegalStateException("resizable table not supported yet");
+        } else {
+            maxRows = rowSpec[0];
+            maxCols = colSpec[0];
+        }
+
+        // Generate bins
+        scope.addField(new ArrayField<>(rowPrototype, new int[] {maxRows}, false));
+        scope.addField(new ArrayField<>(colPrototype, new int[] {maxCols}, false));
+
+        // Generate table
+        Function<ScalarField, ArrayField<ScalarField>> converter =
+                prototype -> new ArrayField<>(prototype, new int[]{maxCols, maxRows}, false);
+        if (valuesPrototypes.size() > 1) {
+            scope.addField(new Union(
+                    valuesPrototypes.stream()
+                            .map(converter)
+                            .collect(Collectors.toList())
+            ));
+        } else {
+            scope.addField(converter.apply(valuesPrototypes.get(0)));
+        }
+    }
+
     @Override
     public void enterUnusedField(RusefiConfigGrammarParser.UnusedFieldContext ctx) {
-        scope.structFields.add(new UnusedField(Integer.parseInt(ctx.integer().getText())));
+        scope.addField(new UnusedField(Integer.parseInt(ctx.integer().getText())));
     }
 
     @Override
@@ -609,7 +770,7 @@ public class ParseState implements DefinitionsState {
         scope = scopes.pop();
 
         // Lastly, add the union to the scope
-        scope.structFields.add(u);
+        scope.addField(u);
     }
 
     private final Stack<Double> evalStack = new Stack<>();
@@ -681,5 +842,11 @@ public class ParseState implements DefinitionsState {
 
     static class Scope {
         public final List<Field> structFields = new ArrayList<>();
+
+        public void addField(Field f) {
+            // TODO: check for duplicate fields
+
+            structFields.add(f);
+        }
     }
 }

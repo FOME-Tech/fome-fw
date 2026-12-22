@@ -14,16 +14,7 @@
  *    configure it if necessary, and call its Register() function if it should be enabled.
  *    See init_oil_pressure.cpp for a minimal example.
  *
- * 3. Consume the new sensor with instance(s) of SensorConsumer<SensorType::MyNewSensor>
- *
- * Consumers:
- *
- *   tl;dr: Use a SensorConsumer.  See sensor_consumer.h
- *
- *   All a consumer does is look up whether a particular sensor is present in the table,
- *   and if so, asks it for the current reading.  This could synchronously perform sensor
- *   acquisition and conversion (not recommended), or use a previously stored value (recommended!).
- *   This functionality is implemented in sensor_consumer.h, and sensor.cpp.
+ * 3. Consume the new sensor with Sensor::get(SensorType::MyNewSensor)
  *
  * Providers:
  *   Instantiate a subclass of Sensor, and implement the Get() function.
@@ -50,8 +41,6 @@
 #include "sensor_type.h"
 #include <rusefi/expected.h>
 
-#include <cstddef>
-
 using SensorResult = expected<float>;
 
 // Fwd declare - nobody outside of Sensor.cpp needs to see inside this type
@@ -61,7 +50,8 @@ class Sensor {
 public:
 	// Register this sensor in the sensor registry.
 	// Returns true if registration succeeded, or false if
-	// another sensor of the same type is already registered.
+	// another sensor of the same type is already registered,
+	// or if this sensor would end up reading itself.
 	bool Register();
 
 	// Print information about this sensor
@@ -79,12 +69,19 @@ public:
 	/*
 	 * Static helper for sensor lookup
 	 */
-	static const Sensor *getSensorOfType(SensorType type);
+	static const Sensor* getSensorOfType(SensorType type);
 
 	/*
 	 * Get a reading from the specified sensor.
 	 */
 	static SensorResult get(SensorType type);
+
+	/*
+	 * Get the rate of change of the specified sensor's reading, in its units per second. Only sensors
+	 * that track their rate provide one (see RateSensor); for the rest, and whenever the reading itself
+	 * is invalid, the result is unexpected.
+	 */
+	static SensorResult getRate(SensorType type);
 
 	/*
 	 * Get a reading from the specified sensor, or zero if unavailable.
@@ -113,13 +110,13 @@ public:
 	 */
 	static void setMockValue(SensorType type, float value, bool mockRedundant = false);
 
-
 	static void setInvalidMockValue(SensorType type);
 
 	/*
-	 * Mock a value for a particular sensor.
+	 * Mock the rate of change of a particular sensor. Only reported while the sensor's reading is valid
+	 * (mocked or real). Cleared by resetMockValue() and resetAllMocks().
 	 */
-	static void setMockValue(int type, float value);
+	static void setMockRate(SensorType type, float rate);
 
 	/*
 	 * Reset mock for a particular sensor.
@@ -132,8 +129,9 @@ public:
 	static void resetAllMocks();
 
 	/*
-	 * Inhibit sensor timeouts. Used if you're doing something that will block sensor updates, such as 
-	 * erasing flash memory (which stalls the CPU on some MCUs)
+	 * Inhibit sensor timeouts. Used around something that blocks sensor updates, such as erasing flash memory
+	 * (which stalls the CPU on some MCUs): the time in between doesn't count towards the age of a reading
+	 * taken before it.
 	 */
 	static void inhibitTimeouts(bool inhibit);
 
@@ -141,7 +139,9 @@ public:
 	 * Get a friendly name for the sensor.
 	 * For example, CLT, IAT, Throttle Position 2, etc.
 	 */
-	const char* getSensorName() const { return getSensorName(m_type); }
+	const char* getSensorName() const {
+		return getSensorName(m_type);
+	}
 	static const char* getSensorName(SensorType type);
 
 	// Retrieve the current reading from the sensor.
@@ -151,7 +151,13 @@ public:
 	// this should be field lookup and simple math.
 	virtual SensorResult get() const = 0;
 
-	// Retrieve whether the sensor is present.  Some sensors may be registered but not present, i.e. if initialization failed.
+	// Rate of change of this sensor's reading, per second. Sensors that track it override this.
+	virtual SensorResult getRate() const {
+		return unexpected;
+	}
+
+	// Retrieve whether the sensor is present.  Some sensors may be registered but not present, i.e. if initialization
+	// failed.
 	virtual bool hasSensor() const {
 		return true;
 	}
@@ -171,6 +177,21 @@ public:
 		return false;
 	}
 
+	/*
+	 * Get whether this sensor gets its reading from another type of sensor, directly or through others.
+	 *
+	 * Composite sensors must override this: it's what stops them from being set up to read themselves, which
+	 * would recurse forever.
+	 */
+	virtual bool dependsOn(SensorType /*other*/) const {
+		return false;
+	}
+
+	/*
+	 * Get whether reading one type of sensor involves reading another, or they're the same.
+	 */
+	static bool dependsOn(SensorType type, SensorType other);
+
 	void unregister();
 
 	SensorType type() const {
@@ -182,7 +203,10 @@ protected:
 	explicit Sensor(SensorType type)
 		: m_type(type) {}
 
-	static bool s_inhibitSensorTimeouts;
+	// The latest stall (inhibitTimeouts()): when it began, and ended (stallOngoing until it does)
+	static constexpr efitick_t stallOngoing = INT64_MAX;
+	static efitick_t s_stallStartNt;
+	static efitick_t s_stallEndNt;
 
 private:
 	const SensorType m_type;
@@ -200,7 +224,7 @@ private:
 	/*
 	 * Static helper for sensor lookup
 	 */
-	static SensorRegistryEntry *getEntryForType(SensorType type);
+	static SensorRegistryEntry* getEntryForType(SensorType type);
 };
 
-SensorType findSensorTypeByName(const char *name);
+SensorType findSensorTypeByName(const char* name);

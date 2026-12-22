@@ -47,8 +47,6 @@ static void setupVbatt() {
 	engineConfiguration->vbattDividerCoeff = (33 + 6.8) / 6.8; // 5.835
 
 	engineConfiguration->vbattAdcChannel = H144_IN_VBATT;
-
-	engineConfiguration->adcVcc = 3.29f;
 }
 
 static void setupDefaultSensorInputs() {
@@ -81,10 +79,9 @@ void boardInitHardware() {
 	alphaCrankNPullUp.initPin("a-crank-n", H144_OUT_IO5);
 	alpha2stepPullDown.initPin("a-2step", H144_OUT_IO7);
 	alphaCamPullDown.initPin("a-cam", H144_OUT_IO8);
-	boardOnConfigurationChange(nullptr);
 }
 
-void boardOnConfigurationChange(engine_configuration_s * /*previousConfiguration*/) {
+void boardOnConfigurationChange() {
 	alphaTachPullUp.setValue(engineConfiguration->boardUseTachPullUp);
 	alphaTempPullUp.setValue(engineConfiguration->boardUseTempPullUp);
 	alphaCrankPPullUp.setValue(engineConfiguration->boardUseCrankPullUp);
@@ -103,7 +100,7 @@ void setBoardConfigOverrides() {
 		setHellenSdCardSpi1();
 	}
 
-    setDefaultHellenAtPullUps();
+	setDefaultHellenAtPullUps();
 
 	setHellenCan();
 }
@@ -119,18 +116,17 @@ void setBoardDefaultConfiguration() {
 	setInjectorPins();
 	setIgnitionPins();
 
-    engineConfiguration->boardUseTempPullUp = true;
+	engineConfiguration->boardUseTempPullUp = true;
 
 	engineConfiguration->acSwitch = Gpio::Unassigned;
 	engineConfiguration->fuelPumpPin = H144_OUT_PWM2;
 	engineConfiguration->fanPin = H144_OUT_PWM4;
 	engineConfiguration->mainRelayPin = Gpio::Unassigned;
-    engineConfiguration->tachOutputPin = H144_OUT_PWM3;
+	engineConfiguration->tachOutputPin = H144_OUT_PWM3;
 
 	// "required" hardware is done - set some reasonable defaults
 	setupDefaultSensorInputs();
 
-	engineConfiguration->cylindersCount = 4;
 	engineConfiguration->firingOrder = FO_1_3_4_2;
 
 	engineConfiguration->ignitionMode = IM_INDIVIDUAL_COILS; // IM_WASTED_SPARK
@@ -138,8 +134,8 @@ void setBoardDefaultConfiguration() {
 	engineConfiguration->clutchDownPin = H144_IN_D_2;
 	engineConfiguration->clutchDownPinMode = PI_PULLDOWN;
 	engineConfiguration->launchActivationMode = CLUTCH_INPUT_LAUNCH;
-// ?	engineConfiguration->malfunctionIndicatorPin = Gpio::G4; //1E - Check Engine Light
-	engineConfiguration->vrThreshold[0].pin = H144_OUT_PWM6;
+	// ?	engineConfiguration->malfunctionIndicatorPin = Gpio::G4; //1E - Check Engine Light
+	config->vrThreshold[0].pin = H144_OUT_PWM6;
 }
 
 void boardPrepareForStop() {
@@ -153,9 +149,9 @@ static Gpio OUTPUTS[] = {
 };
 
 int getBoardMetaOutputsCount() {
-    return efi::size(OUTPUTS);
+	return efi::size(OUTPUTS);
 }
 
 Gpio* getBoardMetaOutputs() {
-    return OUTPUTS;
+	return OUTPUTS;
 }

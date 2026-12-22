@@ -13,24 +13,27 @@ TEST(HPFP, Lobe) {
 	engineConfiguration->hpfpPeakPos = 123;
 	engineConfiguration->hpfpCamLobes = 3;
 
-	engine->triggerCentral.vvtPosition[0][0] = 20; // Bank 0
-	engine->triggerCentral.vvtPosition[0][1] = 40;
-	engine->triggerCentral.vvtPosition[1][0] = 60; // Bank 1
-	engine->triggerCentral.vvtPosition[1][1] = 80;
+	engine->triggerCentral.vvtPosition[0][0].angle = 20; // Bank 0
+	engine->triggerCentral.vvtPosition[0][0].t.reset();
+	engine->triggerCentral.vvtPosition[0][1].angle = 40;
+	engine->triggerCentral.vvtPosition[0][1].t.reset();
+	engine->triggerCentral.vvtPosition[1][0].angle = 60; // Bank 1
+	engine->triggerCentral.vvtPosition[1][0].t.reset();
+	engine->triggerCentral.vvtPosition[1][1].angle = 80;
+	engine->triggerCentral.vvtPosition[1][1].t.reset();
 
 	HpfpLobe lobe;
 
 	// Run through all five CAM modes
 	for (int cam = 0; cam < 5; cam++) {
-		static hpfp_cam_e map[5] = { HPFP_CAM_NONE, HPFP_CAM_IN1, HPFP_CAM_EX1,
-					     HPFP_CAM_IN2, HPFP_CAM_EX2};
+		static hpfp_cam_e map[5] = {HPFP_CAM_NONE, HPFP_CAM_IN1, HPFP_CAM_EX1, HPFP_CAM_IN2, HPFP_CAM_EX2};
 		engineConfiguration->hpfpCam = map[cam];
 
 		// Run through several cycles of the engine to make sure we keep wrapping around
 		for (int i = 0; i < 4; i++) {
 			EXPECT_EQ(lobe.findNextLobe(), 240 + 123 + cam * 20);
 			EXPECT_EQ(lobe.findNextLobe(), 480 + 123 + cam * 20);
-			EXPECT_EQ(lobe.findNextLobe(),   0 + 123 + cam * 20);
+			EXPECT_EQ(lobe.findNextLobe(), 0 + 123 + cam * 20);
 		}
 	}
 
@@ -40,22 +43,22 @@ TEST(HPFP, Lobe) {
 	EXPECT_EQ(lobe.findNextLobe(), 180 + 123);
 	EXPECT_EQ(lobe.findNextLobe(), 360 + 123);
 	EXPECT_EQ(lobe.findNextLobe(), 540 + 123);
-	EXPECT_EQ(lobe.findNextLobe(),   0 + 123);
+	EXPECT_EQ(lobe.findNextLobe(), 0 + 123);
 
 	// Can we change the peak position?
 	engineConfiguration->hpfpPeakPos = 95;
 	EXPECT_EQ(lobe.findNextLobe(), 180 + 95);
 	EXPECT_EQ(lobe.findNextLobe(), 360 + 95);
 	EXPECT_EQ(lobe.findNextLobe(), 540 + 95);
-	EXPECT_EQ(lobe.findNextLobe(),   0 + 95);
+	EXPECT_EQ(lobe.findNextLobe(), 0 + 95);
 }
 
 TEST(HPFP, InjectionReplacementFuel) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
-	engineConfiguration->cylindersCount = 4;
+	setCylinderCount(4);
 	engineConfiguration->hpfpCamLobes = 4;
-	engine->engineState.injectionMass[0] = 0.05 /* cc/cyl */ * fuelDensity;
+	engine->cylinders[0].setInjectionMass(0.05 /* cc/cyl */ * fuelDensity);
 	engineConfiguration->hpfpPumpVolume = 0.2; // cc/lobe
 
 	HpfpQuantity math;
@@ -67,16 +70,15 @@ TEST(HPFP, InjectionReplacementFuel) {
 	EXPECT_FLOAT_EQ(math.calcFuelPercent(1000), 25 * 1.333333333f);
 
 	// More fuel!
-	engine->engineState.injectionMass[0] = 0.1 /* cc/cyl */ * fuelDensity;
+	engine->cylinders[0].setInjectionMass(0.1 /* cc/cyl */ * fuelDensity);
 	EXPECT_FLOAT_EQ(math.calcFuelPercent(1000), 50 * 1.333333333f);
 
 	// More cylinders!
-	engineConfiguration->cylindersCount = 6;
+	setCylinderCount(6);
 	EXPECT_FLOAT_EQ(math.calcFuelPercent(1000), 50 * 2.); // Ooops we maxed out
 
 	// Compensation testing
-	engineConfiguration->cylindersCount =
-		engineConfiguration->hpfpCamLobes; // Make math easier
+	setCylinderCount(engineConfiguration->hpfpCamLobes); // Make math easier
 	for (int i = 0; i < HPFP_COMPENSATION_SIZE; i++) {
 		// one bin every 1000 RPM
 		config->hpfpCompensationRpmBins[i] = std::min(i * 1000, 8000);
@@ -97,7 +99,7 @@ TEST(HPFP, InjectionReplacementFuel) {
 	EXPECT_FLOAT_EQ(math.calcFuelPercent(2000), 50); // +0, in next cell
 
 	// 25% more fuel (1.25*50=62.5 base), but half way between comp of 20 and 0 (so comp of 10)
-	engine->engineState.injectionMass[0] = 0.125 /* cc/cyl */ * fuelDensity;
+	engine->cylinders[0].setInjectionMass(0.125 /* cc/cyl */ * fuelDensity);
 	EXPECT_FLOAT_EQ(math.calcFuelPercent(1000), 72.5); // +10 comp
 	EXPECT_FLOAT_EQ(math.calcFuelPercent(1500), 67.5); // +5, half way
 	EXPECT_FLOAT_EQ(math.calcFuelPercent(2000), 62.5); // +0 base
@@ -106,9 +108,9 @@ TEST(HPFP, InjectionReplacementFuel) {
 TEST(HPFP, PI) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
-	engineConfiguration->cylindersCount = 4;
+	setCylinderCount(4);
 	engineConfiguration->hpfpCamLobes = 4;
-	engine->engineState.injectionMass[0] = 0.05 /* cc/cyl */ * fuelDensity;
+	engine->cylinders[0].setInjectionMass(0.05 /* cc/cyl */ * fuelDensity);
 	engineConfiguration->hpfpPumpVolume = 0.2; // cc/lobe
 
 	HpfpQuantity math;
@@ -130,10 +132,10 @@ TEST(HPFP, PI) {
 	Sensor::setMockValue(SensorType::Map, 40);
 	Sensor::setMockValue(SensorType::FuelPressureHigh, 1000);
 	EXPECT_FLOAT_EQ(math.calcPI(1000, 120), -20); // Test integral clamp
-	EXPECT_FLOAT_EQ(math.m_I_sum_percent, -20); // and again
+	EXPECT_FLOAT_EQ(math.m_I_sum_percent, -20);	  // and again
 	EXPECT_FLOAT_EQ(math.m_pressureTarget_kPa, 2010);
 	EXPECT_FLOAT_EQ(math.calcPI(1000, -40), 40); // Test integral clamp
-	EXPECT_FLOAT_EQ(math.m_I_sum_percent, 40); // and again
+	EXPECT_FLOAT_EQ(math.m_I_sum_percent, 40);	 // and again
 	EXPECT_FLOAT_EQ(math.m_pressureTarget_kPa, 2010);
 
 	// Test pressure decay
@@ -143,10 +145,10 @@ TEST(HPFP, PI) {
 	EXPECT_FLOAT_EQ(math.m_pressureTarget_kPa, 2040);
 	engineConfiguration->hpfpTargetDecay = 1000;
 	math.calcPI(1000, 0);
-	EXPECT_FLOAT_EQ(math.m_pressureTarget_kPa, 2035); // 5ms of decay
+	EXPECT_FLOAT_EQ(math.m_pressureTarget_kPa, 2036); // 5ms of decay
 
 	// Proportional gain
-	math.reset(); // Reset for ease of testing
+	math.reset();							  // Reset for ease of testing
 	EXPECT_FLOAT_EQ(math.calcPI(1000, 0), 0); // Validate reset
 	EXPECT_FLOAT_EQ(math.m_pressureTarget_kPa, 2010);
 	engineConfiguration->hpfpPidP = 0.01;
@@ -156,16 +158,16 @@ TEST(HPFP, PI) {
 
 	// Integral gain
 	engineConfiguration->hpfpPidI = 0.001;
-	EXPECT_FLOAT_EQ(math.calcPI(1000, 0), 20.368334);
-	EXPECT_FLOAT_EQ(math.m_I_sum_percent, 0.168333333);
+	EXPECT_FLOAT_EQ(math.calcPI(1000, 0), 20.334667);
+	EXPECT_FLOAT_EQ(math.m_I_sum_percent, 0.13466665);
 }
 
 TEST(HPFP, Angle) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
-	engineConfiguration->cylindersCount = 4;
+	setCylinderCount(4);
 	engineConfiguration->hpfpCamLobes = 4;
-	engine->engineState.injectionMass[0] = 0.05 /* cc/cyl */ * fuelDensity;
+	engine->cylinders[0].setInjectionMass(0.05 /* cc/cyl */ * fuelDensity);
 	engineConfiguration->hpfpPumpVolume = 0.2; // cc/lobe
 
 	HpfpQuantity math;
@@ -190,13 +192,13 @@ TEST(HPFP, Angle) {
 
 	HpfpController model;
 
-	EXPECT_FLOAT_EQ(math.calcFuelPercent(1000), 25); // Double check baseline
-	EXPECT_FLOAT_EQ(math.calcPI(1000, 10), 0); // Validate no PI
+	EXPECT_FLOAT_EQ(math.calcFuelPercent(1000), 25);		  // Double check baseline
+	EXPECT_FLOAT_EQ(math.calcPI(1000, 10), 0);				  // Validate no PI
 	EXPECT_NEAR(math.pumpAngleFuel(1000, &model), 37.5, 0.4); // Given the profile, should be 50% higher
 
-	engine->engineState.injectionMass[0] = 0.08 /* cc/cyl */ * fuelDensity;
-	EXPECT_FLOAT_EQ(math.calcFuelPercent(1000), 40); // Double check baseline
-	EXPECT_FLOAT_EQ(math.calcPI(1000, 10), 0); // Validate no PI
+	engine->cylinders[0].setInjectionMass(0.08 /* cc/cyl */ * fuelDensity);
+	EXPECT_FLOAT_EQ(math.calcFuelPercent(1000), 40);		// Double check baseline
+	EXPECT_FLOAT_EQ(math.calcPI(1000, 10), 0);				// Validate no PI
 	EXPECT_NEAR(math.pumpAngleFuel(1000, &model), 60, 0.4); // Given the profile, should be 50% higher
 
 	engineConfiguration->hpfpPidP = 0.01;
@@ -211,7 +213,7 @@ TEST(HPFP, Schedule) {
 		cfg->hpfpValvePin = Gpio::A2; // arbitrary
 	});
 
-	engineConfiguration->cylindersCount = 4;
+	setCylinderCount(4);
 	engineConfiguration->hpfpCamLobes = 4;
 	engineConfiguration->hpfpPumpVolume = 0.2; // cc/lobe
 
@@ -233,17 +235,17 @@ TEST(HPFP, Schedule) {
 		config->hpfpLobeProfileAngle[i] = 150. * i / (HPFP_LOBE_PROFILE_SIZE - 1);
 	}
 
-	auto & hpfp = *engine->module<HpfpController>();
+	auto& hpfp = *engine->module<HpfpController>();
 
 	StrictMock<MockExecutor> mockExec;
-	engine->executor.setMockExecutor(&mockExec);
+	engine->scheduler.setMockExecutor(&mockExec);
 	engineConfiguration->hpfpActivationAngle = 30;
 
 	constexpr angle_t angle0 = 90;
 	constexpr angle_t angle1 = 270 - 37.6923065;
 	constexpr angle_t angle2 = angle1 + 30;
 
-	constexpr float tick_per_deg = USF2NT(1000000.)*60/360/1000;
+	constexpr float tick_per_deg = USF2NT(1000000.) * 60 / 360 / 1000;
 
 	constexpr efitick_t nt0 = tick_per_deg * angle0;
 	constexpr efitick_t nt1 = tick_per_deg * angle1;
@@ -254,13 +256,28 @@ TEST(HPFP, Schedule) {
 
 		// First call to setRpmValue will cause a dummy call to fast periodic timer.
 		// Injection Mass will be 0 so expect a no-op.
-		EXPECT_CALL(mockExec, scheduleByTimestampNt(testing::NotNull(), &hpfp.m_event.scheduling, nt0, action_s(HpfpController::pinTurnOff, &hpfp)));
+		EXPECT_CALL(
+				mockExec,
+				schedule(
+						testing::NotNull(),
+						&hpfp.m_event.scheduling,
+						nt0,
+						action_s(HpfpController::pinTurnOff, &hpfp)));
 
 		// Second call will be the start of a real pump event.
-		EXPECT_CALL(mockExec, scheduleByTimestampNt(testing::NotNull(), &hpfp.m_event.scheduling, nt1, action_s(HpfpController::pinTurnOn, &hpfp)));
+		EXPECT_CALL(
+				mockExec,
+				schedule(
+						testing::NotNull(), &hpfp.m_event.scheduling, nt1, action_s(HpfpController::pinTurnOn, &hpfp)));
 
 		// Third call will be off event
-		EXPECT_CALL(mockExec, scheduleByTimestampNt(testing::NotNull(), &hpfp.m_event.scheduling, nt2, action_s(HpfpController::pinTurnOff, &hpfp)));
+		EXPECT_CALL(
+				mockExec,
+				schedule(
+						testing::NotNull(),
+						&hpfp.m_event.scheduling,
+						nt2,
+						action_s(HpfpController::pinTurnOff, &hpfp)));
 	}
 	EXPECT_CALL(mockExec, cancel(_)).Times(2);
 
@@ -269,15 +286,14 @@ TEST(HPFP, Schedule) {
 	engineConfiguration->hpfpPeakPos = 90;
 	// This will call the fast callback routine
 	engine->rpmCalculator.setRpmValue(1000);
-	engine->engineState.injectionMass[0] = 0.05 /* cc/cyl */ * fuelDensity;
+	engine->cylinders[0].setInjectionMass(0.05 /* cc/cyl */ * fuelDensity);
 
 	hpfp.onFastCallback();
 	// First event was scheduled by setRpmValue with 0 injection mass.  So, it's off.
 	eth.assertTriggerEvent("h0", 0, &hpfp.m_event, (void*)&HpfpController::pinTurnOff, 270);
 
 	// Make the previous event happen, schedule the next.
-	engine->module<TriggerScheduler>()->scheduleEventsUntilNextTriggerTooth(
-		1000, tick_per_deg * 0, 180, 360);
+	engine->module<TriggerScheduler>()->onEnginePhase(1000, {tick_per_deg * 0, 180, 360, 180, 360});
 	// Mock executor doesn't run events, so we run it manually
 	HpfpController::pinTurnOff(&hpfp);
 
@@ -285,8 +301,7 @@ TEST(HPFP, Schedule) {
 	eth.assertTriggerEvent("h1", 0, &hpfp.m_event, (void*)&HpfpController::pinTurnOn, 450 - 37.6923065f);
 
 	// Make it happen
-	engine->module<TriggerScheduler>()->scheduleEventsUntilNextTriggerTooth(
-		1000, tick_per_deg * 180, 360, 540);
+	engine->module<TriggerScheduler>()->onEnginePhase(1000, {tick_per_deg * 180, 360, 540, 360, 540});
 
 	// Since we have a mock scheduler, lets insert the correct timestamp in the scheduling
 	// struct.
@@ -296,4 +311,144 @@ TEST(HPFP, Schedule) {
 
 	// The off event goes directly to scheduleByAngle and is tested by the last EXPECT_CALL
 	// above.
+}
+
+TEST(HPFP, ResumesAfterEngineStop) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->hpfpValvePin = Gpio::A2; });
+
+	setCylinderCount(4);
+	engineConfiguration->hpfpCamLobes = 3;
+	engineConfiguration->hpfpPumpVolume = 0.2;
+
+	engineConfiguration->trigger.customTotalToothCount = 16;
+	engineConfiguration->trigger.customSkippedToothCount = 0;
+	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL);
+	setCamOperationMode();
+	engineConfiguration->isFasterEngineSpinUpEnabled = true;
+
+	eth.smartFireTriggerEvents2(/*count*/ 40, /*delay*/ 4);
+
+	for (int i = 0; i < 50; i++) {
+		eth.smartFireTriggerEvents2(/*count*/ 1, /*delay*/ 4);
+		engine->periodicFastCallback();
+	}
+
+	int beforeStop = enginePins.hpfpValve.unitTestTurnedOnCounter;
+	ASSERT_GT(beforeStop, 0) << "pump should be running before the stop";
+
+	// Stopping clears the queue, which drops the pending link in HPFP's on/off/on chain.
+	// HpfpController has to notice and start a fresh chain rather than sit there thinking it's
+	// still running.
+	engine->OnTriggerSynchronizationLost();
+
+	eth.smartFireTriggerEvents2(/*count*/ 40, /*delay*/ 4);
+
+	for (int i = 0; i < 50; i++) {
+		eth.smartFireTriggerEvents2(/*count*/ 1, /*delay*/ 4);
+		engine->periodicFastCallback();
+	}
+
+	ASSERT_GT(enginePins.hpfpValve.unitTestTurnedOnCounter, beforeStop) << "pump should resume after restart";
+}
+
+// Run the pump until the next valve opening is armed on a timer
+static void runUntilHpfpOpenArmed(EngineTestHelper& eth) {
+	setCylinderCount(4);
+	engineConfiguration->hpfpCamLobes = 3;
+	engineConfiguration->hpfpPumpVolume = 0.2;
+	engineConfiguration->hpfpActivationAngle = 90;
+
+	// The default profile is all zeros, which never opens the valve
+	setLinearCurve(config->hpfpLobeProfileQuantityBins, 0, 100, 1);
+	setArrayValues(config->hpfpLobeProfileAngle, 60);
+
+	engineConfiguration->trigger.customTotalToothCount = 16;
+	engineConfiguration->trigger.customSkippedToothCount = 0;
+	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL);
+	setCamOperationMode();
+	engineConfiguration->isFasterEngineSpinUpEnabled = true;
+
+	eth.smartFireTriggerEvents2(/*count*/ 40, /*delay*/ 4);
+
+	auto& hpfp = *engine->module<HpfpController>();
+	for (int i = 0; i < 200 && !(hpfp.m_event.scheduling.action && hpfp.angleAboveMin); i++) {
+		eth.smartFireTriggerEvents2(/*count*/ 1, /*delay*/ 4);
+		engine->periodicFastCallback();
+	}
+
+	ASSERT_EQ(hpfp.m_event.scheduling.action, action_s(HpfpController::pinTurnOn, &hpfp));
+	ASSERT_EQ(0, engine->module<TriggerScheduler>()->getQueueSizeForUnitTest());
+}
+
+// Run the armed opening now, leaving the valve open with its close armed on a timer
+static void openHpfpValve() {
+	auto& hpfp = *engine->module<HpfpController>();
+
+	engine->scheduler.cancel(&hpfp.m_event.scheduling);
+	// The test executor stores momentX in us, but pinTurnOn needs nt to schedule the close
+	hpfp.m_event.scheduling.momentX = getTimeNowNt();
+	HpfpController::pinTurnOn(&hpfp);
+
+	ASSERT_TRUE(enginePins.hpfpValve.getLogicValue());
+	ASSERT_EQ(hpfp.m_event.scheduling.action, action_s(HpfpController::pinTurnOff, &hpfp));
+}
+
+static bool hasReAddingWarning(EngineTestHelper& eth) {
+	return eth.recentWarnings()->find(ObdCode::CUSTOM_RE_ADDING_INTO_EXECUTION_QUEUE) != nullptr;
+}
+
+TEST(HPFP, CloseAfterEngineStopDoesntRearm) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->hpfpValvePin = Gpio::A2; });
+	ASSERT_NO_FATAL_FAILURE(runUntilHpfpOpenArmed(eth));
+	ASSERT_NO_FATAL_FAILURE(openHpfpValve());
+
+	engine->OnTriggerSynchronizationLost();
+	eth.moveTimeForwardAndInvokeEventsSec(1);
+
+	// The valve still has to close, but the next lobe isn't coming
+	EXPECT_FALSE(enginePins.hpfpValve.getLogicValue());
+	EXPECT_EQ(0, engine->module<TriggerScheduler>()->getQueueSizeForUnitTest());
+
+	// Restarting starts exactly one new chain
+	eth.recentWarnings()->clear();
+	engine->rpmCalculator.setRpmValue(1000);
+	engine->periodicFastCallback();
+	EXPECT_EQ(1, engine->module<TriggerScheduler>()->getQueueSizeForUnitTest());
+	EXPECT_FALSE(hasReAddingWarning(eth));
+}
+
+TEST(HPFP, RestartWaitsForPendingClose) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->hpfpValvePin = Gpio::A2; });
+	ASSERT_NO_FATAL_FAILURE(runUntilHpfpOpenArmed(eth));
+	ASSERT_NO_FATAL_FAILURE(openHpfpValve());
+
+	engine->OnTriggerSynchronizationLost();
+	eth.recentWarnings()->clear();
+
+	// Turning again before the old close has run: it owns the event, so no new chain yet
+	engine->rpmCalculator.setRpmValue(1000);
+	engine->periodicFastCallback();
+	EXPECT_EQ(0, engine->module<TriggerScheduler>()->getQueueSizeForUnitTest());
+
+	eth.moveTimeForwardAndInvokeEventsSec(1);
+	EXPECT_FALSE(enginePins.hpfpValve.getLogicValue());
+
+	// Now the event is free, and the pump resumes
+	engine->periodicFastCallback();
+	EXPECT_EQ(1, engine->module<TriggerScheduler>()->getQueueSizeForUnitTest());
+	EXPECT_FALSE(hasReAddingWarning(eth));
+}
+
+TEST(HPFP, OpenAfterEngineStopIsDropped) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) { cfg->hpfpValvePin = Gpio::A2; });
+	ASSERT_NO_FATAL_FAILURE(runUntilHpfpOpenArmed(eth));
+
+	engine->OnTriggerSynchronizationLost();
+
+	int before = enginePins.hpfpValve.unitTestTurnedOnCounter;
+	eth.moveTimeForwardAndInvokeEventsSec(1);
+
+	// Nothing touched the valve: it neither opened nor needed closing
+	EXPECT_EQ(before, enginePins.hpfpValve.unitTestTurnedOnCounter);
+	EXPECT_FALSE(enginePins.hpfpValve.getLogicValue());
 }

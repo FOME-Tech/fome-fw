@@ -17,7 +17,7 @@
  */
 enum class SensorType : unsigned char {
 	Invalid, // we need indeces for Lua consumers. At the moment we still do not expose constants into Lua :(
-	Clt, // 1
+	Clt,	 // 1
 	Iat,
 	Rpm,
 	/**
@@ -29,10 +29,12 @@ enum class SensorType : unsigned char {
 
 	AmbientTemperature,
 
+	EcuInternalTemperature,
+
 	OilPressure,
 	OilTemperature,
 
-	FuelPressureLow, // in kPa
+	FuelPressureLow,  // in kPa
 	FuelPressureHigh, // in kPa
 	FuelPressureInjector,
 
@@ -62,18 +64,27 @@ enum class SensorType : unsigned char {
 
 	Lambda1,
 	Lambda2,
+	Lambda3,
+	Lambda4,
 
 	WastegatePosition,
 
 	FuelEthanolPercent,
 
 	BatteryVoltage,
+	MainRelayVoltage,
+	Sensor5vVoltage,
+	VboostVoltage,
 
 	BarometricPressure,
 
 	FuelLevel,
 
 	VehicleSpeed,
+	WheelSpeedLF,
+	WheelSpeedRF,
+	WheelSpeedLR,
+	WheelSpeedRR,
 
 	TurbochargerSpeed,
 
@@ -83,12 +94,7 @@ enum class SensorType : unsigned char {
 	// MAP decoding happens only that often thus this is NOT raw MAP as flows from ADC
 	MapSlow,
 
-	InputShaftSpeed,
-
-	EGT1,
-	EGT2,
-
-	Maf2,	// Second bank MAF sensor
+	Maf2, // Second bank MAF sensor
 
 	Map2,
 	MapSlow2,
@@ -103,6 +109,25 @@ enum class SensorType : unsigned char {
 
 	DetectedGear,
 
+	// 0% = clutch released (pedal up), 100% = clutch pedal on the floor
+	ClutchPosition,
+
+	// IMU signals follow ISO 8855 / DIN 70000: x forward, y left, z up. Any IMU decoder whose
+	// source uses another convention must convert to this one.
+	AccelLat,  // m/s2, positive = acceleration to the left (left turn)
+	AccelLon,  // m/s2, positive = accelerating, negative = braking
+	AccelVert, // m/s2, positive = up
+	YawRate,   // deg/s, positive = anticlockwise seen from above (left turn)
+
+	EGT1,
+	EGT2,
+	EGT3,
+	EGT4,
+	EGT5,
+	EGT6,
+	EGT7,
+	EGT8,
+
 	// analog voltage inputs for Lua
 	AuxAnalog1,
 	AuxAnalog2,
@@ -115,9 +140,17 @@ enum class SensorType : unsigned char {
 
 	LuaGauge1,
 	LuaGauge2,
+	LuaGauge3,
+	LuaGauge4,
+	LuaGauge5,
+	LuaGauge6,
+	LuaGauge7,
+	LuaGauge8,
 
 	AuxLinear1,
 	AuxLinear2,
+	AuxLinear3,
+	AuxLinear4,
 
 	// frequency sensors
 	AuxSpeed1,

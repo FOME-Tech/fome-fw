@@ -10,10 +10,8 @@
 #if EFI_LAUNCH_CONTROL
 #include "boost_control.h"
 #include "launch_control.h"
-#include "periodic_task.h"
-#include "advance_map.h"
 #include "engine_state.h"
-#include "advance_map.h"
+#include "clutch_state.h"
 #include "tinymt32.h"
 
 /**
@@ -21,23 +19,19 @@
  * In case we are dependent on VSS we just return true.
  */
 bool LaunchControlBase::isInsideSwitchCondition() {
-	isSwitchActivated = engineConfiguration->launchActivationMode == SWITCH_INPUT_LAUNCH;
-	isClutchActivated = engineConfiguration->launchActivationMode == CLUTCH_INPUT_LAUNCH;
-
+	bool isSwitchActivated = engineConfiguration->launchActivationMode == SWITCH_INPUT_LAUNCH;
+	bool isClutchActivated = engineConfiguration->launchActivationMode == CLUTCH_INPUT_LAUNCH;
 
 	if (isSwitchActivated) {
 #if !EFI_SIMULATOR
 		if (isBrainPinValid(engineConfiguration->launchActivatePin)) {
-			launchActivatePinState = engineConfiguration->launchActivateInverted ^ efiReadPin(engineConfiguration->launchActivatePin);
+			launchActivatePinState =
+					engineConfiguration->launchActivateInverted ^ efiReadPin(engineConfiguration->launchActivatePin);
 		}
 #endif // EFI_PROD_CODE
 		return launchActivatePinState;
 	} else if (isClutchActivated) {
-		if (isBrainPinValid(engineConfiguration->clutchDownPin)) {
-			return engine->engineState.clutchDownState;
-		} else {
-			return false;
-		}
+		return isClutchKnownDisengaged(getClutchState());
 	} else {
 		// ALWAYS_ACTIVE_LAUNCH
 		return true;
@@ -49,11 +43,12 @@ bool LaunchControlBase::isInsideSwitchCondition() {
  * This condition would only return true based on speed if DisablebySpeed is true
  * The condition logic is written in that way, that if we do not use disable by speed
  * then we have to return true, and trust that we would disable by other condition!
- */ 
+ */
 bool LaunchControlBase::isInsideSpeedCondition() const {
 	int speed = Sensor::getOrZero(SensorType::VehicleSpeed);
-	
-	return (engineConfiguration->launchSpeedThreshold > speed) || (!(engineConfiguration->launchActivationMode ==  ALWAYS_ACTIVE_LAUNCH));
+
+	return (engineConfiguration->launchSpeedThreshold > speed) ||
+		   (!(engineConfiguration->launchActivationMode == ALWAYS_ACTIVE_LAUNCH));
 }
 
 /**
@@ -67,19 +62,20 @@ bool LaunchControlBase::isInsideTpsCondition() const {
 		return false;
 	}
 
-    // todo: should this be 'launchTpsThreshold <= tps.Value' so that nicely calibrated TPS of zero does not prevent launch?
+	// todo: should this be 'launchTpsThreshold <= tps.Value' so that nicely calibrated TPS of zero does not prevent
+	// launch?
 	return engineConfiguration->launchTpsThreshold < tps.Value;
 }
 
 /**
  * Condition is true as soon as we are above LaunchRpm
  */
-bool LaunchControlBase::isInsideRPMCondition(int rpm) const {
+bool LaunchControlBase::isInsideRPMCondition(float rpm) const {
 	int launchRpm = engineConfiguration->launchRpm;
 	return (launchRpm < rpm);
 }
 
-bool LaunchControlBase::isLaunchConditionMet(int rpm) {
+bool LaunchControlBase::isLaunchConditionMet(float rpm) {
 
 	activateSwitchCondition = isInsideSwitchCondition();
 	rpmCondition = isInsideRPMCondition(rpm);
@@ -95,7 +91,9 @@ LaunchControlBase::LaunchControlBase() {
 }
 
 bool LaunchControlBase::getFuelCoefficient() const {
-    return 1 + (isLaunchCondition && engineConfiguration->launchControlEnabled ? engineConfiguration->launchFuelAdderPercent / 100.0 : 0);
+	return 1 + (isLaunchCondition && engineConfiguration->launchControlEnabled
+						? engineConfiguration->launchFuelAdderPercent / 100.0
+						: 0);
 }
 
 void LaunchControlBase::update() {
@@ -103,16 +101,17 @@ void LaunchControlBase::update() {
 		return;
 	}
 
-	int rpm = Sensor::getOrZero(SensorType::Rpm);
+	float rpm = Sensor::getOrZero(SensorType::Rpm);
 	combinedConditions = isLaunchConditionMet(rpm);
 
-	//and still recalculate in case user changed the values
-	retardThresholdRpm = engineConfiguration->launchRpm
-	/*
-	we never had UI for 'launchAdvanceRpmRange' so it was always zero. are we supposed to forget about this dead line
-	or it is supposed to be referencing 'launchTimingRpmRange'?
-	         + (engineConfiguration->enableLaunchRetard ? engineConfiguration->launchAdvanceRpmRange : 0)
-*/
+	// and still recalculate in case user changed the values
+	retardThresholdRpm =
+			engineConfiguration->launchRpm
+			/*
+			we never had UI for 'launchAdvanceRpmRange' so it was always zero. are we supposed to forget about this dead
+			line or it is supposed to be referencing 'launchTimingRpmRange'?
+					 + (engineConfiguration->enableLaunchRetard ? engineConfiguration->launchAdvanceRpmRange : 0)
+		*/
 			+ engineConfiguration->hardCutRpmRange;
 
 	if (!combinedConditions) {
@@ -143,7 +142,7 @@ void SoftSparkLimiter::setTargetSkipRatio(float targetSkipRatio) {
 
 static tinymt32_t tinymt;
 
-bool SoftSparkLimiter::shouldSkip()  {
+bool SoftSparkLimiter::shouldSkip() {
 	if (m_targetSkipRatio == 0 || wasJustSkipped) {
 		wasJustSkipped = false;
 		return false;
@@ -155,7 +154,7 @@ bool SoftSparkLimiter::shouldSkip()  {
 }
 
 void initLaunchControl() {
-    tinymt32_init(&tinymt, 1345135);
+	tinymt32_init(&tinymt, 1345135);
 }
 
 #endif /* EFI_LAUNCH_CONTROL */

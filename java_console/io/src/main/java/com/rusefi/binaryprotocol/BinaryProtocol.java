@@ -4,11 +4,9 @@ import com.devexperts.logging.Logging;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.io.DataListener;
 import com.rusefi.NamedThreadFactory;
-import com.rusefi.core.SignatureHelper;
 import com.rusefi.Timeouts;
 import com.rusefi.binaryprotocol.test.Bug3923;
 import com.rusefi.config.generated.Fields;
-import com.rusefi.core.Pair;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.io.*;
 import com.rusefi.io.commands.ByteRange;
@@ -57,35 +55,6 @@ public class BinaryProtocol {
     // todo: this ioLock needs better documentation!
     private final Object ioLock = new Object();
 
-    public static String findCommand(byte command) {
-        switch (command) {
-            case Fields.TS_PAGE_COMMAND:
-                return "PAGE";
-            case Fields.TS_COMMAND_F:
-                return "PROTOCOL";
-            case Fields.TS_CRC_CHECK_COMMAND:
-                return "CRC_CHECK";
-            case Fields.TS_BURN_COMMAND:
-                return "BURN";
-            case Fields.TS_HELLO_COMMAND:
-                return "HELLO";
-            case Fields.TS_READ_COMMAND:
-                return "READ";
-            case Fields.TS_GET_TEXT:
-                return "TS_GET_TEXT";
-            case Fields.TS_GET_FIRMWARE_VERSION:
-                return "GET_FW_VERSION";
-            case Fields.TS_CHUNK_WRITE_COMMAND:
-                return "WRITE_CHUNK";
-            case Fields.TS_OUTPUT_COMMAND:
-                return "TS_OUTPUT_COMMAND";
-            case Fields.TS_RESPONSE_OK:
-                return "TS_RESPONSE_OK";
-            default:
-                return "command " + (char) command + "/" + command;
-        }
-    }
-
     public boolean isClosed;
 
     public final CommunicationLoggingListener communicationLoggingListener;
@@ -107,16 +76,20 @@ public class BinaryProtocol {
         }
     }
 
+    /**
+     * @throws CommandFailedException if the ECU reported that the command failed
+     */
     public void doSend(final String command, boolean fireEvent) throws InterruptedException {
         log.info("Sending [" + command + "]");
         if (fireEvent && LinkManager.LOG_LEVEL.isDebugEnabled()) {
             communicationLoggingListener.onPortHolderMessage(BinaryProtocol.class, "Sending [" + command + "]");
         }
 
+        final boolean[] rejected = {false};
         Future f = linkManager.submit(new Runnable() {
             @Override
             public void run() {
-                sendTextCommand(command);
+                rejected[0] = !sendTextCommand(command);
             }
 
             @Override
@@ -133,6 +106,8 @@ public class BinaryProtocol {
             log.error("timeout sending [" + command + "] giving up: " + e);
             return;
         }
+        if (rejected[0])
+            throw new CommandFailedException(command);
         /**
          * this here to make CommandQueue happy
          */
@@ -153,7 +128,6 @@ public class BinaryProtocol {
         try {
             signature = getSignature(stream);
             log.info("Got " + signature + " signature");
-            SignatureHelper.downloadIfNotAvailable(SignatureHelper.getUrl(signature));
         } catch (IOException e) {
             return "Failed to read signature " + e;
         }
@@ -195,37 +169,34 @@ public class BinaryProtocol {
         if (!linkManager.COMMUNICATION_QUEUE.isEmpty()) {
             log.info("Current queue size: " + linkManager.COMMUNICATION_QUEUE.size());
         }
-        Runnable textPull = new Runnable() {
-            @Override
-            public void run() {
-                while (!isClosed) {
+        Runnable textPull = () -> {
+            while (!isClosed) {
 //                    FileLog.rlog("queue: " + LinkManager.COMMUNICATION_QUEUE.toString());
-                    if (linkManager.COMMUNICATION_QUEUE.isEmpty()) {
-                        linkManager.submit(new Runnable() {
-                            @Override
-                            public void run() {
-                                isGoodOutputChannels = requestOutputChannels();
-                                // todo: programmatically detect run under gradle?
-                                boolean verbose = false;
-                                if (verbose)
-                                    System.out.println("requestOutputChannels " + isGoodOutputChannels);
-                                if (isGoodOutputChannels)
-                                    HeartBeatListeners.onDataArrived();
-                                if (linkManager.isNeedPullText()) {
-                                    String text = requestPendingTextMessages();
-                                    if (text != null) {
-                                        textListener.onDataArrived((text + "\r\n").getBytes());
-                                        if (verbose)
-                                            System.out.println("textListener");
-                                    }
+                if (linkManager.COMMUNICATION_QUEUE.isEmpty()) {
+                    linkManager.submit(new Runnable() {
+                        @Override
+                        public void run() {
+                            isGoodOutputChannels = requestOutputChannels();
+                            // todo: programmatically detect run under gradle?
+                            boolean verbose = false;
+                            if (verbose)
+                                System.out.println("requestOutputChannels " + isGoodOutputChannels);
+                            if (isGoodOutputChannels)
+                                HeartBeatListeners.onDataArrived();
+                            if (linkManager.isNeedPullText()) {
+                                String text = requestPendingTextMessages();
+                                if (text != null) {
+                                    textListener.onDataArrived((text + "\r\n").getBytes());
+                                    if (verbose)
+                                        System.out.println("textListener");
                                 }
                             }
-                        });
-                    }
-                    sleep(Timeouts.TEXT_PULL_PERIOD);
+                        }
+                    });
                 }
-                log.info("Port shutdown: Stopping text pull");
+                sleep(Timeouts.TEXT_PULL_PERIOD);
             }
+            log.info("Port shutdown: Stopping text pull");
         };
         Thread tr = THREAD_FACTORY.newThread(textPull);
         tr.start();
@@ -369,6 +340,12 @@ public class BinaryProtocol {
         stream.close();
     }
 
+    /**
+     * Write one chunk (at most {@link Fields#BLOCKING_FACTOR} bytes) of the tune to the ECU's RAM, and to our copy
+     * of it ({@link #getControllerConfiguration()}). Takes effect at once; {@link #burn()} makes it persistent.
+     *
+     * @throws IllegalStateException if the ECU didn't accept the write
+     */
     public void writeData(byte[] content, int contentOffset, int ecuOffset, int size) {
         isBurnPending = true;
 
@@ -384,26 +361,45 @@ public class BinaryProtocol {
                 log.error("writeData: Something is wrong, retrying...");
                 continue;
             }
-            break;
+
+            ConfigurationImage image = state.getControllerConfiguration();
+            if (image != null) {
+                System.arraycopy(content, contentOffset, image.getContent(), ecuOffset, size);
+                state.setController(image);
+            }
+            return;
         }
+        throw new IllegalStateException("writeData failed at offset " + ecuOffset + " size " + size
+                + (isClosed ? ": connection closed" : ": no OK response in " + Timeouts.BINARY_IO_TIMEOUT + "ms"));
     }
 
+    public boolean isBurnPending() {
+        return isBurnPending;
+    }
+
+    /**
+     * Ask the ECU to save its tune to flash, if anything was written since the last burn. The ECU acknowledges at
+     * once and writes the flash afterwards.
+     *
+     * @throws IllegalStateException if the ECU didn't acknowledge the burn
+     */
     public void burn() {
         if (!isBurnPending)
             return;
         log.info("Need to burn");
 
-        while (true) {
-            if (isClosed)
-                return;
+        long start = System.currentTimeMillis();
+        while (!isClosed && (System.currentTimeMillis() - start < Timeouts.BINARY_IO_TIMEOUT)) {
             byte[] response = executeCommand(Fields.TS_BURN_COMMAND, "burn");
             if (!checkResponseCode(response, (byte) Fields.TS_RESPONSE_BURN_OK) || response.length != 1) {
                 continue;
             }
-            break;
+            log.info("DONE");
+            isBurnPending = false;
+            return;
         }
-        log.info("DONE");
-        isBurnPending = false;
+        throw new IllegalStateException("burn failed"
+                + (isClosed ? ": connection closed" : ": no BURN_OK response in " + Timeouts.BINARY_IO_TIMEOUT + "ms"));
     }
 
     public void setController(ConfigurationImage controller) {
@@ -424,7 +420,8 @@ public class BinaryProtocol {
     /**
      * This method blocks until a confirmation is received or {@link Timeouts#BINARY_IO_TIMEOUT} is reached
      *
-     * @return true in case of timeout, false if got proper confirmation
+     * @return false if the ECU ran the command and reported that it failed. A transport error
+     * (no response, CRC failure etc.) means the command didn't arrive, so that is retried instead.
      */
     private boolean sendTextCommand(String text) {
         byte[] command = getTextCommandBytesOnlyText(text);
@@ -432,11 +429,16 @@ public class BinaryProtocol {
         long start = System.currentTimeMillis();
         while (!isClosed && (System.currentTimeMillis() - start < Timeouts.BINARY_IO_TIMEOUT)) {
             byte[] response = executeCommand(Fields.TS_EXECUTE, command, "execute");
-            if (!checkResponseCode(response, (byte) Fields.TS_RESPONSE_COMMAND_OK) || response.length != 1) {
+            if (response != null && response.length == 1 && extractCode(response) == TS_RESPONSE_UNRECOGNIZED_COMMAND) {
+                log.error("ECU rejected command [" + text + "]");
+                return false;
+            }
+            if (!checkResponseCode(response, (byte) Fields.TS_RESPONSE_OK) || response.length != 1) {
                 continue;
             }
-            return false;
+            return true;
         }
+        // Gave up; the caller notices the missing confirmation
         return true;
     }
 
@@ -504,13 +506,7 @@ public class BinaryProtocol {
             remaining -= chunkSize;
         }
 
-        state.setCurrentOutputs(reassemblyBuffer);
-
         SensorCentral.getInstance().grabSensorValues(reassemblyBuffer);
         return true;
-    }
-
-    public BinaryProtocolState getBinaryProtocolState() {
-        return state;
     }
 }

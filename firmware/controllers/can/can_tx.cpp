@@ -17,53 +17,67 @@
 #include "can_sensor.h"
 #include "rusefi_wideband.h"
 
-extern CanListener* canListeners_head;
+CanWrite::CanWrite(CanBusIndex bus)
+	: PeriodicController(bus == CanBusIndex::Bus0 ? "CAN TX 0" : "CAN TX 1", PRIO_CAN_TX, CAN_CYCLE_FREQ)
+	, m_bus(bus) {}
 
-
-CanWrite::CanWrite()
-	: PeriodicController("CAN TX", PRIO_CAN_TX, CAN_CYCLE_FREQ)
-{
+static CI roundTxPeriodToCycle(uint16_t period) {
+	if (period < 10) {
+		return CI::_5ms;
+	} else if (period < 20) {
+		return CI::_10ms;
+	} else if (period < 50) {
+		return CI::_20ms;
+	} else if (period < 100) {
+		return CI::_50ms;
+	} else if (period < 200) {
+		return CI::_100ms;
+	} else if (period < 250) {
+		return CI::_200ms;
+	} else if (period < 500) {
+		return CI::_250ms;
+	} else if (period < 1000) {
+		return CI::_500ms;
+	} else {
+		return CI::_1000ms;
+	}
 }
 
-void CanWrite::PeriodicTask(efitick_t nowNt) {
-	UNUSED(nowNt);
-	static uint16_t cycleCount = 0;
-	CanCycle cycle(cycleCount);
+void CanWrite::PeriodicTask(efitick_t) {
+	CanCycle cycle(m_cycleCount);
 
-	//in case we have Verbose Can enabled, we should keep user configured period
-	if (engineConfiguration->enableVerboseCanTx && !engine->pauseCANdueToSerial) {
-		uint16_t cycleCountsPeriodMs = cycleCount * CAN_CYCLE_PERIOD;
-		if (0 != engineConfiguration->canSleepPeriodMs) {
-			if (cycleCountsPeriodMs % engineConfiguration->canSleepPeriodMs) {
-				void sendCanVerbose();
-				sendCanVerbose();
-			}
+	// in case we have Verbose Can enabled, we should keep user configured period
+	if (engineConfiguration->enableVerboseCanTx) {
+		auto roundedInterval = roundTxPeriodToCycle(engineConfiguration->canSleepPeriodMs);
+		if (cycle.isInterval(roundedInterval)) {
+			void sendCanVerbose(CanBusIndex bus);
+			sendCanVerbose(m_bus);
 		}
 	}
 
-	CanListener* current = canListeners_head;
-
-	while (current) {
-		current = current->request();
-	}
-
 	if (cycle.isInterval(CI::_MAX_Cycle)) {
-		//we now reset cycleCount since we reached max cycle count
-		cycleCount = 0;
+		// we now reset cycleCount since we reached max cycle count
+		m_cycleCount = 0;
 	}
 
-	updateDash(cycle);
+	// Dashboard messages are all hardcoded to Bus0
+	if (m_bus == CanBusIndex::Bus0) {
+		updateDash(cycle);
+	}
 
 #if EFI_WIDEBAND_FIRMWARE_UPDATE
-	if (engineConfiguration->enableAemXSeries && cycle.isInterval(CI::_50ms)) {
-		sendWidebandInfo();
+	if (engineConfiguration->widebandMode == WidebandMode::FOMEInternal && cycle.isInterval(CI::_50ms)) {
+		sendWidebandInfo(m_bus);
 	}
 #endif
 
-	cycleCount++;
+	m_cycleCount++;
 }
 
 CanInterval CanCycle::computeFlags(uint32_t cycleCount) {
+	// These numbers only work at 200hz!
+	static_assert(CAN_CYCLE_FREQ == 200);
+
 	CanInterval cycleMask = CanInterval::_5ms;
 
 	if ((cycleCount % 2) == 0) {

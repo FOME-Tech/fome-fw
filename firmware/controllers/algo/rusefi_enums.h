@@ -27,19 +27,18 @@
 /* diagnostic for brain pins
  * can be combination of few bits
  * defined as bit mask */
-typedef enum __attribute__ ((__packed__))
-{
+typedef enum __attribute__((__packed__)) {
 	PIN_OK = 0,
 	PIN_OPEN = 0x01,
 	PIN_SHORT_TO_GND = 0x02,
 	PIN_SHORT_TO_BAT = 0x04,
-	PIN_OVERLOAD =	0x08,
+	PIN_OVERLOAD = 0x08,
 	PIN_DRIVER_OVERTEMP = 0x10,
 	PIN_DRIVER_OFF = 0x20,
 	PIN_INVALID = 0x80
 } brain_pin_diag_e;
 
-typedef enum  __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	/**
 	 * This mode is useful for troubleshooting and research - events are logged but no effects on phase synchronization
 	 */
@@ -50,7 +49,8 @@ typedef enum  __attribute__ ((__packed__)) {
 	 */
 	VVT_SINGLE_TOOTH = 1,
 	/**
-	 * Toyota 2JZ has three cam tooth. We pick one of these three tooth to synchronize based on the expected angle position of the event
+	 * Toyota 2JZ has three cam tooth. We pick one of these three tooth to synchronize based on the expected angle
+	 * position of the event
 	 */
 	VVT_TOYOTA_3_TOOTH = 2,
 	/**
@@ -59,6 +59,7 @@ typedef enum  __attribute__ ((__packed__)) {
 	 */
 	VVT_MIATA_NB = 3,
 
+	VVT_MIATA_NA = 4,
 	/**
 	 * @see TT_VVT_BOSCH_QUICK_START
 	 */
@@ -99,12 +100,25 @@ typedef enum  __attribute__ ((__packed__)) {
 	VVT_MITSUBISHI_4G9x = 17,
 	VVT_MITSUBISHI_4G63 = 18,
 
+	VVT_MAZDA_L = 19,
+
+	/**
+	 * 3 unevenly spaced teeth
+	 */
+	VVT_HONDA_K24Z_EXHAUST = 20,
+
+	/**
+	 * Honda J-series (V6) intake cam: 6 tooth slots, 2 missing, giving one distinct ~3x gap per 720 degree cam
+	 * revolution.
+	 */
+	VVT_HONDA_J_6_2 = 21,
+
 } vvt_mode_e;
 
 /**
  * This enum is used to select your desired Engine Load calculation algorithm
  */
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	/**
 	 * Speed Density algorithm - Engine Load is a function of MAP, VE and target AFR
 	 * http://articles.sae.org/8539/
@@ -125,7 +139,7 @@ typedef enum __attribute__ ((__packed__)) {
 
 } engine_load_mode_e;
 
-typedef enum  __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	TL_AUTO = 0,
 	TL_SEMI_AUTO = 1,
 	TL_MANUAL = 2,
@@ -133,7 +147,7 @@ typedef enum  __attribute__ ((__packed__)) {
 
 } tle8888_mode_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	/**
 	 * In auto mode we currently have some pid-like-but-not really PID logic which is trying
 	 * to get idle RPM to desired value by dynamically adjusting idle valve position.
@@ -148,13 +162,7 @@ typedef enum __attribute__ ((__packed__)) {
 
 } idle_mode_e;
 
-enum class SentEtbType : uint8_t {
-	NONE = 0,
-	GM_TYPE_1 = 1,
-	FORD_TYPE_1 = 2,
-};
-
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	/**
 	 * GND for logical OFF, VCC for logical ON
 	 */
@@ -170,7 +178,7 @@ typedef enum __attribute__ ((__packed__)) {
 	OM_OPENDRAIN_INVERTED = 3
 } pin_output_mode_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	PI_DEFAULT = 0,
 	PI_PULLUP = 1,
 	PI_PULLDOWN = 2
@@ -216,12 +224,16 @@ typedef enum {
 	// without a missing tooth, plus a single tooth cam channel to resolve the engine phase.
 	FOUR_STROKE_TWELVE_TIMES_CRANK_SENSOR = 6,
 
+	// Same pattern repeated five times per crank revolution.
+	// Used by some V10 engines (e.g. Dodge Viper) whose crank trigger has 5-fold symmetry.
+	FOUR_STROKE_FIVE_TIMES_CRANK_SENSOR = 7,
+
 } operation_mode_e;
 
 /**
  * @brief Ignition Mode
  */
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	/**
 	 * in this mode only SPARKOUT_1_OUTPUT is used
 	 */
@@ -242,7 +254,7 @@ typedef enum __attribute__ ((__packed__)) {
 /**
  * @see getNumberOfInjections
  */
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	/**
 	 * each cylinder has it's own injector but they all works in parallel
 	 */
@@ -252,10 +264,10 @@ typedef enum __attribute__ ((__packed__)) {
 	 */
 	IM_SEQUENTIAL = 1,
 	/**
-	 * each cylinder has it's own injector but these injectors work in pairs. Injectors could be wired in pairs or separately.
-	 * Each pair is fired once per engine cycle
-	 * todo: we might want to implement one additional mode where each pair of injectors is floating twice per engine cycle.
-	 * todo: this could reduce phase offset from injection to stroke but would not work great for large injectors
+	 * each cylinder has it's own injector but these injectors work in pairs. Injectors could be wired in pairs or
+	 * separately. Each pair is fired once per engine cycle todo: we might want to implement one additional mode where
+	 * each pair of injectors is floating twice per engine cycle. todo: this could reduce phase offset from injection to
+	 * stroke but would not work great for large injectors
 	 */
 	IM_BATCH = 2,
 	/**
@@ -265,22 +277,14 @@ typedef enum __attribute__ ((__packed__)) {
 
 } injection_mode_e;
 
-typedef enum __attribute__ ((__packed__)) {
-	UART_NONE = 0,
-	UART_DEVICE_1 = 1,
-	UART_DEVICE_2 = 2,
-	UART_DEVICE_3 = 3,
-	UART_DEVICE_4 = 4,
-} uart_device_e;
-
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	_5MHz,
 	_2_5MHz,
 	_1_25MHz,
 	_150KHz
 } spi_speed_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	SPI_NONE = 0,
 	SPI_DEVICE_1 = 1,
 	SPI_DEVICE_2 = 2,
@@ -290,19 +294,40 @@ typedef enum __attribute__ ((__packed__)) {
 	SPI_DEVICE_6 = 6,
 } spi_device_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	BMW_e46 = 0,
 	W202 = 1,
 	BMW_e90 = 2,
+	Mx5_NC = 3,
+	MK100_UHP = 4,
+
+	CanVssLast = 5,
 } can_vss_nbc_e;
+
+enum class WssToVssMode : uint8_t {
+	None = 0,
+	AverageFront = 1,
+	AverageRear = 2,
+	AverageAll = 3,
+};
+
+// How traction control forms the slip signal from the four wheel speeds
+enum class DrivenSlipMode : uint8_t {
+	// Mean of the driven wheels against the mean of the undriven wheels
+	Average = 0,
+	// Faster driven wheel against the mean of the undriven wheels
+	Fastest = 1,
+	// Each driven wheel against the undriven wheel on its own side, taking the worse side
+	SameSide = 2,
+};
 
 /**
  * inertia measurement unit, yawn accelerometer
  * By the way both kinds of BOSCH use Housing : TE 1-967640-1, pins 144969-1 seal 967056-1 plug 967067-2
  */
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	IMU_NONE = 0,
-	IMU_VAG = 1,
+	IMU_TYPE_1 = 1,
 	/**
 	 * f037000002
 	 * https://github.com/rusefi/rusefi_documentation/blob/master/OEM-Docs/Bosch/Data%20Sheet_68903691_Acceleration_Sensor_MM5.10.pdf
@@ -317,7 +342,7 @@ typedef enum __attribute__ ((__packed__)) {
 	IMU_TYPE_MB_A0065422618 = 5,
 } imu_type_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	ES_BPSX_D1 = 0,
 	/**
 	 * same as innovate LC2
@@ -339,7 +364,7 @@ typedef enum __attribute__ ((__packed__)) {
 
 } ego_sensor_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	MT_CUSTOM = 0,
 	MT_DENSO183 = 1,
 	/**
@@ -374,8 +399,7 @@ typedef enum __attribute__ ((__packed__)) {
 	 * For an old Freescale MPX4250D use "MT_MPX4250".
 	 * See https://www.nxp.com/docs/en/data-sheet/MPX4250A.pdf
 	 */
-	MT_MPX4250A = 9, 
-	
+	MT_MPX4250A = 9,
 
 	/**
 	 * Bosch 2.5 Bar TMap Map Sensor with IAT
@@ -401,21 +425,7 @@ typedef enum __attribute__ ((__packed__)) {
 	 */
 	MT_MPXH6400 = 14,
 
-
 } air_pressure_sensor_type_e;
-
-typedef enum __attribute__ ((__packed__)) {
-	SC_OFF = 0,
-	/**
-	 * You would use this value if you want to see a detailed graph of your trigger events
-	 */
-	SC_TRIGGER = 1,
-	// unused 2
-	SC_RPM_ACCEL = 3,
-	SC_DETAILED_RPM = 4,
-	SC_AUX_FAST1 = 5,
-
-} sensor_chart_e;
 
 typedef enum {
 	REVERSE = -1,
@@ -427,7 +437,7 @@ typedef enum {
 
 } gear_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	/**
 	 * This is the default mode in which ECU controls timing dynamically
 	 */
@@ -443,7 +453,7 @@ typedef enum __attribute__ ((__packed__)) {
 /**
  * Net Body Computer types
  */
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	CAN_BUS_NBC_NONE = 0,
 	CAN_BUS_NBC_FIAT = 1,
 	CAN_BUS_NBC_VAG = 2,
@@ -460,42 +470,32 @@ typedef enum __attribute__ ((__packed__)) {
 
 } can_nbc_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	TCHARGE_MODE_RPM_TPS = 0,
 	TCHARGE_MODE_AIR_INTERP = 1,
 	TCHARGE_MODE_AIR_INTERP_TABLE = 2,
 
 } tChargeMode_e;
 
-typedef enum __attribute__ ((__packed__)) {
-	INIT = 0,
-	TPS_THRESHOLD = 1,
-	RPM_DEAD_ZONE = 2,
-	PID_VALUE = 4,
-	PID_UPPER = 16,
-	BLIP = 64,
-
-} idle_state_e;
-
 // todo: should this be just a boolean?
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	OPEN_LOOP = 0,
 	CLOSED_LOOP = 1,
 
 } boostType_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	SWITCH_INPUT_LAUNCH = 0,
 	CLUTCH_INPUT_LAUNCH = 1,
 	ALWAYS_ACTIVE_LAUNCH = 2,
 } launchActivationMode_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	SWITCH_INPUT_ANTILAG = 0,
 	ALWAYS_ON_ANTILAG = 1,
 } antiLagActivationMode_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	GPPWM_Zero = 0,
 	GPPWM_Tps = 1,
 	GPPWM_Map = 2,
@@ -520,33 +520,60 @@ typedef enum __attribute__ ((__packed__)) {
 	GPPWM_GppwmOutput4 = 21,
 	GPPWM_LuaGauge1 = 22,
 	GPPWM_LuaGauge2 = 23,
-	GPPWM_Rpm = 24,
-	GPPWM_DetectedGear = 25,
-	GPPWM_BaroPressure = 26,
-} gppwm_channel_e;
+	GPPWM_LuaGauge3 = 24,
+	GPPWM_LuaGauge4 = 25,
+	GPPWM_LuaGauge5 = 26,
+	GPPWM_LuaGauge6 = 27,
+	GPPWM_LuaGauge7 = 28,
+	GPPWM_LuaGauge8 = 29,
+	GPPWM_Rpm = 30,
+	GPPWM_DetectedGear = 31,
+	GPPWM_BaroPressure = 32,
+	GPPWM_Egt1 = 33,
+	GPPWM_Egt2 = 34,
+	GPPWM_AuxLinear3 = 35,
+	GPPWM_AuxLinear4 = 36,
+	GPPWM_VehicleSpeed = 37,
+	GPPWM_OilPressure = 38,
+	GPPWM_OilTemp = 39,
+	GPPWM_AcState = 40,
+	GPPWM_ClutchPosition = 41,
+	GPPWM_FuelTemp = 42,
+	GPPWM_FuelLevel = 43,
+	GPPWM_EcuTemp = 44,
+	GPPWM_AuxSpeed1 = 45,
+	GPPWM_AuxSpeed2 = 46,
+	GPPWM_AccelLat = 47,
+	GPPWM_AccelLon = 48,
+	GPPWM_BoostTarget = 49,
+	GPPWM_BoostError = 50,
+	GPPWM_FuelPressure = 51,
+	GPPWM_TurboSpeed = 52,
+} gppwm_channel_e; // TODO Keep pwmAxisLabels in tunerstudio.template.ini in sync when adding additional options to this
+				   // enum
 
-typedef enum __attribute__ ((__packed__)) {
-	B50KBPS = 0, // 50kbps
-	B83KBPS = 1, // 83.33kbps
+typedef enum __attribute__((__packed__)) {
+	B50KBPS = 0,  // 50kbps
+	B83KBPS = 1,  // 83.33kbps
 	B100KBPS = 2, // 100kbps
 	B125KBPS = 3, // 125kbps
 	B250KBPS = 4, // 250kbps
 	B500KBPS = 5, // 500kbps
-	B1MBPS = 6, // 1Mbps
+	B1MBPS = 6,	  // 1Mbps
 } can_baudrate_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	GPPWM_GreaterThan = 0,
 	GPPWM_LessThan = 1,
 } gppwm_compare_mode_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	VE_None = 0,
 	VE_MAP = 1,
 	VE_TPS = 2,
 } ve_override_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	AFR_None = 0,
 	AFR_MAP = 1,
 	AFR_Tps = 2,
@@ -554,53 +581,51 @@ typedef enum __attribute__ ((__packed__)) {
 	AFR_CylFilling = 4,
 } load_override_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	DC_None = 0,
 	DC_Throttle1 = 1,
 	DC_Throttle2 = 2,
 	DC_Wastegate = 3,
 } dc_function_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	STEPPER_FULL = 0,
 	STEPPER_HALF = 2,
 	STEPPER_FOURTH = 4,
 	STEPPER_EIGHTH = 8,
 } stepper_num_micro_steps_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	IPT_Low = 0,
 	IPT_High = 1,
 } injector_pressure_type_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	ICM_None = 0,
 	ICM_FixedRailPressure = 1,
 	ICM_SensedRailPressure = 2,
 } injector_compensation_mode_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	FPM_Absolute = 0,
 	FPM_Gauge = 1,
 	FPM_Differential = 2,
 } fuel_pressure_sensor_mode_e;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	INJ_None = 0,
 	INJ_PolynomialAdder = 1,
 	INJ_FordModel = 2,
+	INJ_SmallPulseAdder = 3,
 } InjectorNonlinearMode;
 
-typedef enum __attribute__ ((__packed__)) {
+typedef enum __attribute__((__packed__)) {
 	HPFP_CAM_NONE = 0,
 	HPFP_CAM_IN1 = 1,
 	HPFP_CAM_EX1 = 2,
 	HPFP_CAM_IN2 = 3,
 	HPFP_CAM_EX2 = 4,
 } hpfp_cam_e;
-
-#if __cplusplus
-#include <cstdint>
 
 enum class TsCalMode : uint8_t {
 	None = 0,
@@ -652,6 +677,30 @@ enum class SelectedGear : uint8_t {
 	Low = 11,
 };
 
-#define SC_Exhaust_First 1
+enum class WidebandMode : uint8_t {
+	Analog = 0,
+	FOMEInternal = 1,
+	AemXSeries = 2,
+};
 
-#endif // __cplusplus
+enum class DtcSeverity : uint8_t {
+	WarningOnly = 0,
+	Ignore = 1,
+	LimpLevel1 = 2,
+	LimpLevel2 = 3,
+};
+
+enum class VeTableType : uint8_t {
+	SpeedDensity = 0,
+	AlphaN = 1,
+	Maf = 2,
+};
+
+typedef enum __attribute__((__packed__)) {
+	none = 0,
+	first,
+	second,
+	both,
+} canBroadcast_e;
+
+#define SC_Exhaust_First 1

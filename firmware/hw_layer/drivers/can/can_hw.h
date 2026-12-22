@@ -9,20 +9,16 @@
 
 #include "efifeatures.h"
 
-void initCan();
+// Configuration sequence step, see config_steps.cpp. The peripherals and threads are only started at
+// startup, so a change needs a reboot.
+void startCan(bool isStartup);
+bool canNeedsReboot();
+
 void setCanType(int type);
 void setCanVss(int type);
 
 #if EFI_CAN_SUPPORT
-
 const CANConfig* findCanConfig(can_baudrate_e rate);
 
-void stopCanPins();
-void startCanPins();
-bool getIsCanEnabled(void);
-
-#if EFI_TUNER_STUDIO
-void postCanState();
-#endif /* EFI_TUNER_STUDIO */
-
+bool getIsCanEnabled();
 #endif /* EFI_CAN_SUPPORT */

@@ -28,7 +28,7 @@
 /   3: f_lseek() function is removed in addition to 2. */
 
 
-#define FF_USE_STRFUNC	0
+#define FF_USE_STRFUNC	1
 /* This option switches string functions, f_gets(), f_putc(), f_puts() and f_printf().
 /
 /  0: Disable string functions.
@@ -151,7 +151,12 @@
 / Drive/Volume Configurations
 /---------------------------------------------------------------------------*/
 
+#ifdef EFI_BOOTLOADER
 #define FF_VOLUMES		1
+#else
+// SD card, plus the read-only image holding the TunerStudio ini
+#define FF_VOLUMES		2
+#endif
 /* Number of volumes (logical drives) to be used. (1-10) */
 
 
@@ -241,8 +246,11 @@
 /      can be opened simultaneously under file lock control. Note that the file
 /      lock control is independent of re-entrancy. */
 
-
+#ifdef EFI_BOOTLOADER
 #define FF_FS_REENTRANT   0
+#else
+#define FF_FS_REENTRANT   1
+#endif
 #define FF_FS_TIMEOUT     TIME_MS2I(1000)
 #define FF_SYNC_t         semaphore_t*
 /* The option FF_FS_REENTRANT switches the re-entrancy (thread safe) of the FatFs

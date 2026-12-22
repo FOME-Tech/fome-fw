@@ -6,20 +6,21 @@ struct LuaAdjustments {
 	// offset 0
 	float fuelAdd = (float)0;
 	// Lua: Fuel mult
+	// mult
 	// offset 4
 	float fuelMult = (float)0;
 	// offset 8 bit 0
 	bool clutchUpState : 1 {};
 	// offset 8 bit 1
-	bool brakePedalState : 1 {};
+	bool clutchUpStateSet : 1 {};
 	// offset 8 bit 2
-	bool acRequestState : 1 {};
+	bool brakePedalState : 1 {};
 	// offset 8 bit 3
-	bool luaDisableEtb : 1 {};
+	bool acRequestState : 1 {};
 	// offset 8 bit 4
-	bool luaIgnCut : 1 {};
+	bool luaDisableEtb : 1 {};
 	// offset 8 bit 5
-	bool unusedBit_8_5 : 1 {};
+	bool luaIgnCut : 1 {};
 	// offset 8 bit 6
 	bool unusedBit_8_6 : 1 {};
 	// offset 8 bit 7
@@ -76,10 +77,9 @@ struct LuaAdjustments {
 static_assert(sizeof(LuaAdjustments) == 12);
 static_assert(offsetof(LuaAdjustments, fuelAdd) == 0);
 static_assert(offsetof(LuaAdjustments, fuelMult) == 4);
-
 struct speed_density_s {
 	// Air: Charge temperature estimate
-	// deg C
+	// C
 	// offset 0
 	scaled_channel<int16_t, 100, 1> tCharge = (int16_t)0;
 	// offset 2
@@ -91,15 +91,17 @@ struct speed_density_s {
 static_assert(sizeof(speed_density_s) == 8);
 static_assert(offsetof(speed_density_s, tCharge) == 0);
 static_assert(offsetof(speed_density_s, tChargeK) == 4);
-
 struct cranking_fuel_s {
 	// Fuel: cranking CLT mult
+	// mult
 	// offset 0
 	float coolantTemperatureCoefficient = (float)0;
 	// Fuel: cranking TPS mult
+	// mult
 	// offset 4
 	float tpsCoefficient = (float)0;
 	// Fuel: cranking duration mult
+	// mult
 	// offset 8
 	float durationCoefficient = (float)0;
 	// Fuel: Cranking cycle mass
@@ -114,7 +116,6 @@ static_assert(offsetof(cranking_fuel_s, coolantTemperatureCoefficient) == 0);
 static_assert(offsetof(cranking_fuel_s, tpsCoefficient) == 4);
 static_assert(offsetof(cranking_fuel_s, durationCoefficient) == 8);
 static_assert(offsetof(cranking_fuel_s, fuel) == 12);
-
 struct engine_state_s {
 	// offset 0
 	LuaAdjustments lua;
@@ -123,37 +124,43 @@ struct engine_state_s {
 	// offset 20
 	cranking_fuel_s crankingFuel;
 	// Fuel: Barometric pressure mult
+	// mult
 	// offset 36
 	float baroCorrection = (float)0;
 	// Detected Board ID
 	// id
 	// offset 40
 	int16_t hellenBoardId = (int16_t)0;
+	// deg
 	// offset 42
-	uint8_t alignmentFill_at_42[2];
+	scaled_channel<uint16_t, 100, 1> mapAveragingDuration = (uint16_t)0;
 	// Clutch: up
 	// offset 44 bit 0
 	bool clutchUpState : 1 {};
 	// Clutch: down
 	// offset 44 bit 1
 	bool clutchDownState : 1 {};
-	// Brake switch
+	// Clutch: may be engaged
 	// offset 44 bit 2
-	bool brakePedalState : 1 {};
+	bool clutchMayBeEngaged : 1 {};
+	// Clutch: may be middle
 	// offset 44 bit 3
-	bool startStopState : 1 {};
+	bool clutchMayBeMiddle : 1 {};
+	// Clutch: may be disengaged
 	// offset 44 bit 4
-	bool unusedBit_44_4 : 1 {};
+	bool clutchMayBeDisengaged : 1 {};
+	// Brake switch
 	// offset 44 bit 5
-	bool unusedBit_44_5 : 1 {};
+	bool brakePedalState : 1 {};
 	// offset 44 bit 6
-	bool unusedBit_44_6 : 1 {};
+	bool startStopState : 1 {};
+	// Split injection active
 	// offset 44 bit 7
-	bool unusedBit_44_7 : 1 {};
+	bool doSplitInjection : 1 {};
 	// offset 44 bit 8
-	bool unusedBit_44_8 : 1 {};
+	bool pgState : 1 {};
 	// offset 44 bit 9
-	bool unusedBit_44_9 : 1 {};
+	bool pgState2 : 1 {};
 	// offset 44 bit 10
 	bool unusedBit_44_10 : 1 {};
 	// offset 44 bit 11
@@ -198,46 +205,45 @@ struct engine_state_s {
 	bool unusedBit_44_30 : 1 {};
 	// offset 44 bit 31
 	bool unusedBit_44_31 : 1 {};
-	// offset 48
-	uint32_t startStopStateToggleCounter = (uint32_t)0;
-	// offset 52
-	float egtValue1 = (float)0;
-	// offset 56
-	float egtValue2 = (float)0;
-	// User-defined RPM hard limit
-	// rpm
-	// offset 60
-	int16_t desiredRpmLimit = (int16_t)0;
-	// offset 62
-	uint8_t alignmentFill_at_62[2];
 	// Fuel: Injection counter
-	// offset 64
-	uint32_t fuelInjectionCounter = (uint32_t)0;
+	// offset 48
+	uint16_t fuelInjectionCounter = (uint16_t)0;
 	// Ign: Spark counter
-	// offset 68
-	uint32_t sparkCounter = (uint32_t)0;
+	// offset 50
+	uint16_t sparkCounter = (uint16_t)0;
 	// Fuel: Load
-	// offset 72
+	// offset 52
 	float fuelingLoad = (float)0;
 	// Ign: Load
-	// offset 76
+	// offset 56
 	float ignitionLoad = (float)0;
 	// %
-	// offset 80
+	// offset 60
 	scaled_channel<uint16_t, 100, 1> veTableYAxis = (uint16_t)0;
-	// offset 82
-	uint8_t alignmentFill_at_82[2];
+	// %
+	// offset 62
+	scaled_channel<uint16_t, 100, 1> idleVeTableYAxis = (uint16_t)0;
+	// Air: Flow estimate
+	// kg/h
+	// offset 64
+	scaled_channel<uint16_t, 10, 1> airflowEstimate = (uint16_t)0;
+	// offset 66
+	uint16_t startStopStateToggleCounter = (uint16_t)0;
+	// MAP cyl
+	// kPa
+	// offset 68
+	uint8_t mapPerCylinder[12];
 };
-static_assert(sizeof(engine_state_s) == 84);
+static_assert(sizeof(engine_state_s) == 80);
 static_assert(offsetof(engine_state_s, baroCorrection) == 36);
 static_assert(offsetof(engine_state_s, hellenBoardId) == 40);
-static_assert(offsetof(engine_state_s, startStopStateToggleCounter) == 48);
-static_assert(offsetof(engine_state_s, egtValue1) == 52);
-static_assert(offsetof(engine_state_s, egtValue2) == 56);
-static_assert(offsetof(engine_state_s, desiredRpmLimit) == 60);
-static_assert(offsetof(engine_state_s, fuelInjectionCounter) == 64);
-static_assert(offsetof(engine_state_s, sparkCounter) == 68);
-static_assert(offsetof(engine_state_s, fuelingLoad) == 72);
-static_assert(offsetof(engine_state_s, ignitionLoad) == 76);
-static_assert(offsetof(engine_state_s, veTableYAxis) == 80);
-
+static_assert(offsetof(engine_state_s, mapAveragingDuration) == 42);
+static_assert(offsetof(engine_state_s, fuelInjectionCounter) == 48);
+static_assert(offsetof(engine_state_s, sparkCounter) == 50);
+static_assert(offsetof(engine_state_s, fuelingLoad) == 52);
+static_assert(offsetof(engine_state_s, ignitionLoad) == 56);
+static_assert(offsetof(engine_state_s, veTableYAxis) == 60);
+static_assert(offsetof(engine_state_s, idleVeTableYAxis) == 62);
+static_assert(offsetof(engine_state_s, airflowEstimate) == 64);
+static_assert(offsetof(engine_state_s, startStopStateToggleCounter) == 66);
+static_assert(offsetof(engine_state_s, mapPerCylinder) == 68);

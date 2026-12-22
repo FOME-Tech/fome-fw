@@ -1,8 +1,12 @@
 package com.rusefi.pinout;
 
 import com.devexperts.logging.Logging;
+import com.rusefi.util.IoUtils;
+import com.rusefi.util.LazyOutputStream;
 
 import java.io.*;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -42,6 +46,17 @@ public class FileSystemBoardInputsImpl implements BoardInputs {
     }
 
     @Override
+    public String getDisplayName(Object yamlKey) {
+        // Relative to the working directory, so a local (absolute board dir) and CI (relative) run agree
+        Path path = ((File) yamlKey).toPath().toAbsolutePath().normalize();
+        Path cwd = Paths.get("").toAbsolutePath().normalize();
+        if (path.startsWith(cwd)) {
+            path = cwd.relativize(path);
+        }
+        return path.toString().replace(File.separatorChar, '/');
+    }
+
+    @Override
     public String getName() {
         return boardName;
     }
@@ -57,6 +72,7 @@ public class FileSystemBoardInputsImpl implements BoardInputs {
 
     @Override
     public Writer getWriter() throws IOException {
-        return new FileWriter(boardName + PinoutLogic.CONNECTORS + File.separator + "generated_ts_name_by_pin.cpp");
+        String path = boardName + PinoutLogic.CONNECTORS + File.separator + "generated_ts_name_by_pin.cpp";
+        return new OutputStreamWriter(new LazyOutputStream(path), IoUtils.CHARSET);
     }
 }

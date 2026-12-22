@@ -8,16 +8,9 @@
 #include "pch.h"
 #include "knock_logic.h"
 
-void KnockController::onConfigurationChange(engine_configuration_s const * previousConfig) {
-	KnockControllerBase::onConfigurationChange(previousConfig);
-
-	m_maxRetardTable.init(config->maxKnockRetardTable, config->maxKnockRetardRpmBins, config->maxKnockRetardLoadBins);
-}
-
 int getCylinderKnockBank(uint8_t cylinderNumber) {
 	// C/C++ can't index in to bit fields, we have to provide lookup ourselves
 	switch (cylinderNumber) {
-#if EFI_PROD_CODE
 		case 0:
 			return engineConfiguration->knockBankCyl1;
 		case 1:
@@ -42,13 +35,16 @@ int getCylinderKnockBank(uint8_t cylinderNumber) {
 			return engineConfiguration->knockBankCyl11;
 		case 11:
 			return engineConfiguration->knockBankCyl12;
-#endif
 		default:
 			return 0;
 	}
 }
 
-bool KnockControllerBase::onKnockSenseCompleted(uint8_t cylinderNumber, float dbv, efitick_t lastKnockTime) {
+bool KnockControllerBase::onKnockSenseCompleted(
+		uint8_t cylinderNumber, uint8_t channelIdx, float dbv, efitick_t lastKnockTime) {
+	// Adjust by the user-configured gain for this cylinder
+	dbv += m_gain[cylinderNumber];
+
 	bool isKnock = dbv > m_knockThreshold;
 
 	// Per-cylinder peak detector
@@ -60,8 +56,9 @@ bool KnockControllerBase::onKnockSenseCompleted(uint8_t cylinderNumber, float db
 
 	if (isKnock) {
 		m_knockCount++;
+		m_lastKnockTimer.reset(lastKnockTime);
 
-		auto baseTiming = engine->engineState.timingAdvance[cylinderNumber];
+		auto baseTiming = engine->cylinders[cylinderNumber].getIgnitionTimingBtdc();
 
 		// TODO: 20 configurable? Better explanation why 20?
 		auto distToMinimum = baseTiming - (-20);
@@ -74,9 +71,11 @@ bool KnockControllerBase::onKnockSenseCompleted(uint8_t cylinderNumber, float db
 			// Adjust knock retard under lock
 			chibios_rt::CriticalSectionLocker csl;
 			auto newRetard = m_knockRetard + retardAmount;
-			m_knockRetard = clampF(0, newRetard, m_maximumRetard);
+			m_knockRetard = std::clamp<float>(newRetard, 0, m_maximumRetard);
 		}
 	}
+
+	engine->module<SensorChecker>()->onKnockSensorSignal(dbv, channelIdx, lastKnockTime);
 
 	return isKnock;
 }
@@ -90,9 +89,6 @@ uint32_t KnockControllerBase::getKnockCount() const {
 }
 
 void KnockControllerBase::onFastCallback() {
-	m_knockThreshold = getKnockThreshold();
-	m_maximumRetard = getMaximumRetard();
-
 	constexpr auto callbackPeriodSeconds = FAST_CALLBACK_PERIOD_MS / 1000.0f;
 
 	auto applyAmount = engineConfiguration->knockRetardReapplyRate * callbackPeriodSeconds;
@@ -111,18 +107,34 @@ void KnockControllerBase::onFastCallback() {
 			m_knockRetard = newRetard;
 		}
 	}
+
+	hasKnockRecently = !m_lastKnockTimer.hasElapsedSec(0.5f);
+	hasKnockRetardNow = m_knockRetard > 0;
+
+	m_knockThreshold = getKnockThreshold();
+	m_maximumRetard = getMaximumRetard();
+
+	auto rpm = Sensor::getOrZero(SensorType::Rpm);
+	auto load = getIgnitionLoad();
+
+	PreparedTable3DInterpolation interpolation(config->knockGainLoadBins, load, config->knockGainRpmBins, rpm);
+
+	for (size_t i = 0; i < engine->engineState.cylinderCount; i++) {
+		m_gain[i] = interpolation.getValue(config->knockGains[i].table);
+	}
 }
 
 float KnockController::getKnockThreshold() const {
-	return interpolate2d(
-		Sensor::getOrZero(SensorType::Rpm),
-		config->knockNoiseRpmBins,
-		config->knockBaseNoise
-	);
+	return interpolate2d(Sensor::getOrZero(SensorType::Rpm), config->knockNoiseRpmBins, config->knockBaseNoise);
 }
 
 float KnockController::getMaximumRetard() const {
-	return m_maxRetardTable.getValue(Sensor::getOrZero(SensorType::Rpm), getIgnitionLoad());
+	return interpolate3d(
+			config->maxKnockRetardTable,
+			config->maxKnockRetardLoadBins,
+			getIgnitionLoad(),
+			config->maxKnockRetardRpmBins,
+			Sensor::getOrZero(SensorType::Rpm));
 }
 
 // This callback is to be implemented by the knock sense driver
@@ -136,28 +148,22 @@ static uint8_t cylinderNumberCopy;
 
 // Called when its time to start listening for knock
 // Does some math, then hands off to the driver to start any sampling hardware
-static void startKnockSampling(void*) {
+void Engine::onSparkFireKnockSense(uint8_t cylinderNumber) {
+	cylinderNumberCopy = cylinderNumber;
+
+#if EFI_SOFTWARE_KNOCK
 	if (!engine->rpmCalculator.isRunning()) {
 		return;
 	}
 
 	// Convert sampling angle to time
-	float samplingSeconds = engine->rpmCalculator.oneDegreeUs * engineConfiguration->knockSamplingDuration / US_PER_SECOND_F;
+	float samplingSeconds =
+			engine->rpmCalculator.oneDegreeUs * engineConfiguration->knockSamplingDuration / US_PER_SECOND_F;
 
 	// Look up which channel this cylinder uses
 	auto channel = getCylinderKnockBank(cylinderNumberCopy);
 
 	// Call the driver to begin sampling
 	onStartKnockSampling(cylinderNumberCopy, samplingSeconds, channel);
-}
-
-void Engine::onSparkFireKnockSense(uint8_t cylinderNumber, efitick_t nowNt) {
-	cylinderNumberCopy = cylinderNumber;
-
-#if EFI_SOFTWARE_KNOCK
-	scheduleByAngle(nullptr, nowNt,
-			/*angle*/engineConfiguration->knockDetectionWindowStart, startKnockSampling);
-#else
-	UNUSED(nowNt);
 #endif
 }

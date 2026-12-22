@@ -13,25 +13,21 @@
 
 #include "trigger_central.h"
 #include "fuel_math.h"
-#include "advance_map.h"
 #include "speed_density.h"
-#include "advance_map.h"
+#include "init.h"
 
-#include "map_averaging.h"
 #include "perf_trace.h"
+#include "clutch_state.h"
 #include "backup_ram.h"
 #include "idle_thread.h"
 #include "idle_hardware.h"
 #include "gppwm.h"
-#include "tachometer.h"
-#include "speedometer.h"
-#include "dynoview.h"
 #include "boost_control.h"
-#include "fan_control.h"
 #include "ac_control.h"
 #include "vr_pwm.h"
+#include "can_vss.h"
 #if EFI_MC33816
- #include "mc33816.h"
+#include "mc33816.h"
 #endif // EFI_MC33816
 
 #if EFI_PROD_CODE
@@ -47,7 +43,6 @@
 
 #if EFI_ENGINE_SNIFFER
 #include "engine_sniffer.h"
-extern int waveChartUsedSize;
 extern WaveChart waveChart;
 #endif /* EFI_ENGINE_SNIFFER */
 
@@ -61,106 +56,66 @@ void Engine::resetEngineSnifferIfInTestMode() {
 #endif /* EFI_ENGINE_SNIFFER */
 }
 
-/**
- * VVT decoding delegates to universal trigger decoder. Here we map vvt_mode_e into corresponding trigger_type_e
- */
-trigger_type_e getVvtTriggerType(vvt_mode_e vvtMode) {
-	switch (vvtMode) {
-	case VVT_INACTIVE:
-		return trigger_type_e::TT_ONE;
-	case VVT_TOYOTA_3_TOOTH:
-		return trigger_type_e::TT_VVT_TOYOTA_3_TOOTH;
-	case VVT_MIATA_NB:
-		return trigger_type_e::TT_VVT_MIATA_NB;
-	case VVT_BOSCH_QUICK_START:
-		return trigger_type_e::TT_VVT_BOSCH_QUICK_START;
-	case VVT_HONDA_K_EXHAUST:
-		return trigger_type_e::TT_HONDA_K_CAM_4_1;
-	case VVT_HONDA_K_INTAKE:
-	case VVT_SINGLE_TOOTH:
-	case VVT_MAP_V_TWIN:
-		return trigger_type_e::TT_ONE;
-	case VVT_FORD_ST170:
-		return trigger_type_e::TT_FORD_ST170;
-	case VVT_BARRA_3_PLUS_1:
-		return trigger_type_e::TT_VVT_BARRA_3_PLUS_1;
-	case VVT_MAZDA_SKYACTIV:
-		return trigger_type_e::TT_VVT_MAZDA_SKYACTIV;
-	case VVT_NISSAN_VQ:
-		return trigger_type_e::TT_VVT_NISSAN_VQ35;
-	case VVT_TOYOTA_4_1:
-		return trigger_type_e::TT_VVT_TOYOTA_4_1;
-	case VVT_MITSUBISHI_3A92:
-		return trigger_type_e::TT_VVT_MITSUBISHI_3A92;
-	case VVT_MITSUBISHI_6G75:
-	case VVT_NISSAN_MR:
-		return trigger_type_e::TT_NISSAN_MR18_CAM_VVT;
-	case VVT_MITSUBISHI_4G9x:
-		return trigger_type_e::TT_MITSU_4G9x_CAM;
-	case VVT_MITSUBISHI_4G63:
-		return trigger_type_e::TT_MITSU_4G63_CAM;
-	default:
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "getVvtTriggerType for %s", getVvt_mode_e(vvtMode));
-		return trigger_type_e::TT_ONE; // we have to return something for the sake of -Werror=return-type
-	}
-}
-
 void Engine::updateTriggerWaveform() {
-
-
 #if EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT
 	// we have a confusing threading model so some synchronization would not hurt
 	chibios_rt::CriticalSectionLocker csl;
 
 	engine->triggerCentral.updateWaveform();
 
-
-	if (!engine->triggerCentral.triggerShape.shapeDefinitionError) {
-		prepareOutputSignals();
-	}
+	prepareOutputSignals();
 #endif /* EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT */
 }
 
 void Engine::periodicSlowCallback() {
-	ScopePerf perf(PE::EnginePeriodicSlowCallback);
-
 #if EFI_SHAFT_POSITION_INPUT
 	// Re-read config in case it's changed
 	triggerCentral.primaryTriggerConfiguration.update();
-	for (int camIndex = 0;camIndex < CAMS_PER_BANK;camIndex++) {
+	for (int camIndex = 0; camIndex < CAMS_PER_BANK; camIndex++) {
 		triggerCentral.vvtTriggerConfiguration[camIndex].update();
+	}
+
+	// If it's been too long since the last trigger event, the engine has stopped.
+	if (!triggerCentral.engineMovedRecently(getTimeNowNt())) {
+		if (!rpmCalculator.isStopped()) {
+			OnTriggerSynchronizationLost();
+		}
+
+		// Not part of OnTriggerSynchronizationLost, as that also happens when sync is lost while still turning
+		lambdaMonitor.onEngineStopped();
 	}
 #endif // EFI_SHAFT_POSITION_INPUT
 
 	efiWatchdog();
 	updateSlowSensors();
+	updateWidebandAliveTimers();
 	checkShutdown();
 
-	tpsAccelEnrichment.onNewValue(Sensor::getOrZero(SensorType::Tps1));
+	module<TpsAccelEnrichment>()->onNewValue(Sensor::getOrZero(SensorType::Tps1));
 
 	updateVrPwm();
+
+	// Remember the current ethanol content so we have something sane to use before the flex
+	// sensor wakes up on the next start
+	updateStoredFlexEthanolPercent();
 
 	enginePins.o2heater.setValue(engineConfiguration->forceO2Heating || engine->rpmCalculator.isRunning());
 	enginePins.starterRelayDisable.setValue(Sensor::getOrZero(SensorType::Rpm) < engineConfiguration->cranking.rpm);
 
 	updateGppwm();
 
-	engine->engineModules.apply_all([](auto & m) { m.onSlowCallback(); });
+	engine->engineModules.apply_all([](auto& m) { m.onSlowCallback(); });
 
 #if (BOARD_TLE8888_COUNT > 0)
 	tle8888startup();
 #endif
 
-#if EFI_DYNO_VIEW
-	updateDynoView();
-#endif
-
-	slowCallBackWasInvoked = true;
-
 #if EFI_PROD_CODE
 	void baroLps25Update();
 	baroLps25Update();
 #endif // EFI_PROD_CODE
+
+	engineState.updateSplitInjection();
 }
 
 /**
@@ -169,38 +124,72 @@ void Engine::periodicSlowCallback() {
  */
 void Engine::updateSlowSensors() {
 	updateSwitchInputs();
+	updateFixedBaroFromMap();
 
 #if EFI_SHAFT_POSITION_INPUT
-	int rpm = Sensor::getOrZero(SensorType::Rpm);
+	float rpm = Sensor::getOrZero(SensorType::Rpm);
 	triggerCentral.isEngineSnifferEnabled = rpm < engineConfiguration->engineSnifferRpmThreshold;
-	getEngineState()->sensorChartMode = rpm < engineConfiguration->sensorSnifferRpmThreshold ? engineConfiguration->sensorChartMode : SC_OFF;
-
-	engineState.updateSlowSensors();
 #endif // EFI_SHAFT_POSITION_INPUT
 }
 
-#if EFI_GPIO_HARDWARE
-static bool getClutchUpState() {
+static expected<bool> getClutchUpSwitch() {
 	if (isBrainPinValid(engineConfiguration->clutchUpPin)) {
 		return engineConfiguration->clutchUpPinInverted ^ efiReadPin(engineConfiguration->clutchUpPin);
 	}
-	return engine->engineState.lua.clutchUpState;
+
+	// Lua can stand in for the up switch, but only once a script has actually set it
+	if (engine->engineState.lua.clutchUpStateSet) {
+		return static_cast<bool>(engine->engineState.lua.clutchUpState);
+	}
+
+	return unexpected;
+}
+
+static expected<bool> getClutchDownSwitch() {
+	if (isBrainPinValid(engineConfiguration->clutchDownPin)) {
+		return engineConfiguration->clutchDownPinInverted ^ efiReadPin(engineConfiguration->clutchDownPin);
+	}
+
+	return unexpected;
+}
+
+static void updateClutchState() {
+	auto up = getClutchUpSwitch();
+	auto down = getClutchDownSwitch();
+
+	engine->engineState.clutchUpState = up.value_or(false);
+	engine->engineState.clutchDownState = down.value_or(false);
+
+	auto state = decideClutchState(Sensor::get(SensorType::ClutchPosition), up, down);
+	auto& es = engine->engineState;
+	es.clutchState = state;
+
+	// Logged as the set of positions the clutch may be in
+	bool unknown = state == ClutchState::Indeterminate;
+	es.clutchMayBeEngaged = unknown || state == ClutchState::Engaged || state == ClutchState::EngagedOrMiddle;
+	es.clutchMayBeMiddle = unknown || state == ClutchState::Middle || state == ClutchState::EngagedOrMiddle ||
+						   state == ClutchState::MiddleOrDisengaged;
+	es.clutchMayBeDisengaged = unknown || state == ClutchState::Disengaged || state == ClutchState::MiddleOrDisengaged;
 }
 
 static bool getBrakePedalState() {
 	if (isBrainPinValid(engineConfiguration->brakePedalPin)) {
-		return efiReadPin(engineConfiguration->brakePedalPin);
+		return engineConfiguration->brakePedalPinInverted ^ efiReadPin(engineConfiguration->brakePedalPin);
 	}
+
+#if EFI_CAN_SUPPORT
+	// Some vehicles broadcast the brake switch on CAN, use that if we have it
+	if (auto canBrake = getCanBrakePedalState()) {
+		return canBrake.Value;
+	}
+#endif // EFI_CAN_SUPPORT
+
 	return engine->engineState.lua.brakePedalState;
 }
-#endif // EFI_GPIO_HARDWARE
 
 void Engine::updateSwitchInputs() {
-#if EFI_GPIO_HARDWARE
-	// this value is not used yet
-	if (isBrainPinValid(engineConfiguration->clutchDownPin)) {
-		engine->engineState.clutchDownState = engineConfiguration->clutchDownPinInverted ^ efiReadPin(engineConfiguration->clutchDownPin);
-	}
+	updateClutchState();
+
 	{
 		bool currentState;
 		if (hasAcToggle()) {
@@ -208,30 +197,23 @@ void Engine::updateSwitchInputs() {
 		} else {
 			currentState = engine->engineState.lua.acRequestState;
 		}
-		AcController & acController = engine->module<AcController>().unmock();
+		AcController& acController = engine->module<AcController>().unmock();
 		if (acController.acButtonState != currentState) {
 			acController.acButtonState = currentState;
-			acController.acSwitchLastChangeTimeMs = US2MS(getTimeNowUs());
+			acController.timeSinceStateChange.reset();
 		}
+		// With no pressure switch configured, pressure is assumed OK
+		acController.acPressureSwitchState = !hasAcPressure() || getAcPressure();
 	}
-	engine->engineState.clutchUpState = getClutchUpState();
-
-#if EFI_IDLE_CONTROL
-	if (isBrainPinValid(engineConfiguration->throttlePedalUpPin)) {
-		engine->module<IdleController>().unmock().throttlePedalUpState = efiReadPin(engineConfiguration->throttlePedalUpPin);
-	}
-#endif // EFI_IDLE_CONTROL
 
 	engine->engineState.brakePedalState = getBrakePedalState();
-
-#endif // EFI_GPIO_HARDWARE
 }
 
 Engine::Engine() {
 	reset();
 }
 
-int Engine::getGlobalConfigurationVersion(void) const {
+int Engine::getGlobalConfigurationVersion() const {
 	return globalConfigurationVersion;
 }
 
@@ -250,37 +232,27 @@ void Engine::resetLua() {
 	engineState.lua.fuelMult = 1;
 	engineState.lua.luaDisableEtb = false;
 	engineState.lua.luaIgnCut = false;
-#if EFI_BOOST_CONTROL
 	module<BoostController>().unmock().resetLua();
-#endif // EFI_BOOST_CONTROL
 	ignitionState.luaTimingAdd = 0;
 	ignitionState.luaTimingMult = 1;
 #if EFI_IDLE_CONTROL
 	module<IdleController>().unmock().luaAdd = 0;
-	module<IdleController>().unmock().luaAddRpm = 0;
+	module<IdleTargetController>().unmock().luaAddRpm = 0;
 #endif // EFI_IDLE_CONTROL
-}
-
-/**
- * Here we have a bunch of stuff which should invoked after configuration change
- * so that we can prepare some helper structures
- */
-void Engine::preCalculate() {
-#if EFI_TUNER_STUDIO
-	// we take 2 bytes of crc32, no idea if it's right to call it crc16 or not
-	// we have a hack here - we rely on the fact that engineMake is the first of three relevant fields
-	engine->outputChannels.engineMakeCodeNameCrc16 = crc32(engineConfiguration->engineMake, 3 * VEHICLE_INFO_SIZE);
-	engine->outputChannels.tuneCrc16 = crc32(config, sizeof(persistent_config_s));
-#endif /* EFI_TUNER_STUDIO */
 }
 
 #if EFI_SHAFT_POSITION_INPUT
 void Engine::OnTriggerStateProperState(efitick_t nowNt) {
 	rpmCalculator.setSpinningUp(nowNt);
+
+#if EFI_ENGINE_CONTROL
+	module<FirstMotionInjection>()->onTriggerTooth(nowNt);
+#endif // EFI_ENGINE_CONTROL
 }
 
 void Engine::OnTriggerSynchronizationLost() {
-	// Needed for early instant-RPM detection
+	efiPrintf("engine stopped");
+
 	rpmCalculator.setStopSpinning();
 
 	triggerCentral.triggerState.resetState();
@@ -291,6 +263,13 @@ void Engine::OnTriggerSynchronizationLost() {
 			triggerCentral.vvtState[i][j].resetState();
 		}
 	}
+
+	// Reset injector & ignition scheduling to avoid wrong mode or dwell during restart
+	injectionEvents.invalidate();
+	engine->ignitionEvents.isReady = false;
+
+	// Notify modules that the engine has stopped
+	engineModules.apply_all([](auto& m) { m.onEngineStop(); });
 }
 
 void Engine::OnTriggerSyncronization(bool wasSynchronized, bool isDecodingError) {
@@ -300,11 +279,14 @@ void Engine::OnTriggerSyncronization(bool wasSynchronized, bool isDecodingError)
 	// during first revolution and it's fine
 	if (wasSynchronized) {
 		// 'triggerStateListener is not null' means we are running a real engine and now just preparing trigger shape
-		// that's a bit of a hack, a sweet OOP solution would be a real callback or at least 'needDecodingErrorLogic' method?
+		// that's a bit of a hack, a sweet OOP solution would be a real callback or at least 'needDecodingErrorLogic'
+		// method?
 		if (isDecodingError) {
 #if EFI_PROD_CODE
-			if (engineConfiguration->verboseTriggerSynchDetails || (triggerCentral.triggerState.someSortOfTriggerError() && !engineConfiguration->silentTriggerError)) {
-				efiPrintf("error: synchronizationPoint @ index %d expected %d/%d got %d/%d",
+			if (engineConfiguration->verboseTriggerSynchDetails ||
+				(triggerCentral.triggerState.someSortOfTriggerError() && !engineConfiguration->silentTriggerError)) {
+				efiPrintf(
+						"error: synchronizationPoint @ index %lu expected %d/%d got %d/%d",
 						triggerCentral.triggerState.currentCycle.current_index,
 						triggerCentral.triggerShape.getExpectedEventCount(TriggerWheel::T_PRIMARY),
 						triggerCentral.triggerShape.getExpectedEventCount(TriggerWheel::T_SECONDARY),
@@ -316,14 +298,13 @@ void Engine::OnTriggerSyncronization(bool wasSynchronized, bool isDecodingError)
 
 		engine->triggerCentral.triggerErrorDetection.add(isDecodingError);
 	}
-
 }
 #endif
 
 void Engine::injectEngineReferences() {
 #if EFI_SHAFT_POSITION_INPUT
 	triggerCentral.primaryTriggerConfiguration.update();
-	for (int camIndex = 0;camIndex < CAMS_PER_BANK;camIndex++) {
+	for (int camIndex = 0; camIndex < CAMS_PER_BANK; camIndex++) {
 		triggerCentral.vvtTriggerConfiguration[camIndex].update();
 	}
 #endif // EFI_SHAFT_POSITION_INPUT
@@ -337,8 +318,9 @@ void Engine::setConfig() {
 
 void Engine::efiWatchdog() {
 #if EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT
-	if (isRunningPwmTest)
+	if (isRunningPwmTest) {
 		return;
+	}
 
 	if (module<PrimeController>()->isPriming()) {
 		return;
@@ -352,20 +334,15 @@ void Engine::efiWatchdog() {
 		return;
 	}
 
-	/**
-	 * todo: better watch dog implementation should be implemented - see
-	 * http://sourceforge.net/p/rusefi/tickets/96/
-	 */
 	if (engine->triggerCentral.engineMovedRecently()) {
 		// Engine moved recently, no need to safe pins.
 		return;
 	}
+
 	getTriggerCentral()->isSpinningJustForWatchdog = false;
 	ignitionEvents.isReady = false;
-#if EFI_PROD_CODE || EFI_SIMULATOR
-	efiPrintf("engine has STOPPED");
-	triggerInfo();
-#endif
+
+	efiPrintf("Engine stopped, safing pins");
 
 	enginePins.stopPins();
 #endif // EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT
@@ -374,12 +351,12 @@ void Engine::efiWatchdog() {
 void Engine::checkShutdown() {
 #if EFI_MAIN_RELAY_CONTROL
 	// if we are already in the "ignition_on" mode, then do nothing
-/* this logic is not alive
-	if (ignitionOnTimeNt > 0) {
-		return;
-	}
-todo: move to shutdown_controller.cpp
-*/
+	/* this logic is not alive
+		if (ignitionOnTimeNt > 0) {
+			return;
+		}
+	todo: move to shutdown_controller.cpp
+	*/
 
 	// here we are in the shutdown (the ignition is off) or initial mode (after the firmware fresh start)
 	// const efitick_t engineStopWaitTimeoutUs = 500000LL;	// 0.5 sec
@@ -390,7 +367,8 @@ todo: move to shutdown_controller.cpp
 		// if the ignition key is turned on again,
 		// we cancel the shutdown mode, but only if all shutdown procedures are complete
 		const float vBattThresholdOn = 8.0f;
-		// we fallback into zero instead of VBAT_FALLBACK_VALUE because it's not safe to false-trigger the "ignition on" event,
+		// we fallback into zero instead of VBAT_FALLBACK_VALUE because it's not safe to false-trigger the "ignition on"
+event,
 		// and we want to turn on the main relay only when 100% sure.
 		if ((Sensor::getOrZero(SensorType::BatteryVoltage) > vBattThresholdOn) && !isInShutdownMode()) {
 			ignitionOnTimeNt = getTimeNowNt();
@@ -403,13 +381,6 @@ todo: move to shutdown_controller.cpp
 	}
 */
 #endif /* EFI_MAIN_RELAY_CONTROL */
-}
-
-bool Engine::isInMainRelayBench() {
-	if (mainRelayBenchStartNt == 0) {
-		return false;
-	}
-	return (getTimeNowNt() - mainRelayBenchStartNt) < NT_PER_SECOND;
 }
 
 bool Engine::isInShutdownMode() const {
@@ -459,7 +430,30 @@ bool Engine::isMainRelayEnabled() const {
 }
 
 injection_mode_e getCurrentInjectionMode() {
-	return getEngineRotationState()->isCranking() ? engineConfiguration->crankingInjectionMode : engineConfiguration->injectionMode;
+	auto mode = getEngineRotationState()->isCranking() ? engineConfiguration->crankingInjectionMode
+													   : engineConfiguration->injectionMode;
+
+#if EFI_SHAFT_POSITION_INPUT
+	if (mode == IM_SEQUENTIAL) {
+		bool missingPhaseInfoForSequential = !engine->triggerCentral.triggerState.hasSynchronizedPhase();
+
+		bool willGetSequentialInfoLater = engine->triggerCentral.triggerState.expectDisambiguation();
+
+		// IF
+		// - We do not currently have full sync
+		// - AND we expect to get it later (ie, once the cam syncs)
+		// THEN hold off on sequential, and stay in batch fueling for now.
+		// This applies while cranking too: sequential pulses timed off a guessed phase land 360
+		// degrees away from where they were intended about half the time, then get skipped or
+		// doubled when the phase corrects. Batch fires each 360 degree pair together, so it
+		// delivers the same fuel to every cylinder regardless of which way the phase guess went.
+		if (missingPhaseInfoForSequential && willGetSequentialInfoLater) {
+			return IM_BATCH;
+		}
+	}
+#endif /* EFI_SHAFT_POSITION_INPUT */
+
+	return mode;
 }
 
 /**
@@ -469,50 +463,43 @@ injection_mode_e getCurrentInjectionMode() {
 void Engine::periodicFastCallback() {
 	ScopePerf pc(PE::EnginePeriodicFastCallback);
 
-#if EFI_MAP_AVERAGING
-	refreshMapAveragingPreCalc();
-#endif
-
 	engineState.periodicFastCallback();
 
-	tachUpdate();
-	speedoUpdate();
-
-	engine->engineModules.apply_all([](auto & m) { m.onFastCallback(); });
+	engineModules.apply_all([](auto& m) { m.onFastCallback(); });
 }
 
-EngineRotationState * getEngineRotationState() {
+EngineRotationState* getEngineRotationState() {
 	return &engine->rpmCalculator;
 }
 
-EngineState * getEngineState() {
+EngineState* getEngineState() {
 	return &engine->engineState;
 }
 
-TunerStudioOutputChannels *getTunerStudioOutputChannels() {
+TunerStudioOutputChannels* getTunerStudioOutputChannels() {
 	return &engine->outputChannels;
 }
 
-ExecutorInterface *getExecutorInterface() {
-	return &engine->executor;
+Scheduler* getScheduler() {
+	return &engine->scheduler;
 }
 
 #if EFI_SHAFT_POSITION_INPUT
-TriggerCentral * getTriggerCentral() {
+TriggerCentral* getTriggerCentral() {
 	return &engine->triggerCentral;
 }
 #endif // EFI_SHAFT_POSITION_INPUT
 
-LimpManager * getLimpManager() {
+LimpManager* getLimpManager() {
 	return &engine->module<LimpManager>().unmock();
 }
 
 #if EFI_ENGINE_CONTROL
-FuelSchedule *getFuelSchedule() {
+FuelSchedule* getFuelSchedule() {
 	return &engine->injectionEvents;
 }
 
-IgnitionEventList *getIgnitionEvents() {
+IgnitionEventList* getIgnitionEvents() {
 	return &engine->ignitionEvents;
 }
 #endif // EFI_ENGINE_CONTROL

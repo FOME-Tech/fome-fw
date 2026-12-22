@@ -16,12 +16,11 @@
 
 extern EnginePins enginePins;
 
-class EngineTestHelperBase
-{
+class EngineTestHelperBase {
 public:
 	// we have the base method and base constructor in order to better control order if initialization
 	// base constructor contains things which need to be executed first
-	EngineTestHelperBase(Engine * eng, engine_configuration_s * config, persistent_config_s * pers);
+	EngineTestHelperBase(Engine* eng, engine_configuration_s* config, persistent_config_s* pers);
 	~EngineTestHelperBase();
 };
 
@@ -33,18 +32,17 @@ public:
 	explicit EngineTestHelper(engine_type_e engineType);
 	EngineTestHelper(engine_type_e engineType, const std::unordered_map<SensorType, float>& sensorValues);
 	EngineTestHelper(engine_type_e engineType, configuration_callback_t boardCallback);
-	EngineTestHelper(engine_type_e engineType, configuration_callback_t boardCallback, const std::unordered_map<SensorType, float>& sensorValues);
+	EngineTestHelper(
+			engine_type_e engineType,
+			configuration_callback_t boardCallback,
+			const std::unordered_map<SensorType, float>& sensorValues);
 	~EngineTestHelper();
 
-    float angleToTimeUs(angle_t angle) {
-        return angle * engine.rpmCalculator.oneDegreeUs;
-    }
+	float angleToTimeUs(angle_t angle) {
+		return angle * engine.rpmCalculator.oneDegreeUs;
+	}
 
-    float angleToTimeMs(angle_t angle) {
-        return US2MS(angleToTimeUs(angle));
-    }
-
-	warningBuffer_t *recentWarnings();
+	warningBuffer_t* recentWarnings();
 	int getWarningCounter();
 
 	void applyTriggerWaveform();
@@ -65,7 +63,6 @@ public:
 	void smartFireFall(float delayMs);
 	void moveTimeForwardAndInvokeEventsUs(int deltaTimeUs);
 	void setTimeAndInvokeEventsUs(int timeNowUs);
-	void executeUntil(int timeUs);
 	void moveTimeForwardAndInvokeEventsSec(int deltaTimeSeconds);
 	/**
 	 * both Rise and Fall
@@ -89,21 +86,16 @@ public:
 	 */
 	void clearQueue();
 
-	scheduling_s * assertEvent5(const char *msg, int index, void *callback, efitimeus_t expectedTimestamp);
-	scheduling_s * assertScheduling(const char *msg, int index, scheduling_s *expected, void *callback, efitimeus_t expectedTimestamp);
+	scheduling_s* assertEvent5(const char* msg, int index, void* callback, efitimeus_t expectedTimestamp);
+	scheduling_s*
+	assertScheduling(const char* msg, int index, scheduling_s* expected, void* callback, efitimeus_t expectedTimestamp);
 
-	const AngleBasedEvent* assertTriggerEvent(const char *msg, int index, AngleBasedEvent *expected, void *callback, angle_t enginePhase);
-
-	void assertEvent(const char *msg, int index, void *callback, efitimeus_t momentX, InjectionEvent *event);
-	void assertInjectorUpEvent(const char *msg, int eventIndex, efitimeus_t momentX, long injectorIndex);
-	void assertInjectorDownEvent(const char *msg, int eventIndex, efitimeus_t momentX, long injectorIndex);
-	// todo: open question if this is worth a helper method or should be inlined?
-	void assertRpm(int expectedRpm, const char *msg = "RPM");
+	const AngleBasedEvent*
+	assertTriggerEvent(const char* msg, int index, AngleBasedEvent* expected, void* callback, angle_t enginePhase);
 
 	int executeActions();
 	void moveTimeForwardMs(float deltaTimeMs);
 	void moveTimeForwardSec(float deltaTimeSec);
-	efitimeus_t getTimeNowUs();
 
 	Engine engine;
 	persistent_config_s persistentConfig;
@@ -111,10 +103,15 @@ public:
 	std::unique_ptr<::testing::NiceMock<MockAirmass>> mockAirmass;
 
 private:
-	void writeEvents(const char *fileName);
+	void writeEvents(const char* fileName);
 };
 
-void setupSimpleTestEngineWithMafAndTT_ONE_trigger(EngineTestHelper *eth, injection_mode_e injMode = IM_BATCH);
-void setupSimpleTestEngineWithMaf(EngineTestHelper *eth, injection_mode_e injectionMode, trigger_type_e trigger);
+void setupSimpleTestEngineWithMafAndTT_ONE_trigger(EngineTestHelper* eth, injection_mode_e injMode = IM_BATCH);
+void setupSimpleTestEngineWithMaf(EngineTestHelper* eth, injection_mode_e injectionMode, trigger_type_e trigger);
+
+// Cylinder count is derived from the firing order (there is no cylinder count config field).
+// This picks a canonical firing order for the requested count and refreshes the cached
+// EngineState::cylinderCount so tests can configure an N-cylinder engine in one call.
+void setCylinderCount(int cylinderCount);
 
 void setVerboseTrigger(bool isEnabled);

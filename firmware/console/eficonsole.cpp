@@ -23,17 +23,12 @@
 
 #include "pch.h"
 
-
 #include "eficonsole.h"
 #include "console_io.h"
 #include "gitversion.h"
 
 static void testCritical() {
 	chDbgCheck(0);
-}
-
-static void myerror() {
-	firmwareError(ObdCode::CUSTOM_ERR_TEST_ERROR, "firmwareError: %d", getRusEfiVersion());
 }
 
 static void sayHello() {
@@ -56,19 +51,13 @@ static void sayHello() {
 	efiPrintf("hellenBoardId=%d", engine->engineState.hellenBoardId);
 
 #if defined(STM32F4) || defined(STM32F7) || defined(STM32H7)
-	uint32_t *uid = ((uint32_t *)UID_BASE);
-	efiPrintf("UID=%x %x %x", uid[0], uid[1], uid[2]);
-
-	efiPrintf("can read 0x20000010 %d", ramReadProbe((const char *)0x20000010));
-	efiPrintf("can read 0x20020010 %d", ramReadProbe((const char *)0x20020010));
-	efiPrintf("can read 0x20070010 %d", ramReadProbe((const char *)0x20070010));
 
 #if defined(STM32F4)
 	efiPrintf("isStm32F42x %s", boolToString(isStm32F42x()));
 #endif // STM32F4
 
-#define 	TM_ID_GetFlashSize()    (*(__IO uint16_t *) (FLASHSIZE_BASE))
-#define MCU_REVISION_MASK  0xfff
+#define TM_ID_GetFlashSize() (*(__IO uint16_t*)(FLASHSIZE_BASE))
+#define MCU_REVISION_MASK 0xfff
 
 	int mcuRevision = DBGMCU->IDCODE & MCU_REVISION_MASK;
 
@@ -78,7 +67,7 @@ static void sayHello() {
 
 	int flashSize = TM_ID_GetFlashSize();
 	if (flashSize < MIN_FLASH_SIZE) {
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "Expected at least %dK of flash but found %dK", MIN_FLASH_SIZE, flashSize);
+		firmwareError("Expected at least %dK of flash but found %dK", MIN_FLASH_SIZE, flashSize);
 	}
 
 	// todo: bug, at the moment we report 1MB on dual-bank F7
@@ -91,20 +80,9 @@ static void sayHello() {
 	chThdSleepMilliseconds(5);
 }
 
-void validateStack(const char*msg, ObdCode code, int desiredStackUnusedSize) {
-#if CH_DBG_THREADS_PROFILING && CH_DBG_FILL_THREADS
-	int unusedStack = CountFreeStackSpace(chThdGetSelfX()->wabase);
-	if (unusedStack < desiredStackUnusedSize) {
-		warning(code, "Stack low on %s: %d", msg, unusedStack);
-	}
-#else
-	(void)msg; (void)code; (void)desiredStackUnusedSize;
-#endif
-}
-
-#if CH_DBG_THREADS_PROFILING && CH_DBG_FILL_THREADS
+#if CH_DBG_FILL_THREADS
 int CountFreeStackSpace(const void* wabase) {
-	const uint8_t* stackBase = reinterpret_cast<const uint8_t*>(wabase);
+	const uint8_t* stackBase = reinterpret_cast<const uint8_t*>(wabase) + PORT_GUARD_PAGE_SIZE;
 	const uint8_t* stackUsage = stackBase;
 
 	// thread stacks are filled with CH_DBG_STACK_FILL_VALUE
@@ -118,21 +96,21 @@ int CountFreeStackSpace(const void* wabase) {
 #endif
 
 /**
- * This methods prints all threads, their stack usage, and their total times
+ * This methods prints all threads and their stack usage
  */
 static void cmd_threads() {
-#if CH_DBG_THREADS_PROFILING && CH_DBG_FILL_THREADS
+#if CH_DBG_FILL_THREADS
 
 	thread_t* tp = chRegFirstThread();
 
-	efiPrintf("name\twabase\ttime\tfree stack");
+	efiPrintf("id\tname\twabase\tfree stack\tprio");
 
 	while (tp) {
 		int freeBytes = CountFreeStackSpace(tp->wabase);
-		efiPrintf("%s\t%08x\t%lu\t%d", tp->name, tp->wabase, tp->time, freeBytes);
+		efiPrintf("%d: %s\t%08x\t%d\t%ld", tp->threadId, tp->name, (unsigned int)tp->wabase, freeBytes, tp->realprio);
 
-		if (freeBytes < 100) {
-			firmwareError(ObdCode::OBD_PCM_Processor_Fault, "Ran out of stack on thread %s, %d bytes remain", tp->name, freeBytes);
+		if (freeBytes < 64) {
+			firmwareError("Ran out of stack on thread %s, %d bytes remain", tp->name, freeBytes);
 		}
 
 		tp = chRegNextThread(tp);
@@ -141,9 +119,9 @@ static void cmd_threads() {
 	int isrSpace = CountFreeStackSpace(reinterpret_cast<void*>(0x20000000));
 	efiPrintf("isr\t0\t0\t%d", isrSpace);
 
-#else // CH_DBG_THREADS_PROFILING && CH_DBG_FILL_THREADS
+#else // CH_DBG_FILL_THREADS
 
-  efiPrintf("CH_DBG_THREADS_PROFILING && CH_DBG_FILL_THREADS is not enabled");
+	efiPrintf("CH_DBG_FILL_THREADS is not enabled");
 
 #endif
 }
@@ -154,13 +132,10 @@ void initializeConsole() {
 	startConsole(&handleConsoleLine);
 
 	sayHello();
-	addConsoleAction("test", [](){ /* do nothing */});
+	addConsoleAction("test", []() { /* do nothing */ });
 	addConsoleAction("hello", sayHello);
-#if EFI_HAS_RESET
-	addConsoleAction("reset", scheduleReset);
-#endif
 
 	addConsoleAction("critical", testCritical);
-	addConsoleAction("error", myerror);
+	addConsoleAction("error", []() { firmwareError("firmwareError: %d", getRusEfiVersion()); });
 	addConsoleAction("threadsinfo", cmd_threads);
 }

@@ -14,7 +14,6 @@
 #include "efi_scaled_channel.h"
 #include "output_channels_generated.h"
 
-
 /**
  * todo https://github.com/rusefi/rusefi/issues/197
  * three locations have to be changed manually
@@ -24,8 +23,7 @@
  * 4) static constexpr LogField fields[] SD card logging
  *
  * see also [OutputChannels] in tunerstudio.template.ini
- * see also TS_OUTPUT_SIZE in rusefi_config.txt
  */
-struct TunerStudioOutputChannels : output_channels_s { };
+struct TunerStudioOutputChannels : output_channels_s {};
 
-TunerStudioOutputChannels *getTunerStudioOutputChannels();
+TunerStudioOutputChannels* getTunerStudioOutputChannels();

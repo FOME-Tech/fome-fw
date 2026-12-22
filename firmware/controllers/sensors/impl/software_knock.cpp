@@ -4,110 +4,36 @@
 #include "thread_controller.h"
 #include "knock_logic.h"
 #include "software_knock.h"
+#include "knock_spectrum.h"
 
 #if EFI_SOFTWARE_KNOCK
 
 #include "knock_config.h"
 #include "ch.hpp"
 
-static NO_CACHE adcsample_t sampleBuffer[2000];
-static int8_t currentCylinderNumber = 0;
-static efitick_t lastKnockSampleTime = 0;
+static uint8_t currentCylinderNumber = 0;
+static uint8_t currentChannelIdx = 0;
+static efitick_t lastKnockSampleTime;
+static efitick_t lastKnockCompleteTime;
 static Biquad knockFilter;
 
-static volatile bool knockIsSampling = false;
-static volatile bool knockNeedsProcess = false;
-static volatile size_t sampleCount = 0;
+static bool knockNeedsProcess = false;
+static size_t sampleCount = 0;
 
-chibios_rt::BinarySemaphore knockSem(/* taken =*/ true);
+chibios_rt::BinarySemaphore knockSem(/* taken =*/true);
 
-static void completionCallback(ADCDriver* adcp) {
-	if (adcp->state == ADC_COMPLETE) {
-		knockNeedsProcess = true;
+static NamedOutputPin knockSnifferPin("knock window", "kn");
 
-		// Notify the processing thread that it's time to process this sample
-		chSysLockFromISR();
-		knockSem.signalI();
-		chSysUnlockFromISR();
-	}
-}
+void onKnockSamplingComplete() {
+	lastKnockCompleteTime = getTimeNowNt();
+	knockSnifferPin.setLow();
 
-static void errorCallback(ADCDriver*, adcerror_t) {
-}
+	knockNeedsProcess = true;
 
-static const uint32_t smpr1 = 
-	ADC_SMPR1_SMP_AN10(KNOCK_SAMPLE_TIME) |
-	ADC_SMPR1_SMP_AN11(KNOCK_SAMPLE_TIME) |
-	ADC_SMPR1_SMP_AN12(KNOCK_SAMPLE_TIME) |
-	ADC_SMPR1_SMP_AN13(KNOCK_SAMPLE_TIME) |
-	ADC_SMPR1_SMP_AN14(KNOCK_SAMPLE_TIME) |
-	ADC_SMPR1_SMP_AN15(KNOCK_SAMPLE_TIME);
-
-static const uint32_t smpr2 =
-	ADC_SMPR2_SMP_AN0(KNOCK_SAMPLE_TIME) |
-	ADC_SMPR2_SMP_AN1(KNOCK_SAMPLE_TIME) |
-	ADC_SMPR2_SMP_AN2(KNOCK_SAMPLE_TIME) |
-	ADC_SMPR2_SMP_AN3(KNOCK_SAMPLE_TIME) |
-	ADC_SMPR2_SMP_AN4(KNOCK_SAMPLE_TIME) |
-	ADC_SMPR2_SMP_AN5(KNOCK_SAMPLE_TIME) |
-	ADC_SMPR2_SMP_AN6(KNOCK_SAMPLE_TIME) |
-	ADC_SMPR2_SMP_AN7(KNOCK_SAMPLE_TIME) |
-	ADC_SMPR2_SMP_AN8(KNOCK_SAMPLE_TIME) |
-	ADC_SMPR2_SMP_AN9(KNOCK_SAMPLE_TIME);
-
-static const ADCConversionGroup adcConvGroupCh1 = {
-	.circular = FALSE,
-	.num_channels = 1,
-	.end_cb = &completionCallback,
-	.error_cb = &errorCallback,
-	.cr1 = 0,
-	.cr2 = ADC_CR2_SWSTART,
-	// sample times for channels 10...18
-	.smpr1 = smpr1,
-	// sample times for channels 0...9
-	.smpr2 = smpr2,
-
-	.htr = 0,
-	.ltr = 0,
-
-	.sqr1 = 0,
-	.sqr2 = 0,
-	.sqr3 = ADC_SQR3_SQ1_N(KNOCK_ADC_CH1)
-};
-
-// Not all boards have a second channel - configure it if it exists
-#if KNOCK_HAS_CH2
-static const ADCConversionGroup adcConvGroupCh2 = {
-	.circular = FALSE,
-	.num_channels = 1,
-	.end_cb = &completionCallback,
-	.error_cb = &errorCallback,
-	.cr1 = 0,
-	.cr2 = ADC_CR2_SWSTART,
-	// sample times for channels 10...18
-	.smpr1 = smpr1,
-	// sample times for channels 0...9
-	.smpr2 = smpr2,
-
-	.htr = 0,
-	.ltr = 0,
-
-	.sqr1 = 0,
-	.sqr2 = 0,
-	.sqr3 = ADC_SQR3_SQ1_N(KNOCK_ADC_CH2)
-};
-#endif // KNOCK_HAS_CH2
-
-static const ADCConversionGroup* getConversionGroup(uint8_t channelIdx) {
-#if KNOCK_HAS_CH2
-	if (channelIdx == 1) {
-		return &adcConvGroupCh2;
-	}
-#else
-	(void)channelIdx;
-#endif // KNOCK_HAS_CH2
-
-	return &adcConvGroupCh1;
+	// Notify the processing thread that it's time to process this sample
+	chSysLockFromISR();
+	knockSem.signalI();
+	chSysUnlockFromISR();
 }
 
 void onStartKnockSampling(uint8_t cylinderNumber, float samplingSeconds, uint8_t channelIdx) {
@@ -115,10 +41,10 @@ void onStartKnockSampling(uint8_t cylinderNumber, float samplingSeconds, uint8_t
 		return;
 	}
 
-	// Cancel if ADC isn't ready
-	if (!((KNOCK_ADC.state == ADC_READY) ||
-			(KNOCK_ADC.state == ADC_COMPLETE) ||
-			(KNOCK_ADC.state == ADC_ERROR))) {
+	// Cancel if ADC isn't ready: the states adcStartConversionI() accepts. Not ADC_COMPLETE: that only lasts while
+	// the driver runs the end callback, and the scheduling timer that fires sparks (and calls this) can preempt the
+	// ADC's DMA interrupt right there. Starting then fails a ChibiOS assertion, which halts the ECU.
+	if (!((KNOCK_ADC.state == ADC_READY) || (KNOCK_ADC.state == ADC_ERROR))) {
 		return;
 	}
 
@@ -129,37 +55,104 @@ void onStartKnockSampling(uint8_t cylinderNumber, float samplingSeconds, uint8_t
 
 	// Convert sampling time to number of samples
 	constexpr int sampleRate = KNOCK_SAMPLE_RATE;
-	sampleCount = 0xFFFFFFFE & static_cast<size_t>(clampF(100, samplingSeconds * sampleRate, efi::size(sampleBuffer)));
+	sampleCount =
+			0xFFFFFFFE &
+			static_cast<size_t>(std::clamp<float>(samplingSeconds * sampleRate, 100, efi::size(knockSampleBuffer)));
 
 	// Select the appropriate conversion group - it will differ depending on which sensor this cylinder should listen on
-	auto conversionGroup = getConversionGroup(channelIdx);
+	auto conversionGroup = getKnockConversionGroup(channelIdx);
 
 	// Stash the current cylinder's number so we can store the result appropriately
 	currentCylinderNumber = cylinderNumber;
+	currentChannelIdx = channelIdx;
 
-	adcStartConversionI(&KNOCK_ADC, conversionGroup, sampleBuffer, sampleCount);
+	// knocksample_t may be narrower than adcsample_t, see software_knock.h
+	adcStartConversionI(&KNOCK_ADC, conversionGroup, reinterpret_cast<adcsample_t*>(knockSampleBuffer), sampleCount);
 	lastKnockSampleTime = getTimeNowNt();
+	knockSnifferPin.setHigh();
 }
 
-class KnockThread : public ThreadController<256> {
+// The FFT needs more stack
+static constexpr int knockStackSize = EFI_KNOCK_SPECTRUM ? 1024 : 512;
+
+class KnockThread : public ThreadController<knockStackSize> {
 public:
-	KnockThread() : ThreadController("knock", PRIO_KNOCK_PROCESS) {}
+	KnockThread()
+		: ThreadController("knock", PRIO_KNOCK_PROCESS) {}
 	void ThreadTask() override;
 };
 
 static CCM_OPTIONAL KnockThread kt;
 
-void initSoftwareKnock() {
-	if (engineConfiguration->enableSoftwareKnock) {
-		knockFilter.configureBandpass(KNOCK_SAMPLE_RATE, 1000 * engineConfiguration->knockBandCustom, 3);
-		adcStart(&KNOCK_ADC, nullptr);
+// Knock filter center frequency the configuration wants, 0 for none. The knock thread applies it at the
+// start of an event (appliedFilterHz), so the coefficients never change in the middle of filtering.
+static float wantedFilterHz = 0;
+static float appliedFilterHz = 0;
+static bool knockPinsSet = false;
 
+static float getWantedFilterHz() {
+	if (!engineConfiguration->enableSoftwareKnock) {
+		return 0;
+	}
+
+	float freqKhz;
+
+	if (engineConfiguration->knockBandCustom != 0) {
+		freqKhz = engineConfiguration->knockBandCustom;
+
+		// A center frequency this far below the sample rate can't be represented by the filter
+		if (1000 * freqKhz < KNOCK_SAMPLE_RATE / 1000.0f) {
+			firmwareError("Invalid knock band frequency: %.2f khz", freqKhz);
+			return 0;
+		}
+	} else {
+		float bore = engineConfiguration->cylinderBore;
+
+		if (bore == 0) {
+			efiPrintf("Knock sense disabled due to invalid freq/bore");
+			return 0;
+		}
+
+		if (bore < 10 || bore > 200) {
+			firmwareError("Invalid knock cylinder bore: %.1f", bore);
+			return 0;
+		}
+
+		// derived from https://phormula.com/knock-frequency-calculator/
+		freqKhz = 1140.0f / bore;
+	}
+
+	return 1000 * freqKhz;
+}
+
+void startSoftwareKnock(bool /*isStartup*/) {
+	float filterHz = getWantedFilterHz();
+
+	// Nothing to do unless the filter changes. Starts at 0, which needs nothing.
+	if (filterHz == wantedFilterHz) {
+		return;
+	}
+
+	wantedFilterHz = filterHz;
+
+	// Sampling checks enableSoftwareKnock itself, so turning it off needs nothing more here
+	if (filterHz == 0) {
+		return;
+	}
+
+	efiPrintf("Knock sense configuring filter with frequency %.2f khz", filterHz / 1000);
+
+	// The knock inputs are fixed by the board: set them up once, and keep them
+	if (!knockPinsSet) {
 		efiSetPadMode("knock ch1", KNOCK_PIN_CH1, PAL_MODE_INPUT_ANALOG);
-#if KNOCK_HAS_CH2		
+#if KNOCK_HAS_CH2
 		efiSetPadMode("knock ch2", KNOCK_PIN_CH2, PAL_MODE_INPUT_ANALOG);
 #endif
-		kt.start();
+		knockPinsSet = true;
 	}
+
+	// Only starts it the first time
+	kt.startThread();
 }
 
 static void processLastKnockEvent() {
@@ -169,12 +162,38 @@ static void processLastKnockEvent() {
 
 	float sumSq = 0;
 
-	constexpr float vcc = 3.3f;
+	float vcc = ADC_VCC;
 
 	// Ratio in units of volts per ADC count
-	constexpr float ratio = vcc / 4095.0f;
+	float ratio = vcc / ADC_MAX_VALUE;
 
 	size_t localCount = sampleCount;
+
+	// Check that the ADC really samples at the rate everything here assumes. The time is from just after starting to
+	// the end of the last sample, which leaves it a few microseconds short of the real time, in a window of at least
+	// 100 samples.
+	float sampleTimeUs = NT2US(lastKnockCompleteTime - lastKnockSampleTime);
+	float measuredSampleRate = sampleTimeUs > 0 ? localCount / sampleTimeUs * 1e6f : 0;
+	if (std::abs(measuredSampleRate - KNOCK_SAMPLE_RATE) > 0.05f * KNOCK_SAMPLE_RATE) {
+		warning(ObdCode::CUSTOM_OBD_KNOCK_PROCESSOR,
+				"Knock ADC sampled at %.0f Hz, expected %d Hz",
+				measuredSampleRate,
+				static_cast<int>(KNOCK_SAMPLE_RATE));
+	}
+
+	// Follow a filter frequency change from a burn, between events
+	float filterHz = wantedFilterHz;
+
+	if (filterHz == 0) {
+		// Knock sense was turned off, or has no valid frequency
+		knockNeedsProcess = false;
+		return;
+	}
+
+	if (filterHz != appliedFilterHz) {
+		knockFilter.configureBandpass(KNOCK_SAMPLE_RATE, filterHz, 3);
+		appliedFilterHz = filterHz;
+	}
 
 	// Prepare the steady state at vcc/2 so that there isn't a step
 	// when samples begin
@@ -182,18 +201,12 @@ static void processLastKnockEvent() {
 
 	// Compute the sum of squares
 	for (size_t i = 0; i < localCount; i++) {
-		float volts = ratio * sampleBuffer[i];
+		float volts = ratio * knockSampleBuffer[i];
 
 		float filtered = knockFilter.filter(volts);
 
 		sumSq += filtered * filtered;
 	}
-
-	// take a local copy
-	auto lastKnockTime = lastKnockSampleTime;
-
-	// We're done with inspecting the buffer, another sample can be taken
-	knockNeedsProcess = false;
 
 	// mean of squares (not yet root)
 	float meanSquares = sumSq / localCount;
@@ -202,9 +215,29 @@ static void processLastKnockEvent() {
 	float db = 10 * log10(meanSquares);
 
 	// clamp to reasonable range
-	db = clampF(-100, db, 100);
+	db = std::clamp<float>(db, -100, 100);
 
-	engine->module<KnockController>()->onKnockSenseCompleted(currentCylinderNumber, db, lastKnockTime);
+	[[maybe_unused]] bool isKnock = engine->module<KnockController>()->onKnockSenseCompleted(
+			currentCylinderNumber, currentChannelIdx, db, lastKnockSampleTime);
+
+#if EFI_KNOCK_SPECTRUM
+	// This holds on to the buffer for longer, so at high RPM the next event may be skipped. That's only once per
+	// spectrum the console asks for, so detection barely notices.
+	if (getKnockSpectrum().isWanted(currentCylinderNumber)) {
+		KnockSpectrumHeader header{};
+		header.filterHz = filterHz;
+		header.rpm = Sensor::getOrZero(SensorType::Rpm);
+		header.cylinder = currentCylinderNumber;
+		header.channel = currentChannelIdx;
+		header.isKnock = isKnock;
+		header.measuredSampleRateHz = measuredSampleRate;
+
+		getKnockSpectrum().process(knockSampleBuffer, localCount, ratio, KNOCK_SAMPLE_RATE, header);
+	}
+#endif // EFI_KNOCK_SPECTRUM
+
+	// We're done with the buffer (and the details of this event), another sample can be taken
+	knockNeedsProcess = false;
 }
 
 void KnockThread::ThreadTask() {

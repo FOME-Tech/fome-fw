@@ -5,10 +5,8 @@ UTILSRC = \
 
 UTILSRC_CPP = \
 	$(UTIL_DIR)/efitime.cpp \
-	$(UTIL_DIR)/containers/listener_array.cpp \
 	$(UTIL_DIR)/containers/local_version_holder.cpp \
 	$(UTIL_DIR)/math/biquad.cpp \
-	$(UTIL_DIR)/math/error_accumulator.cpp \
 	$(UTIL_DIR)/math/efi_pid.cpp \
 	$(UTIL_DIR)/math/interpolation.cpp \
 	$(PROJECT_DIR)/util/datalogging.cpp \
@@ -17,6 +15,7 @@ UTILSRC_CPP = \
 	$(PROJECT_DIR)/util/efilib.cpp \
 	$(PROJECT_DIR)/util/timer.cpp \
 	$(UTIL_DIR)/os_util.cpp \
+	$(UTIL_DIR)/crc_accelerator.cpp \
 	
 	
 UTIL_INC = \

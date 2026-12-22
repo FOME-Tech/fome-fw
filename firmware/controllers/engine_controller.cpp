@@ -23,151 +23,82 @@
 
 #include "pch.h"
 
-
 #include "trigger_central.h"
 #include "script_impl.h"
 #include "idle_thread.h"
-#include "advance_map.h"
 #include "main_trigger_callback.h"
 #include "flash_main.h"
 #include "bench_test.h"
 #include "electronic_throttle.h"
-#include "map_averaging.h"
 #include "high_pressure_fuel_pump.h"
-#include "malfunction_central.h"
 #include "malfunction_indicator.h"
 #include "speed_density.h"
+#include "cpu_usage.h"
 #include "local_version_holder.h"
 #include "alternator_controller.h"
 #include "fuel_math.h"
 #include "spark_logic.h"
-#include "accelerometer.h"
 #include "vvt.h"
 #include "boost_control.h"
+#include "fan_control.h"
 #include "launch_control.h"
-#include "tachometer.h"
-#include "speedometer.h"
 #include "gppwm.h"
-#include "date_stamp.h"
-#include "buttonshift.h"
+#include "gitversion.h"
 #include "start_stop.h"
-#include "dynoview.h"
 #include "vr_pwm.h"
 #include "adc_subscription.h"
-
-#if EFI_SENSOR_CHART
-#include "sensor_chart.h"
-#endif /* EFI_SENSOR_CHART */
+#include "config_steps.h"
 
 #if EFI_TUNER_STUDIO
 #include "tunerstudio.h"
 #endif /* EFI_TUNER_STUDIO */
 
-#if EFI_LOGIC_ANALYZER
-#include "logic_analyzer.h"
-#endif /* EFI_LOGIC_ANALYZER */
-
-#if HAL_USE_ADC
-#include "AdcConfiguration.h"
-#endif /* HAL_USE_ADC */
-
-#include "periodic_task.h"
-
-
-#if ! EFI_UNIT_TEST
-#include "init.h"
-#endif /* EFI_UNIT_TEST */
-
-#if EFI_PROD_CODE
-#include "pwm_tester.h"
-#endif /* EFI_PROD_CODE */
+#if EFI_USB_SERIAL
+#include "usbconsole.h"
+#endif // EFI_USB_SERIAL
 
 #if !EFI_UNIT_TEST
+#include "init.h"
 
 /**
- * Would love to pass reference to configuration object into constructor but C++ does allow attributes after parenthesized initializer
+ * Would love to pass reference to configuration object into constructor but C++ does allow attributes after
+ * parenthesized initializer
  */
 Engine ___engine CCM_OPTIONAL;
 
 #else // EFI_UNIT_TEST
 
-Engine * engine;
+Engine* engine;
 
 #endif /* EFI_UNIT_TEST */
-
 
 void initDataStructures() {
 #if EFI_ENGINE_CONTROL
 	initFuelMap();
-	initSpeedDensity();
 #endif // EFI_ENGINE_CONTROL
 }
 
-#if !EFI_UNIT_TEST
-
-static void doPeriodicSlowCallback();
-
-class PeriodicFastController : public PeriodicTimerController {
-	void PeriodicTask() override {
-		engine->periodicFastCallback();
-	}
-
-	int getPeriodMs() override {
-		return FAST_CALLBACK_PERIOD_MS;
-	}
-};
-
-class PeriodicSlowController : public PeriodicTimerController {
-	void PeriodicTask() override {
-		doPeriodicSlowCallback();
-	}
-
-	int getPeriodMs() override {
-		// no reason to have this configurable, looks like everyone is happy with 20Hz
-		return SLOW_CALLBACK_PERIOD_MS;
-	}
-};
-
-static PeriodicFastController fastController;
-static PeriodicSlowController slowController;
-
-class EngineStateBlinkingTask : public PeriodicTimerController {
-	int getPeriodMs() override {
-		return 50;
-	}
-
-	void PeriodicTask() override {
-#if EFI_SHAFT_POSITION_INPUT
-		bool is_running = engine->rpmCalculator.isRunning();
-#else
-		bool is_running = false;
-#endif /* EFI_SHAFT_POSITION_INPUT */
-
-		if (is_running) {
-			// blink in running mode
-			enginePins.runningLedPin.toggle();
-		} else {
-			int is_cranking = engine->rpmCalculator.isCranking();
-			enginePins.runningLedPin.setValue(is_cranking);
-		}
-	}
-};
-
-static EngineStateBlinkingTask engineStateBlinkingTask;
-
 static void resetAccel() {
-	engine->tpsAccelEnrichment.resetAE();
+	engine->module<TpsAccelEnrichment>()->resetAE();
 
-	for (size_t i = 0; i < efi::size(engine->injectionEvents.elements); i++)
-	{
+	for (size_t i = 0; i < efi::size(engine->injectionEvents.elements); i++) {
 		engine->injectionEvents.elements[i].getWallFuel().resetWF();
 	}
 }
 
-static void doPeriodicSlowCallback() {
-#if EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT
-	efiAssertVoid(ObdCode::CUSTOM_ERR_6661, getCurrentRemainingStack() > 64, "lowStckOnEv");
+void doPeriodicSlowCallback() {
+	ScopePerf perf(PE::EnginePeriodicSlowCallback);
 
+	{
+		// Slow callback runs at 20 Hz; sample CPU usage every 5 ticks (0.25 s).
+		static uint8_t cpuUsageDivider = 0;
+		if (++cpuUsageDivider >= 5) {
+			cpuUsageDivider = 0;
+			engine->outputChannels.cpuUsage = cpuUsageSampleAndReset();
+		}
+	}
+
+#if EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT
 	slowStartStopButtonCallback();
 
 	engine->rpmCalculator.onSlowCallback();
@@ -188,36 +119,15 @@ static void doPeriodicSlowCallback() {
 		resetAccel();
 	}
 
-	if (engine->versionForConfigurationListeners.isOld(engine->getGlobalConfigurationVersion())) {
-		updateAccelParameters();
-	}
-
 	engine->periodicSlowCallback();
 #else /* if EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT */
-	#if EFI_INTERNAL_FLASH
-		writeToFlashIfPending();
-	#endif /* EFI_INTERNAL_FLASH */
+#if EFI_INTERNAL_FLASH
+	writeToFlashIfPending();
+#endif /* EFI_INTERNAL_FLASH */
 #endif /* if EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT */
-
-#if EFI_TCU
-	if (engineConfiguration->tcuEnabled && engineConfiguration->gearControllerMode != GearControllerMode::None) {
-		if (engine->gearController == NULL) {
-			initGearController();
-		} else if (engine->gearController->getMode() != engineConfiguration->gearControllerMode) {
-			initGearController();
-		}
-		engine->gearController->update();
-	}
-#endif
-
 }
 
-void initPeriodicEvents() {
-	slowController.start();
-	fastController.start();
-}
-
-char * getPinNameByAdcChannel(const char *msg, adc_channel_e hwChannel, char *buffer) {
+char* getPinNameByAdcChannel(const char* msg, adc_channel_e hwChannel, char* buffer) {
 #if HAL_USE_ADC
 	if (!isAdcChannelValid(hwChannel)) {
 		strcpy(buffer, "NONE");
@@ -231,10 +141,6 @@ char * getPinNameByAdcChannel(const char *msg, adc_channel_e hwChannel, char *bu
 	return buffer;
 }
 
-#if HAL_USE_ADC
-extern AdcDevice fastAdc;
-#endif /* HAL_USE_ADC */
-
 static void printSensorInfo() {
 #if HAL_USE_ADC
 	// Print info about analog mappings
@@ -245,177 +151,106 @@ static void printSensorInfo() {
 	Sensor::showAllSensorInfo();
 }
 
-#define isOutOfBounds(offset) ((offset<0) || (offset) >= (int) sizeof(engine_configuration_s))
-
-static void getShort(int offset) {
-	if (isOutOfBounds(offset))
-		return;
-	uint16_t *ptr = (uint16_t *) (&((char *) engineConfiguration)[offset]);
-	uint16_t value = *ptr;
-	/**
-	 * this response is part of rusEfi console API
-	 */
-	efiPrintf("short%s%d is %d", CONSOLE_DATA_PROTOCOL_TAG, offset, value);
+void LedBlinkingTask::onSlowCallback() {
+	updateRunningLed();
+	updateWarningLed();
+	updateCommsLed();
+	updateErrorLed();
 }
 
-static void getByte(int offset) {
-	if (isOutOfBounds(offset))
-		return;
-	uint8_t *ptr = (uint8_t *) (&((char *) engineConfiguration)[offset]);
-	uint8_t value = *ptr;
-	/**
-	 * this response is part of rusEfi console API
-	 */
-	efiPrintf("byte%s%d is %d", CONSOLE_DATA_PROTOCOL_TAG, offset, value);
-}
+void LedBlinkingTask::updateRunningLed() {
+#if EFI_SHAFT_POSITION_INPUT
+	bool is_running = engine->rpmCalculator.isRunning();
+#else
+	bool is_running = false;
+#endif /* EFI_SHAFT_POSITION_INPUT */
 
-static void setBit(const char *offsetStr, const char *bitStr, const char *valueStr) {
-	int offset = atoi(offsetStr);
-	if (absI(offset) == absI(ATOI_ERROR_CODE)) {
-		efiPrintf("invalid offset [%s]", offsetStr);
-		return;
+	// Running -> flashing
+	// Stopped -> off
+	// Cranking -> on
+
+	if (is_running) {
+		// blink in running mode
+		enginePins.runningLedPin.toggle();
+	} else {
+		bool is_cranking = engine->rpmCalculator.isCranking();
+		enginePins.runningLedPin.setValue(is_cranking);
 	}
-	if (isOutOfBounds(offset)) {
-		return;
+}
+
+void LedBlinkingTask::updateWarningLed() {
+	bool warnLedState = Sensor::getOrZero(SensorType::BatteryVoltage) < LOW_VBATT;
+
+#if EFI_ENGINE_CONTROL
+	// TODO: should this do something more intelligent?
+	// warnLedState |= isTriggerErrorNow();
+#endif
+
+	// todo: at the moment warning codes do not affect warning LED?!
+	enginePins.warningLedPin.setValue(warnLedState);
+}
+
+static std::atomic<bool> consoleByteArrived = false;
+
+void onDataArrived() {
+	consoleByteArrived.store(true);
+}
+
+void LedBlinkingTask::updateCommsLed() {
+	// USB unplugged (or no USB) -> off, blink on
+	// USB plugged in -> on, blink off
+	// Data transferring -> flashing
+
+	if (consoleByteArrived.exchange(false)) {
+		enginePins.communicationLedPin.toggle();
+	} else {
+		bool usbReady =
+#if EFI_USB_SERIAL
+				is_usb_serial_ready()
+#else
+				true
+#endif
+				;
+
+		// toggle the state 1/20 of the time so it blinks at you a little
+		bool ledState = usbReady ^ (m_commBlinkCounter >= 19);
+		enginePins.communicationLedPin.setValue(ledState);
+
+		if (m_commBlinkCounter == 0) {
+			m_commBlinkCounter = 20;
+		}
+
+		m_commBlinkCounter--;
 	}
-	int bit = atoi(bitStr);
-	if (absI(bit) == absI(ATOI_ERROR_CODE)) {
-		efiPrintf("invalid bit [%s]", bitStr);
-		return;
+}
+
+void LedBlinkingTask::updateErrorLed() {
+	if (hasFirmwareError()) {
+		if (m_errorBlinkCounter == 0) {
+			enginePins.errorLedPin.toggle();
+			m_errorBlinkCounter = 5;
+		}
+
+		m_errorBlinkCounter--;
 	}
-	int value = atoi(valueStr);
-	if (absI(value) == absI(ATOI_ERROR_CODE)) {
-		efiPrintf("invalid value [%s]", valueStr);
-		return;
-	}
-	int *ptr = (int *) (&((char *) engineConfiguration)[offset]);
-	*ptr ^= (-value ^ *ptr) & (1 << bit);
-	/**
-	 * this response is part of rusEfi console API
-	 */
-	efiPrintf("bit%s%d/%d is %d", CONSOLE_DATA_PROTOCOL_TAG, offset, bit, value);
-	incrementGlobalConfigurationVersion();
 }
-
-static void setShort(const int offset, const int value) {
-	if (isOutOfBounds(offset))
-		return;
-	uint16_t *ptr = (uint16_t *) (&((char *) engineConfiguration)[offset]);
-	*ptr = (uint16_t) value;
-	getShort(offset);
-	incrementGlobalConfigurationVersion();
-}
-
-static void setByte(const int offset, const int value) {
-	if (isOutOfBounds(offset))
-		return;
-	uint8_t *ptr = (uint8_t *) (&((char *) engineConfiguration)[offset]);
-	*ptr = (uint8_t) value;
-	getByte(offset);
-	incrementGlobalConfigurationVersion();
-}
-
-static void getBit(int offset, int bit) {
-	if (isOutOfBounds(offset))
-		return;
-	int *ptr = (int *) (&((char *) engineConfiguration)[offset]);
-	int value = (*ptr >> bit) & 1;
-	/**
-	 * this response is part of rusEfi console API
-	 */
-	efiPrintf("bit%s%d/%d is %d", CONSOLE_DATA_PROTOCOL_TAG, offset, bit, value);
-}
-
-static void getInt(int offset) {
-	if (isOutOfBounds(offset))
-		return;
-	int *ptr = (int *) (&((char *) engineConfiguration)[offset]);
-	int value = *ptr;
-	/**
-	 * this response is part of rusEfi console API
-	 */
-	efiPrintf("int%s%d is %d", CONSOLE_DATA_PROTOCOL_TAG, offset, value);
-}
-
-static void setInt(const int offset, const int value) {
-	if (isOutOfBounds(offset))
-		return;
-	int *ptr = (int *) (&((char *) engineConfiguration)[offset]);
-	*ptr = value;
-	getInt(offset);
-	incrementGlobalConfigurationVersion();
-}
-
-static void getFloat(int offset) {
-	if (isOutOfBounds(offset))
-		return;
-	float *ptr = (float *) (&((char *) engineConfiguration)[offset]);
-	float value = *ptr;
-	/**
-	 * this response is part of rusEfi console API
-	 */
-	efiPrintf("float%s%d is %.5f", CONSOLE_DATA_PROTOCOL_TAG, offset, value);
-}
-
-static void setFloat(const char *offsetStr, const char *valueStr) {
-	int offset = atoi(offsetStr);
-	if (absI(offset) == absI(ATOI_ERROR_CODE)) {
-		efiPrintf("invalid offset [%s]", offsetStr);
-		return;
-	}
-	if (isOutOfBounds(offset))
-		return;
-	float value = atoff(valueStr);
-	if (cisnan(value)) {
-		efiPrintf("invalid value [%s]", valueStr);
-		return;
-	}
-	float *ptr = (float *) (&((char *) engineConfiguration)[offset]);
-	*ptr = value;
-	getFloat(offset);
-	incrementGlobalConfigurationVersion();
-}
-
-static void initConfigActions() {
-	addConsoleActionSS("set_float", (VoidCharPtrCharPtr) setFloat);
-	addConsoleActionII("set_int", (VoidIntInt) setInt);
-	addConsoleActionII("set_short", (VoidIntInt) setShort);
-	addConsoleActionII("set_byte", (VoidIntInt) setByte);
-	addConsoleActionSSS("set_bit", setBit);
-
-	addConsoleActionI("get_float", getFloat);
-	addConsoleActionI("get_int", getInt);
-	addConsoleActionI("get_short", getShort);
-	addConsoleActionI("get_byte", getByte);
-	addConsoleActionII("get_bit", getBit);
-}
-#endif /* EFI_UNIT_TEST */
 
 // this method is used by real firmware and simulator and unit test
 void commonInitEngineController() {
-	initInterpolation();
-
 #if EFI_SIMULATOR || EFI_UNIT_TEST
 	printf("commonInitEngineController\n");
 #endif
 
-#if !EFI_UNIT_TEST
-	initConfigActions();
-#endif /* EFI_UNIT_TEST */
+	/**
+	 * The configuration sequence: configured sensors, tachometer, ... (config_steps.cpp).
+	 * A burn restarts these the same way. The output pins they drive start before them, in the
+	 * hardware phase.
+	 */
+	configStepsBoot(BootPhase::Controller);
 
 #if EFI_ENGINE_CONTROL
-	/**
-	 * This has to go after 'enginePins.startPins()' in order to
-	 * properly detect un-assigned output pins
-	 */
-	prepareOutputSignals();
-
 	engine->injectionEvents.addFuelEvents();
 #endif // EFI_ENGINE_CONTROL
-
-#if EFI_SENSOR_CHART
-	initSensorChart();
-#endif /* EFI_SENSOR_CHART */
 
 #if EFI_PROD_CODE || EFI_SIMULATOR
 	initSettings();
@@ -429,10 +264,6 @@ void commonInitEngineController() {
 	initBenchTest();
 #endif /* EFI_PROD_CODE && EFI_ENGINE_CONTROL */
 
-#if EFI_ALTERNATOR_CONTROL
-	initAlternatorCtrl();
-#endif /* EFI_ALTERNATOR_CONTROL */
-
 #if EFI_VVT_PID
 	initVvtActuators();
 #endif /* EFI_VVT_PID */
@@ -442,9 +273,9 @@ void commonInitEngineController() {
 #endif /* EFI_MALFUNCTION_INDICATOR */
 
 #if !EFI_UNIT_TEST
-	// This is tested independently - don't configure sensors for tests.
+	// Sensors built in to the board. This is tested independently - don't configure sensors for tests.
 	// This lets us selectively mock them for each test.
-	initNewSensors();
+	initFixedSensors();
 #endif /* EFI_UNIT_TEST */
 
 	initSensors();
@@ -453,53 +284,34 @@ void commonInitEngineController() {
 
 	initScriptImpl();
 
-	initGpPwm();
-
 #if EFI_IDLE_CONTROL
 	startIdleThread();
 #endif /* EFI_IDLE_CONTROL */
 
-#if EFI_TCU
-	initGearController();
-#endif
-
 	initButtonDebounce();
-	initStartStopButton();
 
 #if EFI_ELECTRONIC_THROTTLE_BODY
 	initElectronicThrottle();
 #endif /* EFI_ELECTRONIC_THROTTLE_BODY */
 
-#if EFI_MAP_AVERAGING
-	if (engineConfiguration->isMapAveragingEnabled) {
-		initMapAveraging();
-	}
-#endif /* EFI_MAP_AVERAGING */
-
-#if EFI_BOOST_CONTROL
-	initBoostCtrl();
-#endif /* EFI_BOOST_CONTROL */
-
 #if EFI_LAUNCH_CONTROL
 	initLaunchControl();
 #endif
 
-#if EFI_UNIT_TEST
 	engine->rpmCalculator.Register();
-#endif /* EFI_UNIT_TEST */
 
-	initTachometer();
-	initSpeedometer();
+	// Module configuration hooks and the like, now that the controllers are set up (config_steps.cpp)
+	configStepsBoot(BootPhase::Late);
 }
 
 // Returns false if there's an obvious problem with the loaded configuration
 bool validateConfig() {
-	if (engineConfiguration->cylindersCount > MAX_CYLINDER_COUNT) {
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "Invalid cylinder count: %d", engineConfiguration->cylindersCount);
+	if (getFiringOrderLength() > MAX_CYLINDER_COUNT) {
+		firmwareError("Invalid cylinder count: %d", getFiringOrderLength());
 		return false;
 	}
 
-	ensureArrayIsAscending("Batt Lag", engineConfiguration->injector.battLagCorrBins);
+	ensureArrayIsAscending("Injector deadtime", engineConfiguration->injector.battLagCorrBins);
 
 	// Fueling
 	{
@@ -520,8 +332,10 @@ bool validateConfig() {
 
 		ensureArrayIsAscendingOrDefault("TPS TPS RPM correction", config->tpsTspCorrValuesBins);
 
-		ensureArrayIsAscendingOrDefault("Staging Load", config->injectorStagingLoadBins);
-		ensureArrayIsAscendingOrDefault("Staging RPM", config->injectorStagingRpmBins);
+		if (engineConfiguration->enableStagedInjection) {
+			ensureArrayIsAscendingOrDefault("Staging Load", config->injectorStagingLoadBins);
+			ensureArrayIsAscendingOrDefault("Staging RPM", config->injectorStagingRpmBins);
+		}
 	}
 
 	// Ignition
@@ -530,6 +344,11 @@ bool validateConfig() {
 
 		ensureArrayIsAscending("Ignition load", config->ignitionLoadBins);
 		ensureArrayIsAscending("Ignition RPM", config->ignitionRpmBins);
+
+		if (engineConfiguration->enableTrailingSparks) {
+			ensureArrayIsAscending("Trailing spark load", config->trailingIgnitionLoadBins);
+			ensureArrayIsAscending("Trailing spark RPM", config->trailingIgnitionRpmBins);
+		}
 
 		ensureArrayIsAscending("Ignition CLT corr", config->cltTimingBins);
 
@@ -547,9 +366,19 @@ bool validateConfig() {
 	ensureArrayIsAscendingOrDefault("Script Curve 5", config->scriptCurve5Bins);
 	ensureArrayIsAscendingOrDefault("Script Curve 6", config->scriptCurve6Bins);
 
-// todo: huh? why does this not work on CI?	ensureArrayIsAscendingOrDefault("Dwell Correction Voltage", engineConfiguration->dwellVoltageCorrVoltBins);
+	// todo: huh? why does this not work on CI?	ensureArrayIsAscendingOrDefault("Dwell Correction Voltage",
+	// engineConfiguration->dwellVoltageCorrVoltBins);
 
-	ensureArrayIsAscending("MAF decoding", config->mafDecodingBins);
+	if (isAdcChannelValid(engineConfiguration->mafAdcChannel)) {
+		ensureArrayIsAscending("MAF transfer function", config->mafDecodingBins);
+
+		ensureArrayIsAscending("MAF trim load", config->mafTrimLoadBins);
+		ensureArrayIsAscending("MAF trim RPM", config->mafTrimRpmBins);
+	}
+
+	if (isAdcChannelValid(engineConfiguration->fuelLevelSensor)) {
+		ensureArrayIsAscending("Fuel level curve", config->fuelLevelBins);
+	}
 
 	// Cranking tables
 	ensureArrayIsAscending("Cranking fuel mult", config->crankingFuelBins);
@@ -559,32 +388,48 @@ bool validateConfig() {
 	// Idle tables
 	ensureArrayIsAscending("Idle target RPM", config->cltIdleRpmBins);
 	ensureArrayIsAscending("Idle warmup mult", config->cltIdleCorrBins);
-	ensureArrayIsAscendingOrDefault("Idle coasting RPM", config->iacCoastingRpmBins);
-	ensureArrayIsAscendingOrDefault("Idle VE RPM", config->idleVeRpmBins);
-	ensureArrayIsAscendingOrDefault("Idle VE Load", config->idleVeLoadBins);
-	ensureArrayIsAscendingOrDefault("Idle timing", config->idleAdvanceBins);
 
-	for (size_t index = 0; index < efi::size(engineConfiguration->vrThreshold); index++) {
-		auto& cfg = engineConfiguration->vrThreshold[index];
+	if (engineConfiguration->useIacTableForCoasting) {
+		ensureArrayIsAscendingOrDefault("Idle coasting RPM", config->iacCoastingRpmBins);
+	}
+
+	if (engineConfiguration->useSeparateVeForIdle) {
+		ensureArrayIsAscendingOrDefault("Idle VE RPM", config->idleVeRpmBins);
+		ensureArrayIsAscendingOrDefault("Idle VE Load", config->idleVeLoadBins);
+	}
+
+	if (engineConfiguration->useSeparateAdvanceForIdle) {
+		ensureArrayIsAscendingOrDefault("Idle timing", config->idleAdvanceBins);
+	}
+
+	for (size_t index = 0; index < efi::size(config->vrThreshold); index++) {
+		auto& cfg = config->vrThreshold[index];
 
 		if (cfg.pin == Gpio::Unassigned) {
 			continue;
 		}
-		ensureArrayIsAscending("VR Bins", cfg.rpmBins);
+		ensureArrayIsAscending("VR threshold", cfg.rpmBins);
 	}
 
-#if EFI_BOOST_CONTROL
 	// Boost
-	ensureArrayIsAscending("Boost control TPS", config->boostTpsBins);
-	ensureArrayIsAscending("Boost control RPM", config->boostRpmBins);
-#endif // EFI_BOOST_CONTROL
+	if (engineConfiguration->isBoostControlEnabled) {
+		ensureArrayIsAscending("Boost open loop Y axis", config->boostTpsBins);
+		ensureArrayIsAscending("Boost open loop X axis", config->boostRpmBins);
+
+		if (engineConfiguration->boostType == CLOSED_LOOP) {
+			ensureArrayIsAscending("Boost closed loop X axis", config->boostClosedLoopXAxisBins);
+			ensureArrayIsAscending("Boost closed loop Y axis", config->boostClosedLoopYAxisBins);
+		}
+	}
 
 #if EFI_ANTILAG_SYSTEM
 	// ALS
-	ensureArrayIsAscendingOrDefault("ign ALS TPS", config->alsIgnRetardLoadBins);
-	ensureArrayIsAscendingOrDefault("ign ALS RPM", config->alsIgnRetardrpmBins);
-	ensureArrayIsAscendingOrDefault("fuel ALS TPS", config->alsFuelAdjustmentLoadBins);
-	ensureArrayIsAscendingOrDefault("fuel ALS RPM", config->alsFuelAdjustmentrpmBins);
+	if (engineConfiguration->antiLagEnabled) {
+		ensureArrayIsAscendingOrDefault("ign ALS TPS", config->alsIgnRetardLoadBins);
+		ensureArrayIsAscendingOrDefault("ign ALS RPM", config->alsIgnRetardrpmBins);
+		ensureArrayIsAscendingOrDefault("fuel ALS TPS", config->alsFuelAdjustmentLoadBins);
+		ensureArrayIsAscendingOrDefault("fuel ALS RPM", config->alsFuelAdjustmentrpmBins);
+	}
 #endif // EFI_ANTILAG_SYSTEM
 
 	// ETB
@@ -612,6 +457,21 @@ bool validateConfig() {
 	}
 #endif
 
+	if (engineConfiguration->enableOilPressureProtect) {
+		ensureArrayIsAscending("Oil pressure protection", config->minimumOilPressureBins);
+	}
+
+	if (engineConfiguration->injectorNonlinearMode == INJ_SmallPulseAdder) {
+		ensureArrayIsAscending("Small PW adder", config->smallPulseAdderBins);
+	}
+
+	if (engineConfiguration->enableTorqueModel) {
+		ensureArrayIsAscending("Driver torque demand pedal", config->driverTorquePedalBins);
+		ensureArrayIsAscending("Driver torque demand RPM", config->driverTorqueRpmBins);
+
+		ensureArrayIsAscending("Torque reduction bins", config->torqueReductionRetardReqBins);
+	}
+
 	return true;
 }
 
@@ -622,50 +482,17 @@ void initEngineController() {
 
 	commonInitEngineController();
 
-#if EFI_LOGIC_ANALYZER
-	if (engineConfiguration->isWaveAnalyzerEnabled) {
-		initWaveAnalyzer();
-	}
-#endif /* EFI_LOGIC_ANALYZER */
-
 	if (hasFirmwareError()) {
 		return;
 	}
 
-	engineStateBlinkingTask.start();
-
 	initVrPwm();
-
-#if EFI_PWM_TESTER
-	initPwmTester();
-#endif /* EFI_PWM_TESTER */
 }
 
 /**
- * these two variables are here only to let us know how much RAM is available, also these
- * help to notice when RAM usage goes up - if a code change adds to RAM usage these variables would fail
- * linking process which is the way to raise the alarm
- *
- * You get "cannot move location counter backwards" linker error when you run out of RAM. When you run out of RAM you shall reduce these
- * UNUSED_SIZE constants.
+ * Commit date of the build's HEAD, as YYYYMMDD. See also GIT_HASH
  */
-#ifndef RAM_UNUSED_SIZE
-#define RAM_UNUSED_SIZE 30000
-#endif
-#ifndef CCM_UNUSED_SIZE
-#define CCM_UNUSED_SIZE 512
-#endif
-static char UNUSED_RAM_SIZE[RAM_UNUSED_SIZE];
-static char UNUSED_CCM_SIZE[CCM_UNUSED_SIZE] CCM_OPTIONAL;
-
-/**
- * See also GIT_HASH
- */
-int getRusEfiVersion(void) {
-	if (UNUSED_RAM_SIZE[0] != 0)
-		return 123; // this is here to make the compiler happy about the unused array
-	if (UNUSED_CCM_SIZE[0] * 0 != 0)
-		return 3211; // this is here to make the compiler happy about the unused array
+int getRusEfiVersion() {
 	return VCS_DATE;
 }
 #endif /* EFI_UNIT_TEST */

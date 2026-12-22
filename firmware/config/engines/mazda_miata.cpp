@@ -1,10 +1,6 @@
 /**
  * @file	mazda_miata.cpp
  *
- * FORD_ESCORT_GT = 14
- * set engine_type 14
- * http://rusefi.com/wiki/index.php?title=Vehicle:Mazda_Protege_1993
- *
  * MRE_MIATA_94_MAP = 20
  * MIATA_1996 = 21
  * set engine_type 21
@@ -16,7 +12,6 @@
 #include "pch.h"
 
 #include "mazda_miata.h"
-#include "advance_map.h"
 #include "custom_engine.h"
 
 
@@ -76,7 +71,6 @@ void common079721_2351() {
 
 	engineConfiguration->engineChartSize = 300;
 
-	engineConfiguration->cylindersCount = 4;
 	engineConfiguration->firingOrder = FO_1_3_4_2;
 
 	engineConfiguration->fuelPumpPin = Gpio::Unassigned; // fuel pump is not controlled by ECU on this engine
@@ -101,5 +95,4 @@ void common079721_2351() {
 	engineConfiguration->mafAdcChannel = EFI_ADC_1;
 	engineConfiguration->tps1_1AdcChannel = EFI_ADC_3;
 	engineConfiguration->clt.adcChannel = EFI_ADC_11;
-
 }

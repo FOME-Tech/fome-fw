@@ -37,7 +37,7 @@ public:
 		// If there's somebody already here - a consumer tried to double-register a sensor
 		if (m_sensor && m_sensor != sensor) {
 			// This sensor has already been registered. Don't re-register it.
-			firmwareError(ObdCode::CUSTOM_OBD_26, "Duplicate registration for sensor \"%s\"", sensor->getSensorName());
+			firmwareError("Duplicate registration for sensor \"%s\"", sensor->getSensorName());
 			return false;
 		} else {
 			// Put the sensor in the registry
@@ -50,6 +50,20 @@ public:
 		m_sensor = nullptr;
 	}
 
+	// The sensor's own rate. The caller has already checked the reading is valid.
+	SensorResult getRate() const {
+		if (m_useMock) {
+			// A mocked reading has no rate unless one was mocked too
+			return unexpected;
+		}
+
+		if (const Sensor* s = m_sensor) {
+			return s->getRate();
+		}
+
+		return UnexpectedCode::Configuration;
+	}
+
 	SensorResult get() const {
 		// Check if mock
 		if (m_useMock) {
@@ -60,7 +74,7 @@ public:
 		}
 
 		// Get the sensor out of the entry
-		const Sensor *s = m_sensor;
+		const Sensor* s = m_sensor;
 		if (s) {
 			// If this sensor says it doesn't exist, return unexpected
 			if (!s->hasSensor()) {
@@ -128,24 +142,78 @@ private:
 
 static SensorRegistryEntry s_sensorRegistry[static_cast<size_t>(SensorType::PlaceholderLast)] = {};
 
+// Mocked rates are rare (a few per test), so they live in a small table rather than costing every
+// registry entry
+struct MockRate {
+	SensorType type = SensorType::Invalid;
+	float rate = 0;
+};
+
+static MockRate s_mockRates[4];
+
+static MockRate* findMockRate(SensorType type) {
+	for (auto& m : s_mockRates) {
+		if (m.type == type) {
+			return &m;
+		}
+	}
+
+	return nullptr;
+}
+
+static void resetMockRate(SensorType type) {
+	if (auto m = findMockRate(type)) {
+		*m = {};
+	}
+}
+
 bool Sensor::Register() {
+	if (dependsOn(m_type)) {
+		firmwareError("Sensor \"%s\" depends on itself", getSensorName());
+		return false;
+	}
+
 	return s_sensorRegistry[getIndex()].Register(this);
 }
 
+// This can't recurse forever: nothing that would make a loop ever gets in to the registry
+/*static*/ bool Sensor::dependsOn(SensorType type, SensorType other) {
+	if (type == other) {
+		return true;
+	}
+
+	const auto entry = getEntryForType(type);
+	const Sensor* sensor = entry ? entry->getSensor() : nullptr;
+
+	return sensor && sensor->dependsOn(other);
+}
+
 void Sensor::unregister() {
-	s_sensorRegistry[getIndex()].unregister();
+	auto& entry = s_sensorRegistry[getIndex()];
+
+	if (entry.getSensor() == this) {
+		entry.unregister();
+	}
 }
 
 /*static*/ void Sensor::resetRegistry() {
 	// Clear all entries
 	for (size_t i = 0; i < efi::size(s_sensorRegistry); i++) {
-		auto &entry = s_sensorRegistry[i];
+		auto& entry = s_sensorRegistry[i];
 
 		entry.reset();
 	}
+
+	for (auto& m : s_mockRates) {
+		m = {};
+	}
+
+	// And forget the latest stall, which would otherwise shorten the age of readings from before it
+	s_stallStartNt = 0;
+	s_stallEndNt = 0;
 }
 
-/*static*/ SensorRegistryEntry *Sensor::getEntryForType(SensorType type) {
+/*static*/ SensorRegistryEntry* Sensor::getEntryForType(SensorType type) {
 	size_t index = getIndex(type);
 	// Check that we didn't get garbage
 	if (index >= getIndex(SensorType::PlaceholderLast)) {
@@ -157,7 +225,7 @@ void Sensor::unregister() {
 
 #if EFI_UNIT_TEST
 // scary nullable return result thus you probably do not need this in production code
-/*static*/ const Sensor *Sensor::getSensorOfType(SensorType type) {
+/*static*/ const Sensor* Sensor::getSensorOfType(SensorType type) {
 	auto entry = getEntryForType(type);
 	return entry ? entry->getSensor() : nullptr;
 }
@@ -175,6 +243,26 @@ void Sensor::unregister() {
 	}
 
 	return entry->get();
+}
+
+/*static*/ SensorResult Sensor::getRate(SensorType type) {
+	const auto entry = getEntryForType(type);
+
+	if (!entry) {
+		return UnexpectedCode::Configuration;
+	}
+
+	// No rate without a valid reading
+	auto value = entry->get();
+	if (!value) {
+		return value;
+	}
+
+	if (auto mock = findMockRate(type)) {
+		return mock->rate;
+	}
+
+	return entry->getRate();
 }
 
 /*static*/ float Sensor::getRaw(SensorType type) {
@@ -211,13 +299,25 @@ void Sensor::setInvalidMockValue(SensorType type) {
 	}
 }
 
-/*static*/ void Sensor::setMockValue(int type, float value) {
-	// bounds check
-	if (type <= 0 || type >= static_cast<int>(SensorType::PlaceholderLast)) {
+/*static*/ void Sensor::setMockRate(SensorType type, float rate) {
+	if (type == SensorType::Invalid) {
 		return;
 	}
 
-	setMockValue(static_cast<SensorType>(type), value);
+	auto m = findMockRate(type);
+
+	if (!m) {
+		// Take a free slot
+		m = findMockRate(SensorType::Invalid);
+	}
+
+	if (!m) {
+		firmwareError("Too many mocked sensor rates");
+		return;
+	}
+
+	m->type = type;
+	m->rate = rate;
 }
 
 /*static*/ void Sensor::resetMockValue(SensorType type) {
@@ -226,6 +326,8 @@ void Sensor::setInvalidMockValue(SensorType type) {
 	if (entry) {
 		entry->resetMock();
 	}
+
+	resetMockRate(type);
 }
 
 /*static*/ void Sensor::resetAllMocks() {
@@ -233,16 +335,30 @@ void Sensor::setInvalidMockValue(SensorType type) {
 	for (size_t i = 0; i < efi::size(s_sensorRegistry); i++) {
 		s_sensorRegistry[i].resetMock();
 	}
+
+	for (auto& m : s_mockRates) {
+		m = {};
+	}
 }
 
 /*static*/ const char* Sensor::getSensorName(SensorType type) {
 	return getSensorType(type);
 }
 
-/*static*/ bool Sensor::s_inhibitSensorTimeouts = false;
+/*static*/ efitick_t Sensor::s_stallStartNt = 0;
+/*static*/ efitick_t Sensor::s_stallEndNt = 0;
 
 /*static*/ void Sensor::inhibitTimeouts(bool inhibit) {
-	Sensor::s_inhibitSensorTimeouts = inhibit;
+	bool stalled = s_stallEndNt == stallOngoing;
+
+	if (inhibit && !stalled) {
+		// A reader between these two stores judges values from before the previous stall as of that one's start:
+		// a window of a couple of instructions, a stall ago
+		s_stallEndNt = stallOngoing;
+		s_stallStartNt = getTimeNowNt();
+	} else if (!inhibit && stalled) {
+		s_stallEndNt = getTimeNowNt();
+	}
 }
 
 // Print information about all sensors
@@ -264,16 +380,24 @@ void Sensor::setInvalidMockValue(SensorType type) {
 	}
 }
 
-/**
- * this is definitely not the fastest implementation possible but good enough for now?
- * todo: some sort of hashmap in the future?
- */
-SensorType findSensorTypeByName(const char *name) {
-	for (int i = 0;i<(int)SensorType::PlaceholderLast;i++) {
-		SensorType type = (SensorType)i;
-		const char *sensorName = getSensorType(type);
-		if (strEqualCaseInsensitive(sensorName, name)) {
-			return type;
+constexpr auto makeSensorNameHashes() {
+	std::array<int, static_cast<size_t>(SensorType::PlaceholderLast)> result;
+
+	for (size_t i = 0; i < result.size(); i++) {
+		result[i] = djb2lowerCase(getSensorType(static_cast<SensorType>(i)));
+	}
+
+	return result;
+}
+
+static constexpr auto sensorNameHashes = makeSensorNameHashes();
+
+SensorType findSensorTypeByName(const char* name) {
+	auto hash = djb2lowerCase(name);
+
+	for (size_t i = 0; i < sensorNameHashes.size(); i++) {
+		if (hash == sensorNameHashes[i]) {
+			return static_cast<SensorType>(i);
 		}
 	}
 

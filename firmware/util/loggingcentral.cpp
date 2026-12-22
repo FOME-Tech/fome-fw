@@ -2,16 +2,16 @@
  * @file	loggingcentral.cpp
  *
  * This file implements text logging.
- * 
+ *
  * Uses a queue of buffers so that the expensive printf operation doesn't require exclusive access
  * (ie, global system lock) to log.  In the past there have been serious performance problems caused
- * by heavy logging on a low prioriy thread that blocks the rest of the system running (trigger errors, etc).
- * 
+ * by heavy logging on a low priority thread that blocks the rest of the system running (trigger errors, etc).
+ *
  * Uses ChibiOS message queues to maintain one queue of free buffers, and one queue of used buffers.
  * When a thread wants to write, it acquires a free buffer, prints to it, and pushes it in to the
  * used queue. A dedicated thread then dequeues and writes lines from the used buffer in to the
  * large output buffer.
- * 
+ *
  * Later, the binary TS thread will request access to the output log buffer for reading, so a lock is taken,
  * buffers, swapped, and the back buffer returned.  This blocks neither output nor logging in any case, as
  * each operation operates on a different buffer.
@@ -22,7 +22,6 @@
  */
 
 #include "pch.h"
-
 
 #include "thread_controller.h"
 
@@ -47,7 +46,7 @@ size_t LogBuffer<TBufferSize>::length() const {
 template <size_t TBufferSize>
 void LogBuffer<TBufferSize>::reset() {
 	m_writePtr = m_buffer;
-	memset(m_buffer, 0, TBufferSize);
+	*m_writePtr = '\0';
 }
 
 template <size_t TBufferSize>
@@ -57,17 +56,16 @@ const char* LogBuffer<TBufferSize>::get() const {
 
 template <size_t TBufferSize>
 void LogBuffer<TBufferSize>::writeInternal(const char* buffer) {
-	size_t len = efiStrlen(buffer);
+	size_t len = std::strlen(buffer);
 	// leave one byte extra at the end to guarantee room for a null terminator
 	size_t available = TBufferSize - length() - 1;
 
 	// If we can't fit the whole thing, write as much as we can
 	len = minI(available, len);
+	// Ensure the output buffer is always null terminated (in case we did a partial write)
+	*(m_writePtr + len) = '\0';
 	memcpy(m_writePtr, buffer, len);
 	m_writePtr += len;
-
-	// Ensure the output buffer is always null terminated (in case we did a partial write)
-	*m_writePtr = '\0';
 }
 
 // for unit tests
@@ -96,25 +94,26 @@ const char* swapOutputBuffers(size_t* actualOutputBufferSize) {
 		chibios_rt::MutexLocker lock(logBufferMutex);
 
 		// Swap buffers under lock
-		auto temp = writeBuffer;
-		writeBuffer = readBuffer;
-		readBuffer = temp;
+		std::swap(writeBuffer, readBuffer);
 
 		// Reset the front buffer - it's now empty
 		writeBuffer->reset();
 	}
 
 	*actualOutputBufferSize = readBuffer->length();
-#if EFI_ENABLE_ASSERTS
-	size_t expectedOutputSize = efiStrlen(readBuffer->get());
 
 	// Check that the actual length of the buffer matches the expected length of how much we thought we wrote
+	size_t expectedOutputSize = std::strlen(readBuffer->get());
 	if (*actualOutputBufferSize != expectedOutputSize) {
-		firmwareError(ObdCode::ERROR_LOGGING_SIZE_CALC, "lsize mismatch %d vs strlen %d", *actualOutputBufferSize, expectedOutputSize);
+		firmwareError(
+				ObdCode::ERROR_LOGGING_SIZE_CALC,
+				"lsize mismatch %d vs strlen %d",
+				*actualOutputBufferSize,
+				expectedOutputSize);
 
 		return nullptr;
 	}
-#endif /* EFI_ENABLE_ASSERTS */
+
 	return readBuffer->get();
 }
 
@@ -129,7 +128,8 @@ static chibios_rt::Mailbox<LogLineBuffer*, lineBufferCount> filledBuffers;
 
 class LoggingBufferFlusher : public ThreadController<256> {
 public:
-	LoggingBufferFlusher() : ThreadController("log flush", PRIO_TEXT_LOG) { }
+	LoggingBufferFlusher()
+		: ThreadController("log flush", PRIO_TEXT_LOG) {}
 
 	void ThreadTask() override {
 		while (true) {
@@ -137,14 +137,16 @@ public:
 			LogLineBuffer* line;
 			msg_t msg = filledBuffers.fetch(&line, TIME_INFINITE);
 
-			if (msg == MSG_RESET) {
-				// FIXME what happens if MSG_RESET?
+			if (msg != MSG_OK) {
+				// This should be impossible - neither timeout or reset should happen
 			} else {
-				// Lock the buffer mutex - inhibit buffer swaps while writing
-				chibios_rt::MutexLocker lock(logBufferMutex);
+				{
+					// Lock the buffer mutex - inhibit buffer swaps while writing
+					chibios_rt::MutexLocker lock(logBufferMutex);
 
-				// Write the line out to the output buffer
-				writeBuffer->writeLine(line);
+					// Write the line out to the output buffer
+					writeBuffer->writeLine(line);
+				}
 
 				// Return this line buffer to the free list
 				freeBuffers.post(line, TIME_INFINITE);
@@ -162,20 +164,15 @@ void startLoggingProcessor() {
 	}
 
 	// Start processing used buffers
-	lbf.start();
+	lbf.startThread();
 }
 
 #endif // EFI_PROD_CODE
 
+namespace priv {
+void efiPrintfInternal(const char* format, ...) {
 #if EFI_UNIT_TEST || EFI_SIMULATOR
-extern bool verboseMode;
-#endif
-
-namespace priv
-{
-void efiPrintfInternal(const char *format, ...) {
-#if EFI_UNIT_TEST || EFI_SIMULATOR
-	if (verboseMode) {
+	{
 		printf("efiPrintfInternal:");
 		va_list ap;
 		va_start(ap, format);
@@ -208,19 +205,21 @@ void efiPrintfInternal(const char *format, ...) {
 	// Ensure that the string is comma-terminated in case it overflowed
 	lineBuffer->buffer[sizeof(lineBuffer->buffer) - 1] = LOG_DELIMITER[0];
 
-	if (len > sizeof(lineBuffer->buffer) - 1)
+	if (len > sizeof(lineBuffer->buffer) - 1) {
 		len = sizeof(lineBuffer->buffer) - 1;
+	}
+
 	for (size_t i = 0; i < len; i++) {
 		/* just replace all non-printable chars with space
 		 * TODO: is there any other "prohibited" chars? */
-		if (isprint(lineBuffer->buffer[i]) == 0)
+		if (isprint(lineBuffer->buffer[i]) == 0) {
 			lineBuffer->buffer[i] = ' ';
+		}
 	}
 
 	{
 		// Push the buffer in to the written list so it can be written back
 		chibios_rt::CriticalSectionLocker csl;
-
 		filledBuffers.postI(lineBuffer);
 	}
 #endif
@@ -230,10 +229,10 @@ void efiPrintfInternal(const char *format, ...) {
 /**
  * This method appends the content of specified thread-local logger into the global buffer
  * of logging content.
- * 
+ *
  * This is a legacy function, most normal logging should use efiPrintf
  */
-void scheduleLogging(Logging *logging) {
+void scheduleLogging(Logging* logging) {
 #if (EFI_PROD_CODE || EFI_SIMULATOR) && EFI_TEXT_LOGGING
 	// Lock the buffer mutex - inhibit buffer swaps while writing
 	{

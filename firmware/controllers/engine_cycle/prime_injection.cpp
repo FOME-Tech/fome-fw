@@ -16,9 +16,10 @@ floatms_t PrimeController::getPrimeDuration() const {
 		return 0;
 	}
 
-	auto primeMass =
-		0.001f *	// convert milligram to gram
-		interpolate2d(clt.Value, engineConfiguration->primeBins, engineConfiguration->primeValues);
+	auto primeMass = 0.001f * // convert milligram to gram
+					 interpolate2d(clt.Value, engineConfiguration->primeBins, engineConfiguration->primeValues);
+
+	efiPrintf("Priming pulse mass: %.4f g", primeMass);
 
 	return engine->module<InjectorModelPrimary>()->getInjectionDuration(primeMass);
 }
@@ -30,18 +31,20 @@ static bool isPrimeInjectionPulseSkipped() {
 		return true;
 	}
 
-	// Skip if cylinder cleanup is active
-	return engineConfiguration->isCylinderCleanupEnabled && (Sensor::getOrZero(SensorType::Tps1) > CLEANUP_MODE_TPS);
+	// Skip if flood clear is active
+	return engineConfiguration->isCylinderCleanupEnabled &&
+		   (Sensor::getOrZero(SensorType::DriverThrottleIntent) > CLEANUP_MODE_TPS);
 }
 
 void PrimeController::onIgnitionStateChanged(bool ignitionOn) {
+	m_ignitionOn = ignitionOn;
 	if (!ignitionOn) {
 		// don't prime on ignition-off
 		return;
 	}
 
-	// First, we need a protection against 'fake' ignition switch on and off (i.e. no engine started), to avoid repeated prime pulses.
-	// So we check and update the ignition switch counter in non-volatile backup-RAM
+	// First, we need a protection against 'fake' ignition switch on and off (i.e. no engine started), to avoid repeated
+	// prime pulses. So we check and update the ignition switch counter in non-volatile backup-RAM
 	uint32_t ignSwitchCounter = getKeyCycleCounter();
 
 	// if we're just toying with the ignition switch, give it another chance eventually...
@@ -50,19 +53,22 @@ void PrimeController::onIgnitionStateChanged(bool ignitionOn) {
 	}
 
 	// If we're going to skip this pulse, then save the counter as 0.
-	// That's because we'll definitely need the prime pulse next time (either due to the cylinder cleanup or the engine spinning)
+	// That's because we'll definitely need the prime pulse next time (either due to the cylinder cleanup or the engine
+	// spinning)
 	if (isPrimeInjectionPulseSkipped()) {
 		ignSwitchCounter = -1;
 	}
 
 	// start prime injection if this is a 'fresh start'
 	if (ignSwitchCounter == 0) {
-		auto primeDelayMs = engineConfiguration->primingDelay * 1000;
+		// Give sensors long enough to wake up before priming
+		constexpr float minimumPrimeDelayMs = 100;
+		uint32_t primeDelayNt = MSF2NT(engineConfiguration->primingDelay * 1000 + minimumPrimeDelayMs);
 
-		auto startTime = getTimeNowNt() + MS2NT(primeDelayMs);
-		getExecutorInterface()->scheduleByTimestampNt("prime", nullptr, startTime, { PrimeController::onPrimeStartAdapter, this });
+		auto startTime = getTimeNowNt() + primeDelayNt;
+		getScheduler()->schedule("prime start", nullptr, startTime, {PrimeController::onPrimeStartAdapter, this});
 	} else {
-		efiPrintf("Skipped priming pulse since ignSwitchCounter = %d", ignSwitchCounter);
+		efiPrintf("Skipped priming pulse since ignSwitchCounter = %lu", ignSwitchCounter);
 	}
 
 	// we'll reset it later when the engine starts
@@ -82,10 +88,15 @@ uint32_t PrimeController::getKeyCycleCounter() const {
 	return 0;
 }
 
-void PrimeController::setKeyCycleCounter(uint32_t) { }
+void PrimeController::setKeyCycleCounter(uint32_t) {}
 #endif
 
 void PrimeController::onPrimeStart() {
+	// Skip if the ignition was turned off during the prime delay
+	if (!m_ignitionOn) {
+		return;
+	}
+
 	auto durationMs = getPrimeDuration();
 
 	// Don't prime a zero-duration pulse
@@ -96,16 +107,26 @@ void PrimeController::onPrimeStart() {
 
 	efiPrintf("Firing priming pulse of %.2f ms", durationMs);
 
-	auto endTime = getTimeNowNt() + MS2NT(durationMs);
+	auto endTime = getTimeNowNt() + (uint32_t)MSF2NT(durationMs);
 
 	// Open all injectors, schedule closing later
 	m_isPriming = true;
-	startSimultaneousInjection();
-	getExecutorInterface()->scheduleByTimestampNt("prime", nullptr, endTime, { onPrimeEndAdapter, this });
+
+	InjectorContext ctx;
+	ctx.outputsMask = (1 << engine->engineState.cylinderCount) - 1;
+
+	startInjection(ctx);
+
+	if (!getScheduler()->schedule("prime end", nullptr, endTime, {onPrimeEndAdapter, this})) {
+		// Nothing will close the injectors, so don't leave them open
+		onPrimeEnd();
+	}
 }
 
 void PrimeController::onPrimeEnd() {
-	endSimultaneousInjectionOnlyTogglePins();
+	InjectorContext ctx;
+	ctx.outputsMask = (1 << engine->engineState.cylinderCount) - 1;
+	endInjection(ctx);
 
 	m_isPriming = false;
 }

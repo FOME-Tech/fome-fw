@@ -18,6 +18,7 @@ typedef enum {
 	FLOAT_PARAMETER_NAN_ALLOWED,
 	FLOAT_PARAMETER,
 	FLOAT_PARAMETER_P,
+	STRING_RAW_PARAMETER, // Spans all characters after command
 	STRING_PARAMETER,
 	STRING_PARAMETER_P,
 	STRING2_PARAMETER,
@@ -34,54 +35,57 @@ typedef enum {
 } action_type_e;
 
 typedef struct {
-	const char *token;
+	const char* token;
 	action_type_e parameterType;
 	void (*callback)(void);
-	void *param;
+	void* param;
 } TokenCallback;
 
-
-int tokenLength(const char *msgp);
-int findEndOfToken(const char *line);
-char *unquote(char *line);
-
+int tokenLength(const char* msgp);
+int findEndOfToken(const char* line);
+char* unquote(char* line);
 
 #ifdef __cplusplus
-extern "C"
-{
+extern "C" {
 #endif /* __cplusplus */
 
 void resetConsoleActions(void);
 void helpCommand(void);
 void initConsoleLogic();
-void handleConsoleLine(char *line);
-void addConsoleAction(const char *token, Void callback);
-void addConsoleActionP(const char *token, VoidPtr callback, void *param);
+bool handleConsoleLine(char* line);
+/**
+ * Call from a console command handler to report that it couldn't do what was asked (unknown
+ * setting name, bad value), so that handleConsoleLine() reports the command as failed.
+ */
+void failConsoleCommand();
+void addConsoleAction(const char* token, Void callback);
+void addConsoleActionP(const char* token, VoidPtr callback, void* param);
 
-void addConsoleActionI(const char *token, VoidInt callback);
-void addConsoleActionIP(const char *token, VoidIntVoidPtr callback, void *param);
+void addConsoleActionI(const char* token, VoidInt callback);
+void addConsoleActionIP(const char* token, VoidIntVoidPtr callback, void* param);
 
 void addConsoleActionIF(const char* token, VoidIntFloat callback);
 
-void addConsoleActionII(const char *token, VoidIntInt callback);
-void addConsoleActionIIP(const char *token, VoidIntIntVoidPtr callback, void *param);
+void addConsoleActionII(const char* token, VoidIntInt callback);
+void addConsoleActionIIP(const char* token, VoidIntIntVoidPtr callback, void* param);
 
-void addConsoleActionF(const char *token, VoidFloat callback);
-void addConsoleActionNANF(const char *token, VoidFloat callback);
+void addConsoleActionF(const char* token, VoidFloat callback);
+void addConsoleActionNANF(const char* token, VoidFloat callback);
 
-void addConsoleActionFF(const char *token, VoidFloatFloat callback);
-void addConsoleActionFFF(const char *token, VoidFloatFloatFloat callback);
-void addConsoleActionFFFF(const char *token, VoidFloatFloatFloatFloat callback);
-void addConsoleActionFFP(const char *token, VoidFloatFloatVoidPtr callback, void *param);
+void addConsoleActionFF(const char* token, VoidFloatFloat callback);
+void addConsoleActionFFF(const char* token, VoidFloatFloatFloat callback);
+void addConsoleActionFFFF(const char* token, VoidFloatFloatFloatFloat callback);
+void addConsoleActionFFP(const char* token, VoidFloatFloatVoidPtr callback, void* param);
 
-void addConsoleActionS(const char *token, VoidCharPtr callback);
-void addConsoleActionSP(const char *token, VoidCharPtrVoidPtr callback, void *param);
+void addConsoleActionRaw(const char* token, VoidCharPtr callback);
+void addConsoleActionS(const char* token, VoidCharPtr callback);
+void addConsoleActionSP(const char* token, VoidCharPtrVoidPtr callback, void* param);
 
-void addConsoleActionSS(const char *token, VoidCharPtrCharPtr callback);
-void addConsoleActionSSP(const char *token, VoidCharPtrCharPtrVoidPtr callback, void *param);
+void addConsoleActionSS(const char* token, VoidCharPtrCharPtr callback);
+void addConsoleActionSSP(const char* token, VoidCharPtrCharPtrVoidPtr callback, void* param);
 
-void addConsoleActionSSS(const char *token, VoidCharPtrCharPtrCharPtr callback);
-void addConsoleActionSSSSS(const char *token, VoidCharPtrCharPtrCharPtrCharPtrCharPtr callback);
+void addConsoleActionSSS(const char* token, VoidCharPtrCharPtrCharPtr callback);
+void addConsoleActionSSSSS(const char* token, VoidCharPtrCharPtrCharPtrCharPtrCharPtr callback);
 
 #ifdef __cplusplus
 }

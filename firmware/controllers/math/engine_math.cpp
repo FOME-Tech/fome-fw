@@ -23,21 +23,17 @@
 
 #include "event_registry.h"
 #include "fuel_math.h"
-#include "advance_map.h"
 #include "gppwm_channel.h"
+#include "firing_order.h"
 
-#if EFI_UNIT_TEST
-extern bool verboseMode;
-#endif /* EFI_UNIT_TEST */
-
-floatms_t getEngineCycleDuration(int rpm) {
+floatms_t getEngineCycleDuration(float rpm) {
 	return getCrankshaftRevolutionTimeMs(rpm) * (getEngineRotationState()->getOperationMode() == TWO_STROKE ? 1 : 2);
 }
 
 /**
  * @return number of milliseconds in one crank shaft revolution
  */
-floatms_t getCrankshaftRevolutionTimeMs(int rpm) {
+floatms_t getCrankshaftRevolutionTimeMs(float rpm) {
 	if (rpm == 0) {
 		return NAN;
 	}
@@ -72,313 +68,6 @@ void setSingleCoilDwell() {
 }
 
 /**
- * @return Spark dwell time, in milliseconds. 0 if tables are not ready.
- */
-floatms_t IgnitionState::getSparkDwell(int rpm) {
-#if EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT
-	float dwellMs;
-	if (engine->rpmCalculator.isCranking()) {
-		dwellMs = engineConfiguration->ignitionDwellForCrankingMs;
-	} else {
-		efiAssert(ObdCode::CUSTOM_ERR_ASSERT, !cisnan(rpm), "invalid rpm", NAN);
-
-		baseDwell = interpolate2d(rpm, config->sparkDwellRpmBins, config->sparkDwellValues);
-		dwellVoltageCorrection = interpolate2d(
-				Sensor::getOrZero(SensorType::BatteryVoltage),
-				config->dwellVoltageCorrVoltBins,
-				config->dwellVoltageCorrValues
-		);
-
-		// for compat (table full of zeroes)
-		if (dwellVoltageCorrection < 0.1f) {
-			dwellVoltageCorrection = 1;
-		}
-
-		dwellMs = baseDwell * dwellVoltageCorrection;
-	}
-
-	if (cisnan(dwellMs) || dwellMs <= 0) {
-		// this could happen during engine configuration reset
-		warning(ObdCode::CUSTOM_ERR_DWELL_DURATION, "invalid dwell: %.2f at rpm=%d", dwellMs, rpm);
-		return 0;
-	}
-	return dwellMs;
-#else
-	return 0;
-#endif
-}
-
-static const uint8_t order_1[] = {1};
-
-static const uint8_t order_1_2[] = {1, 2};
-
-static const uint8_t order_1_2_3[] = {1, 2, 3};
-static const uint8_t order_1_3_2[] = {1, 3, 2};
-// 4 cylinder
-
-static const uint8_t order_1_THEN_3_THEN_4_THEN2[] = { 1, 3, 4, 2 };
-static const uint8_t order_1_THEN_2_THEN_4_THEN3[] = { 1, 2, 4, 3 };
-static const uint8_t order_1_THEN_3_THEN_2_THEN4[] = { 1, 3, 2, 4 };
-static const uint8_t order_1_THEN_4_THEN_3_THEN2[] = { 1, 4, 3, 2 };
-
-// 5 cylinder
-static const uint8_t order_1_2_4_5_3[] = {1, 2, 4, 5, 3};
-
-// 6 cylinder
-static const uint8_t order_1_THEN_5_THEN_3_THEN_6_THEN_2_THEN_4[] = { 1, 5, 3, 6, 2, 4 };
-static const uint8_t order_1_THEN_4_THEN_2_THEN_5_THEN_3_THEN_6[] = { 1, 4, 2, 5, 3, 6 };
-static const uint8_t order_1_THEN_2_THEN_3_THEN_4_THEN_5_THEN_6[] = { 1, 2, 3, 4, 5, 6 };
-static const uint8_t order_1_6_3_2_5_4[] = {1, 6, 3, 2, 5, 4};
-static const uint8_t order_1_4_3_6_2_5[] = {1, 4, 3, 6, 2, 5};
-static const uint8_t order_1_6_2_4_3_5[] = {1, 6, 2, 4, 3, 5};
-static const uint8_t order_1_6_5_4_3_2[] = {1, 6, 5, 4, 3, 2};
-static const uint8_t order_1_4_5_2_3_6[] = {1, 4, 5, 2, 3, 6};
-
-// 8 cylinder
-static const uint8_t order_1_8_4_3_6_5_7_2[] = { 1, 8, 4, 3, 6, 5, 7, 2 };
-static const uint8_t order_1_8_7_2_6_5_4_3[] = { 1, 8, 7, 2, 6, 5, 4, 3 };
-static const uint8_t order_1_5_4_2_6_3_7_8[] = { 1, 5, 4, 2, 6, 3, 7, 8 };
-static const uint8_t order_1_2_7_8_4_5_6_3[] = { 1, 2, 7, 8, 4, 5, 6, 3 };
-static const uint8_t order_1_3_7_2_6_5_4_8[] = { 1, 3, 7, 2, 6, 5, 4, 8 };
-static const uint8_t order_1_2_3_4_5_6_7_8[] = { 1, 2, 3, 4, 5, 6, 7, 8 };
-static const uint8_t order_1_5_4_8_6_3_7_2[] = { 1, 5, 4, 8, 6, 3, 7, 2 };
-static const uint8_t order_1_8_7_3_6_5_4_2[] = { 1, 8, 7, 3, 6, 5, 4, 2 };
-static const uint8_t order_1_5_4_8_3_7_2_6[] = { 1, 5, 4, 8, 3, 7, 2, 6 };
-
-// 9 cylinder
-static const uint8_t order_1_2_3_4_5_6_7_8_9[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
-
-// 10 cylinder
-static const uint8_t order_1_10_9_4_3_6_5_8_7_2[] = {1, 10, 9, 4, 3, 6, 5, 8, 7, 2};
-static const uint8_t order_1_6_5_10_2_7_3_8_4_9[] = {1, 6, 5, 10, 2, 7, 3, 8, 4, 9};
-
-// 12 cyliner
-static const uint8_t order_1_7_5_11_3_9_6_12_2_8_4_10[] = {1, 7, 5, 11, 3, 9, 6, 12, 2, 8, 4, 10};
-static const uint8_t order_1_7_4_10_2_8_6_12_3_9_5_11[] = {1, 7, 4, 10, 2, 8, 6, 12, 3, 9, 5, 11};
-static const uint8_t order_1_12_5_8_3_10_6_7_2_11_4_9[] = {1, 12, 5, 8, 3, 10, 6, 7, 2, 11, 4, 9};
-static const uint8_t order_1_2_3_4_5_6_7_8_9_10_11_12[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
-
-// no comments
-static const uint8_t order_1_14_9_4_7_12_15_6_13_8_3_16_11_2_5_10[] = {1, 14, 9, 4, 7, 12, 15, 6, 13, 8, 3, 16, 11, 2, 5, 10};
-
-static size_t getFiringOrderLength() {
-
-	switch (engineConfiguration->firingOrder) {
-	case FO_1:
-		return 1;
-// 2 cylinder
-	case FO_1_2:
-		return 2;
-// 3 cylinder
-	case FO_1_2_3:
-	case FO_1_3_2:
-		return 3;
-// 4 cylinder
-	case FO_1_3_4_2:
-	case FO_1_2_4_3:
-	case FO_1_3_2_4:
-	case FO_1_4_3_2:
-		return 4;
-// 5 cylinder
-	case FO_1_2_4_5_3:
-		return 5;
-
-// 6 cylinder
-	case FO_1_5_3_6_2_4:
-	case FO_1_4_2_5_3_6:
-	case FO_1_2_3_4_5_6:
-	case FO_1_6_3_2_5_4:
-	case FO_1_4_3_6_2_5:
-	case FO_1_6_2_4_3_5:
-	case FO_1_6_5_4_3_2:
-	case FO_1_4_5_2_3_6:
-		return 6;
-
-// 8 cylinder
-	case FO_1_8_4_3_6_5_7_2:
-	case FO_1_8_7_2_6_5_4_3:
-	case FO_1_5_4_2_6_3_7_8:
-	case FO_1_2_7_8_4_5_6_3:
-	case FO_1_3_7_2_6_5_4_8:
-	case FO_1_2_3_4_5_6_7_8:
-	case FO_1_5_4_8_6_3_7_2:
-	case FO_1_8_7_3_6_5_4_2:
-	case FO_1_5_4_8_3_7_2_6:
-		return 8;
-
-// 9 cylinder radial
-	case FO_1_2_3_4_5_6_7_8_9:
-		return 9;
-
-// 10 cylinder
-	case FO_1_10_9_4_3_6_5_8_7_2:
-	case FO_1_6_5_10_2_7_3_8_4_9:
-		return 10;
-
-// 12 cylinder
-	case FO_1_7_5_11_3_9_6_12_2_8_4_10:
-	case FO_1_7_4_10_2_8_6_12_3_9_5_11:
-	case FO_1_12_5_8_3_10_6_7_2_11_4_9:
-	case FO_1_2_3_4_5_6_7_8_9_10_11_12:
-		return 12;
-
-	case FO_1_14_9_4_7_12_15_6_13_8_3_16_11_2_5_10:
-		return 16;
-
-	}
-
-	firmwareError(ObdCode::CUSTOM_OBD_UNKNOWN_FIRING_ORDER, "Invalid firing order: %d", engineConfiguration->firingOrder);
-
-	return 1;
-}
-
-static const uint8_t* getFiringOrderTable()
-{
-	switch (engineConfiguration->firingOrder) {
-	case FO_1:
-		return order_1;
-// 2 cylinder
-	case FO_1_2:
-		return order_1_2;
-// 3 cylinder
-	case FO_1_2_3:
-		return order_1_2_3;
-	case FO_1_3_2:
-		return order_1_3_2;
-// 4 cylinder
-	case FO_1_3_4_2:
-		return order_1_THEN_3_THEN_4_THEN2;
-	case FO_1_2_4_3:
-		return order_1_THEN_2_THEN_4_THEN3;
-	case FO_1_3_2_4:
-		return order_1_THEN_3_THEN_2_THEN4;
-	case FO_1_4_3_2:
-		return order_1_THEN_4_THEN_3_THEN2;
-// 5 cylinder
-	case FO_1_2_4_5_3:
-		return order_1_2_4_5_3;
-
-// 6 cylinder
-	case FO_1_5_3_6_2_4:
-		return order_1_THEN_5_THEN_3_THEN_6_THEN_2_THEN_4;
-	case FO_1_4_2_5_3_6:
-		return order_1_THEN_4_THEN_2_THEN_5_THEN_3_THEN_6;
-	case FO_1_2_3_4_5_6:
-		return order_1_THEN_2_THEN_3_THEN_4_THEN_5_THEN_6;
-	case FO_1_6_3_2_5_4:
-		return order_1_6_3_2_5_4;
-	case FO_1_4_3_6_2_5:
-		return order_1_4_3_6_2_5;
-	case FO_1_6_2_4_3_5:
-		return order_1_6_2_4_3_5;
-	case FO_1_6_5_4_3_2:
-		return order_1_6_5_4_3_2;
-	case FO_1_4_5_2_3_6:
-		return order_1_4_5_2_3_6;
-
-// 8 cylinder
-	case FO_1_8_4_3_6_5_7_2:
-		return order_1_8_4_3_6_5_7_2;
-	case FO_1_8_7_2_6_5_4_3:
-		return order_1_8_7_2_6_5_4_3;
-	case FO_1_5_4_2_6_3_7_8:
-		return order_1_5_4_2_6_3_7_8;
-	case FO_1_2_7_8_4_5_6_3:
-		return order_1_2_7_8_4_5_6_3;
-	case FO_1_3_7_2_6_5_4_8:
-		return order_1_3_7_2_6_5_4_8;
-	case FO_1_2_3_4_5_6_7_8:
-		return order_1_2_3_4_5_6_7_8;
-	case FO_1_5_4_8_6_3_7_2:
-		return order_1_5_4_8_6_3_7_2;
-	case FO_1_5_4_8_3_7_2_6:
-		return order_1_5_4_8_3_7_2_6;
-	case FO_1_8_7_3_6_5_4_2:
-		return order_1_8_7_3_6_5_4_2;
-
-
-// 9 cylinder
-	case FO_1_2_3_4_5_6_7_8_9:
-		return order_1_2_3_4_5_6_7_8_9;
-
-
-// 10 cylinder
-	case FO_1_10_9_4_3_6_5_8_7_2:
-		return order_1_10_9_4_3_6_5_8_7_2;
-	case FO_1_6_5_10_2_7_3_8_4_9:
-		return order_1_6_5_10_2_7_3_8_4_9;
-
-// 12 cylinder
-	case FO_1_7_5_11_3_9_6_12_2_8_4_10:
-		return order_1_7_5_11_3_9_6_12_2_8_4_10;
-	case FO_1_7_4_10_2_8_6_12_3_9_5_11:
-		return order_1_7_4_10_2_8_6_12_3_9_5_11;
-	case FO_1_12_5_8_3_10_6_7_2_11_4_9:
-		return order_1_12_5_8_3_10_6_7_2_11_4_9;
-	case FO_1_2_3_4_5_6_7_8_9_10_11_12:
-		return order_1_2_3_4_5_6_7_8_9_10_11_12;
-
-// do not ask
-	case FO_1_14_9_4_7_12_15_6_13_8_3_16_11_2_5_10:
-		return order_1_14_9_4_7_12_15_6_13_8_3_16_11_2_5_10;
-	}
-
-	firmwareError(ObdCode::CUSTOM_OBD_UNKNOWN_FIRING_ORDER, "Invalid firing order: %d", engineConfiguration->firingOrder);
-
-	return nullptr;
-}
-
-/**
- * @param index from zero to cylindersCount - 1
- * @return cylinderId from one to cylindersCount
- */
-size_t getCylinderId(size_t index) {
-	const size_t firingOrderLength = getFiringOrderLength();
-
-	if (firingOrderLength < 1 || firingOrderLength > MAX_CYLINDER_COUNT) {
-		firmwareError(ObdCode::CUSTOM_FIRING_LENGTH, "fol %d", firingOrderLength);
-		return 1;
-	}
-	if (engineConfiguration->cylindersCount != firingOrderLength) {
-		// May 2020 this somehow still happens with functional tests, maybe race condition?
-		firmwareError(ObdCode::CUSTOM_OBD_WRONG_FIRING_ORDER, "Wrong cyl count for firing order, expected %d cylinders", firingOrderLength);
-		return 1;
-	}
-
-	if (index >= firingOrderLength) {
-		// May 2020 this somehow still happens with functional tests, maybe race condition?
-		warning(ObdCode::CUSTOM_ERR_6686, "firing order index %d", index);
-		return 1;
-	}
-
-	if (auto firingOrderTable = getFiringOrderTable()) {
-		return firingOrderTable[index];
-	} else {
-		// error already reported
-		return 1;
-	}
-}
-
-/**
- * @param prevCylinderId from one to cylindersCount
- * @return cylinderId from one to cylindersCount
- */
-size_t getNextFiringCylinderId(size_t prevCylinderId) {
-	const size_t firingOrderLength = getFiringOrderLength();
-	auto firingOrderTable = getFiringOrderTable();
-
-	if (firingOrderTable) {
-		for (size_t i = 0; i < firingOrderLength; i++) {
-			if (firingOrderTable[i] == prevCylinderId) {
-				return firingOrderTable[(i + 1) % firingOrderLength];
-			}
-		}
-	}
-
-	return 1;
-}
-
-/**
  * @return IM_WASTED_SPARK if in SPINNING mode and IM_INDIVIDUAL_COILS setting
  * @return engineConfiguration->ignitionMode otherwise
  */
@@ -386,10 +75,8 @@ ignition_mode_e getCurrentIgnitionMode() {
 	ignition_mode_e ignitionMode = engineConfiguration->ignitionMode;
 #if EFI_SHAFT_POSITION_INPUT
 	// In spin-up cranking mode we don't have full phase sync info yet, so wasted spark mode is better
-	// However, only do this on even cylinder count engines: odd cyl count doesn't fire at all
-	if (ignitionMode == IM_INDIVIDUAL_COILS && (engineConfiguration->cylindersCount % 2 == 0)) {
-		bool missingPhaseInfoForSequential = 
-			!engine->triggerCentral.triggerState.hasSynchronizedPhase();
+	if (ignitionMode == IM_INDIVIDUAL_COILS) {
+		bool missingPhaseInfoForSequential = !engine->triggerCentral.triggerState.hasSynchronizedPhase();
 
 		if (engine->rpmCalculator.isSpinningUp() || missingPhaseInfoForSequential) {
 			ignitionMode = IM_WASTED_SPARK;
@@ -401,37 +88,179 @@ ignition_mode_e getCurrentIgnitionMode() {
 
 #if EFI_ENGINE_CONTROL
 
+static void updateCylinders() {
+	// Update valid cylinders with their position in the firing order
+	uint16_t cylinderUpdateMask = 0;
+	for (size_t i = 0; i < engine->engineState.cylinderCount; i++) {
+		auto cylinderNumber = getCylinderNumberAtIndex(i);
+
+		engine->cylinders[cylinderNumber].updateCylinderNumber(i, cylinderNumber);
+
+		auto mask = 1 << cylinderNumber;
+		// Assert that this cylinder was not configured yet
+		efiAssertVoid(ObdCode::OBD_PCM_Processor_Fault, (cylinderUpdateMask & mask) == 0, "cylinder update err");
+		cylinderUpdateMask |= mask;
+	}
+
+	// Assert that all cylinders were configured
+	uint16_t expectedMask = (1 << (engine->engineState.cylinderCount)) - 1;
+	efiAssertVoid(ObdCode::OBD_PCM_Processor_Fault, cylinderUpdateMask == expectedMask, "cylinder update err");
+
+	// Invalidate the remaining cylinders
+	for (size_t i = engine->engineState.cylinderCount; i < efi::size(engine->cylinders); i++) {
+		engine->cylinders[i].invalidCylinder();
+	}
+}
+
 /**
  * This heavy method is only invoked in case of a configuration change or initialization.
  */
 void prepareOutputSignals() {
-	getEngineState()->engineCycle = getEngineCycle(getEngineRotationState()->getOperationMode());
+	auto operationMode = getEngineRotationState()->getOperationMode();
+	getEngineState()->engineCycle = getEngineCycle(operationMode);
 
-#if EFI_UNIT_TEST
-	if (verboseMode) {
-		printf("prepareOutputSignals %d %s\r\n", engineConfiguration->trigger.type, getIgnition_mode_e(engineConfiguration->ignitionMode));
+	// Cylinder count is derived from the firing order - cache it for cheap access everywhere else.
+	getEngineState()->cylinderCount = getFiringOrderLength();
+
+	bool isOddFire = false;
+	for (size_t i = 0; i < engine->engineState.cylinderCount; i++) {
+		if (engineConfiguration->timing_offset_cylinder[i] != 0) {
+			isOddFire = true;
+			break;
+		}
 	}
-#endif /* EFI_UNIT_TEST */
+
+	updateCylinders();
+
+	// Use odd fire wasted spark logic if not two stroke, and an odd fire or odd cylinder # engine.
+	// Skip when the user has paired wasted spark hardware: that path relies on cam sync and the
+	// standard wasted-spark output mask, not the +360 re-fire trick.
+	getEngineState()->useOddFireWastedSpark = operationMode != TWO_STROKE &&
+											  !engineConfiguration->pairedOddFireWastedSpark &&
+											  (isOddFire | (engine->engineState.cylinderCount % 2 == 1));
 
 #if EFI_SHAFT_POSITION_INPUT
 	engine->triggerCentral.prepareTriggerShape();
 #endif // EFI_SHAFT_POSITION_INPUT
 
-	// Fuel schedule may now be completely wrong, force a reset
+	// Fuel and ignition schedules may now be completely wrong, force a rebuild. The ignition events
+	// are only rebuilt when not ready, and a higher cylinder count would otherwise use elements that
+	// were never set up.
 	engine->injectionEvents.invalidate();
+	engine->ignitionEvents.isReady = false;
 }
 
-angle_t getCylinderAngle(uint8_t cylinderIndex, uint8_t cylinderNumber) {
+// The settings the trigger shape is built from (TriggerCentral::updateWaveform()), plus the ones that change
+// what a running engine has to recompute for it (the cam and TDC offsets)
+struct TriggerShapeSettings {
+	trigger_config_s trigger;
+	decltype(engine_configuration_s::camInputs) camInputs;
+	decltype(engine_configuration_s::vvtOffsets) vvtOffsets;
+	decltype(engine_configuration_s::triggerGapOverrideFrom) triggerGapOverrideFrom;
+	decltype(engine_configuration_s::triggerGapOverrideTo) triggerGapOverrideTo;
+	decltype(engine_configuration_s::triggerInputPins) triggerInputPins;
+	decltype(engine_configuration_s::vvtMode) vvtMode;
+	angle_t globalTriggerAngleOffset;
+	int8_t gapTrackingLengthOverride;
+	bool twoStroke;
+	bool skippedWheelOnCam;
+	bool overrideTriggerGaps;
+};
+
+// The settings the cylinder layout is built from (prepareOutputSignals()), other than the trigger's
+struct CylinderLayoutSettings {
+	decltype(engine_configuration_s::timing_offset_cylinder) timing_offset_cylinder;
+	firing_order_e firingOrder;
+	bool pairedOddFireWastedSpark;
+};
+
+// These are compared with memcmp, so each is zeroed first: padding included
+static void readSettings(TriggerShapeSettings& s) {
+	efi::clear(s);
+	s.trigger = engineConfiguration->trigger;
+	copyArray(s.camInputs, engineConfiguration->camInputs);
+	copyArray(s.vvtOffsets, engineConfiguration->vvtOffsets);
+	copyArray(s.triggerGapOverrideFrom, engineConfiguration->triggerGapOverrideFrom);
+	copyArray(s.triggerGapOverrideTo, engineConfiguration->triggerGapOverrideTo);
+	copyArray(s.triggerInputPins, engineConfiguration->triggerInputPins);
+	copyArray(s.vvtMode, engineConfiguration->vvtMode);
+	s.globalTriggerAngleOffset = engineConfiguration->globalTriggerAngleOffset;
+	s.gapTrackingLengthOverride = engineConfiguration->gapTrackingLengthOverride;
+	s.twoStroke = engineConfiguration->twoStroke;
+	s.skippedWheelOnCam = engineConfiguration->skippedWheelOnCam;
+	s.overrideTriggerGaps = engineConfiguration->overrideTriggerGaps;
+}
+
+static void readSettings(CylinderLayoutSettings& s) {
+	efi::clear(s);
+	copyArray(s.timing_offset_cylinder, engineConfiguration->timing_offset_cylinder);
+	s.firingOrder = engineConfiguration->firingOrder;
+	s.pairedOddFireWastedSpark = engineConfiguration->pairedOddFireWastedSpark;
+}
+
+// Reads the settings into 'applied', and returns whether they differ from what was there
+template <typename T>
+static bool followSettings(T& applied) {
+	static T current;
+	readSettings(current);
+
+	bool changed = memcmp(&applied, &current, sizeof(T)) != 0;
+	memcpy(&applied, &current, sizeof(T));
+	return changed;
+}
+
+void startEngineLayout(bool isStartup) {
+	// Static storage, so zeroed padding included
+	static TriggerShapeSettings appliedShape;
+	static CylinderLayoutSettings appliedLayout;
+
+	bool shapeChanged = followSettings(appliedShape);
+	bool layoutChanged = followSettings(appliedLayout);
+
+	if (isStartup || shapeChanged) {
+		// Lays out the cylinders as well
+		engine->updateTriggerWaveform();
+
+#if EFI_SHAFT_POSITION_INPUT
+		if (!isStartup) {
+			// Fuel and ignition schedules are rebuilt for the new shape at the next engine cycle
+			getTriggerCentral()->triggerConfigChangedOnLastConfigurationChange = true;
+		}
+#endif // EFI_SHAFT_POSITION_INPUT
+	} else if (layoutChanged) {
+		// Same locking as Engine::updateTriggerWaveform, the trigger may be running
+		chibios_rt::CriticalSectionLocker csl;
+
+		prepareOutputSignals();
+	}
+}
+
+void OneCylinder::updateCylinderNumber(uint8_t index, uint8_t cylinderNumber) {
+	m_cylinderIndex = index;
+	m_cylinderNumber = cylinderNumber;
+
 	// base = position of this cylinder in the firing order.
 	// We get a cylinder every n-th of an engine cycle where N is the number of cylinders
-	auto base = engine->engineState.engineCycle * cylinderIndex / engineConfiguration->cylindersCount;
+	m_baseAngleOffset = engine->engineState.engineCycle * index / engine->engineState.cylinderCount;
+
+	m_valid = true;
+}
+
+void OneCylinder::invalidCylinder() {
+	m_valid = false;
+}
+
+angle_t OneCylinder::getAngleOffset() const {
+	if (!m_valid) {
+		return 0;
+	}
 
 	// Plus or minus any adjustment if this is an odd-fire engine
-	auto adjustment = engineConfiguration->timing_offset_cylinder[cylinderNumber];
+	auto adjustment = engineConfiguration->timing_offset_cylinder[m_cylinderNumber];
 
-	auto result = base + adjustment;
+	auto result = m_baseAngleOffset + adjustment;
 
-	assertAngleRange(result, "getCylinderAngle", ObdCode::CUSTOM_ERR_CYL_ANGLE);
+	assertAngleRange(result, "getAngleOffset", ObdCode::CUSTOM_ERR_CYL_ANGLE);
 
 	return result;
 }
@@ -451,16 +280,16 @@ void setFlatInjectorLag(float value) {
 	setArrayValues(engineConfiguration->injector.battLagCorr, value);
 }
 
-BlendResult calculateBlend(blend_table_s& cfg, float rpm, float load) {
+BlendResult calculateBlend(const blend_table_s& cfg, float rpm, float load) {
 	// If set to 0, skip the math as its disabled
 	if (cfg.blendParameter == GPPWM_Zero) {
-		return { 0, 0, 0 };
+		return {0, 0, 0, 0};
 	}
 
 	auto value = readGppwmChannel(cfg.blendParameter);
 
 	if (!value) {
-		return { 0, 0, 0 };
+		return {0, 0, 0, 0};
 	}
 
 	// Override Y axis value (if necessary)
@@ -469,15 +298,11 @@ BlendResult calculateBlend(blend_table_s& cfg, float rpm, float load) {
 		load = readGppwmChannel(cfg.yAxisOverride).value_or(0);
 	}
 
-	float tableValue = interpolate3d(
-		cfg.table,
-		cfg.loadBins, load,
-		cfg.rpmBins, rpm
-	);
+	float tableValue = interpolate3d(cfg.table, cfg.loadBins, load, cfg.rpmBins, rpm);
 
 	float blendFactor = interpolate2d(value.Value, cfg.blendBins, cfg.blendValues);
 
-	return { value.Value, blendFactor, 0.01f * blendFactor * tableValue };
+	return {value.Value, blendFactor, 0.01f * blendFactor * tableValue, load};
 }
 
 #endif /* EFI_ENGINE_CONTROL */

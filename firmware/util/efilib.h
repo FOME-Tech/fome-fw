@@ -10,21 +10,16 @@
 #include <stdint.h>
 #include <rusefi/arrays.h>
 
-int djb2lowerCase(const char *str);
-
 #define _MAX_FILLER 11
 
 // http://en.wikipedia.org/wiki/Endianness
 
-inline uint16_t SWAP_UINT16(uint16_t x)
-{
+constexpr inline uint16_t SWAP_UINT16(uint16_t x) {
 	return ((x << 8) | (x >> 8));
 }
 
-inline uint32_t SWAP_UINT32(uint32_t x)
-{
-	return (((x >> 24) & 0x000000ff) | ((x <<  8) & 0x00ff0000) |
-			((x >>  8) & 0x0000ff00) | ((x << 24) & 0xff000000));
+constexpr inline uint32_t SWAP_UINT32(uint32_t x) {
+	return (((x >> 24) & 0x000000ff) | ((x << 8) & 0x00ff0000) | ((x >> 8) & 0x0000ff00) | ((x << 24) & 0xff000000));
 }
 
 #define BIT(n) (UINT32_C(1) << (n))
@@ -46,20 +41,38 @@ inline uint32_t SWAP_UINT32(uint32_t x)
 #define QUOTE(x) Q(x)
 
 #ifdef __cplusplus
-extern "C"
-{
+extern "C" {
 #endif /* __cplusplus */
 
-const char * boolToString(bool value);
+const char* boolToString(bool value);
 
-char * efiTrim(char *param);
-int mytolower(const char c);
-uint32_t efiStrlen(const char *param);
+char* efiTrim(char* param);
+
+/*
+** return lower-case of c if upper-case, else c
+*/
+constexpr inline int mytolower(const char c) {
+	if (c >= 'A' && c <= 'Z') {
+		return c - 'A' + 'a';
+	} else {
+		return c;
+	}
+}
+
+constexpr inline int djb2lowerCase(const char* str) {
+	unsigned long hash = 5381;
+
+	while (char c = *str++) {
+		hash = 33 * hash + mytolower(c);
+	}
+
+	return hash;
+}
+
 int efiPow10(int param);
-bool startsWith(const char *line, const char *prefix);
-int indexOf(const char *string, char ch);
-float atoff(const char *string);
-int atoi(const char *string);
+int indexOf(const char* string, char ch);
+float atoff(const char* string);
+int atoi(const char* string);
 
 #define UNUSED(x) (void)(x)
 
@@ -70,33 +83,33 @@ int atoi(const char *string);
 float efiRound(float value, float precision);
 
 // sometimes known as 'itoa'
-char* itoa10(char *p, int num);
+char* itoa10(char* p, int num);
 
-/**
- * clamps value into the [0, 100] range
- */
-#define clampPercentValue(x) (clampF(0, x, 100))
+bool strEqualCaseInsensitive(const char* str1, const char* str2);
+bool strEqual(const char* str1, const char* str2);
 
-bool strEqualCaseInsensitive(const char *str1, const char *str2);
-bool strEqual(const char *str1, const char *str2);
-
-// Currently used by air-interp. tCharge mode (see EngineState::updateTChargeK()).
 float limitRateOfChange(float newValue, float oldValue, float incrLimitPerSec, float decrLimitPerSec, float secsPassed);
-
-bool isPhaseInRange(float test, float current, float next);
 
 #ifdef __cplusplus
 }
 
-#include <cstddef>
-#include <cstring>
+#include <bit>
 
-#define IS_NEGATIVE_ZERO(value) (__builtin_signbit(value) && value==0)
+#define IS_NEGATIVE_ZERO(value) (__builtin_signbit(value) && value == 0)
 #define fixNegativeZero(value) (IS_NEGATIVE_ZERO(value) ? 0 : value)
 
-#define assertIsInBounds(length, array, msg) efiAssertVoid(ObdCode::OBD_PCM_Processor_Fault, std::is_unsigned_v<decltype(length)> && (length) < efi::size(array), msg)
+#define assertIsInBounds(length, array, msg)                                                                           \
+	efiAssertVoid(                                                                                                     \
+			ObdCode::OBD_PCM_Processor_Fault,                                                                          \
+			std::is_unsigned_v<decltype(length)> && (length) < efi::size(array),                                       \
+			msg)
 
-#define assertIsInBoundsWithResult(length, array, msg, failedResult) efiAssert(ObdCode::OBD_PCM_Processor_Fault, std::is_unsigned_v<decltype(length)> && (length) < efi::size(array), msg, failedResult)
+#define assertIsInBoundsWithResult(length, array, msg, failedResult)                                                   \
+	efiAssert(                                                                                                         \
+			ObdCode::OBD_PCM_Processor_Fault,                                                                          \
+			std::is_unsigned_v<decltype(length)> && (length) < efi::size(array),                                       \
+			msg,                                                                                                       \
+			failedResult)
 
 template <typename T>
 bool isInRange(T min, T val, T max) {
@@ -120,8 +133,34 @@ inline constexpr Gpio operator+(size_t a, Gpio b) {
 	return b + a;
 }
 
-namespace efi
-{
+inline constexpr size_t operator-(adc_channel_e a, adc_channel_e b) {
+	return (size_t)a - (size_t)b;
+}
+
+inline constexpr adc_channel_e operator-(adc_channel_e a, size_t b) {
+	return (adc_channel_e)((size_t)a - b);
+}
+
+inline constexpr adc_channel_e operator+(adc_channel_e a, size_t b) {
+	return (adc_channel_e)((size_t)a + b);
+}
+
+inline constexpr adc_channel_e operator+(size_t a, adc_channel_e b) {
+	// addition is commutative, just use the other operator
+	return b + a;
+}
+
+// Walk each set bit of mask (low bit = index 0), calling fn(bitIndex) for each.
+// Used to drive the set of output pins selected by an injector/ignition output mask.
+template <typename TCallback>
+static inline void forEachSetBit(uint16_t mask, TCallback fn) {
+	while (mask) {
+		fn(static_cast<size_t>(std::countr_zero(mask)));
+		mask &= mask - 1;
+	}
+}
+
+namespace efi {
 template <class _Ty>
 struct remove_reference {
 	using type = _Ty;
@@ -145,6 +184,6 @@ template <class _Ty>
 constexpr remove_reference_t<_Ty>&& move(_Ty&& _Arg) noexcept {
 	return static_cast<remove_reference_t<_Ty>&&>(_Arg);
 }
-}
+} // namespace efi
 
 #endif /* __cplusplus */

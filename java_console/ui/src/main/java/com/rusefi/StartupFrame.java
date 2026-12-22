@@ -1,14 +1,13 @@
 package com.rusefi;
 
 import com.devexperts.logging.Logging;
+import com.opensr5.ini.IniFileModel;
 import com.rusefi.core.io.BundleUtil;
-import com.rusefi.io.serial.BaudRateHolder;
 import com.rusefi.maintenance.ProgramSelector;
 import com.rusefi.ui.util.HorizontalLine;
 import com.rusefi.ui.util.UiUtils;
 import com.rusefi.util.IoUtils;
 import net.miginfocom.swing.MigLayout;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.putgemin.VerticalFlowLayout;
 
@@ -16,6 +15,10 @@ import javax.swing.*;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
 import java.awt.event.*;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import static com.devexperts.logging.Logging.getLogging;
@@ -29,7 +32,6 @@ import static com.rusefi.ui.util.UiUtils.*;
  * <p/>
  * 2/14/14
  * @see SimulatorHelper
- * @see FirmwareFlasher
  */
 public class StartupFrame {
     private static final Logging log = getLogging(Launcher.class);
@@ -58,12 +60,12 @@ public class StartupFrame {
      * closing the application.
      */
     private boolean isProceeding;
-    private final JLabel noPortsMessage = new JLabel("<html>No ports found!<br>Confirm blue LED is blinking</html>");
+    private final JLabel statusMessage = new JLabel();
+    private JButton connectButton;
+    private SerialPortScanner.AvailableHardware currentHardware;
 
     public StartupFrame() {
-//        AudioPlayback.start();
-        String title = "FOME console version " + Launcher.CONSOLE_VERSION;
-        frame = new JFrame(appendBundleName(title));
+        frame = new JFrame("FOME Console");
         frame.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
         frame.addWindowListener(new WindowAdapter() {
             @Override
@@ -76,12 +78,9 @@ public class StartupFrame {
         });
         frame.setResizable(false);
         UiUtils.setAppIcon(frame);
-    }
 
-    @NotNull
-    public static String appendBundleName(String title) {
-        String bundleName = BundleUtil.readBundleFullNameNotNull();
-        return title + " " + bundleName;
+        // Attempt to drop our ini in to the TS cache
+        updateTsIniCache();
     }
 
     public void chooseSerialPort() {
@@ -89,33 +88,32 @@ public class StartupFrame {
         miscPanel.setBorder(new TitledBorder(BorderFactory.createLineBorder(Color.darkGray), "Miscellaneous"));
 
         connectPanel.add(comboPorts);
-        final JComboBox<String> comboSpeeds = createSpeedCombo();
-        comboSpeeds.setToolTipText("For 'STMicroelectronics Virtual COM Port' device any speed setting would work the same");
-        connectPanel.add(comboSpeeds);
 
-        final JButton connectButton = new JButton("Connect", new ImageIcon(getClass().getResource("/com/rusefi/connect48.png")));
-        //connectButton.setBackground(new Color(RUSEFI_ORANGE)); // custom orange
+        connectButton = new JButton("Connect", new ImageIcon(getClass().getResource("/com/rusefi/connect48.png")));
         setToolTip(connectButton, "Connect to real hardware");
         connectPanel.add(connectButton);
         connectPanel.setVisible(false);
+
+        // Update connect button state when port selection changes
+        comboPorts.addItemListener(e -> updateConnectButtonState());
 
         frame.getRootPane().setDefaultButton(connectButton);
         connectButton.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
                 if (e.getKeyCode() == KeyEvent.VK_ENTER) {
-                    connectButtonAction(comboSpeeds);
+                    connectButtonAction();
                 }
             }
         });
 
-        connectButton.addActionListener(e -> connectButtonAction(comboSpeeds));
+        connectButton.addActionListener(e -> connectButtonAction());
 
         leftPanel.add(realHardwarePanel);
         leftPanel.add(miscPanel);
 
         realHardwarePanel.add(connectPanel, "right, wrap");
-        realHardwarePanel.add(noPortsMessage, "right, wrap");
+        realHardwarePanel.add(statusMessage, "right, wrap");
 
         ProgramSelector selector = new ProgramSelector(comboPorts);
 
@@ -150,9 +148,9 @@ public class StartupFrame {
         JLabel logo = createLogoLabel();
         if (logo != null)
             rightPanel.add(logo);
-        rightPanel.add(new JLabel("FOME (c) 2023-2023"));
+        rightPanel.add(new JLabel("FOME (c) 2023-2025"));
         rightPanel.add(new JLabel("rusEFI (c) 2012-2023"));
-        rightPanel.add(new JLabel("Version " + Launcher.CONSOLE_VERSION));
+        rightPanel.add(new JLabel(BundleUtil.readBundleFullNameNotNull()));
 
         JPanel content = new JPanel(new BorderLayout());
         content.add(leftPanel, BorderLayout.WEST);
@@ -164,14 +162,69 @@ public class StartupFrame {
         UiUtils.centerWindow(frame);
     }
 
-    private void applyKnownPorts(SerialPortScanner.AvailableHardware currentHardware) {
-        List<SerialPortScanner.PortResult> ports = currentHardware.getKnownPorts();
+    private void applyKnownPorts(SerialPortScanner.AvailableHardware hardware) {
+        this.currentHardware = hardware;
+        List<SerialPortScanner.PortResult> ports = hardware.getKnownPorts();
         log.info("Rendering available ports: " + ports);
-        connectPanel.setVisible(!ports.isEmpty());
-        noPortsMessage.setVisible(ports.isEmpty());
 
         applyPortSelectionToUIcontrol(ports);
+
+        // Update UI visibility and status message based on what hardware is detected
+        boolean hasAnyPorts = !ports.isEmpty();
+        connectPanel.setVisible(hasAnyPorts);
+
+        updateConnectButtonState();
+
         UiUtils.trueLayout(connectPanel);
+    }
+
+    private void updateConnectButtonState() {
+        if (connectButton == null) {
+            return;
+        }
+
+        boolean dfuFound = currentHardware != null && currentHardware.dfuFound;
+        SerialPortScanner.PortResult selectedPort = (SerialPortScanner.PortResult) comboPorts.getSelectedItem();
+
+        if (selectedPort == null) {
+            // No serial ports available
+            connectButton.setEnabled(false);
+            connectButton.setToolTipText("No port selected");
+
+            if (dfuFound) {
+                statusMessage.setText("<html>DFU device detected.<br>Use firmware update options below.</html>");
+            } else {
+                statusMessage.setText("<html>No ports found!<br>Confirm blue LED is blinking</html>");
+            }
+            return;
+        }
+
+        boolean canConnect = selectedPort.isEcu();
+        connectButton.setEnabled(canConnect);
+
+        // Build status message - port type info, plus DFU if present
+        String portStatus;
+        if (canConnect) {
+            connectButton.setToolTipText("Connect to ECU at " + selectedPort.port);
+            portStatus = null;
+        } else if (selectedPort.type == SerialPortScanner.SerialPortType.OpenBlt) {
+            connectButton.setToolTipText("Cannot connect - device is in bootloader mode");
+            portStatus = "Bootloader mode - use Update Firmware below";
+        } else {
+            connectButton.setToolTipText("Cannot connect to unknown device");
+            portStatus = "Unknown device type";
+        }
+
+        // Combine port status with DFU status if both present
+        if (portStatus != null && dfuFound) {
+            statusMessage.setText("<html>" + portStatus + "<br>DFU device also detected.</html>");
+        } else if (portStatus != null) {
+            statusMessage.setText("<html>" + portStatus + "</html>");
+        } else if (dfuFound) {
+            statusMessage.setText("<html>DFU device also detected.</html>");
+        } else {
+            statusMessage.setText("");
+        }
     }
 
     public static void setFrameIcon(Frame frame) {
@@ -204,8 +257,7 @@ public class StartupFrame {
         return UiUtils.loadIcon(logoName);
     }
 
-    private void connectButtonAction(JComboBox<String> comboSpeeds) {
-        BaudRateHolder.INSTANCE.baudRate = Integer.parseInt((String) comboSpeeds.getSelectedItem());
+    private void connectButtonAction() {
         SerialPortScanner.PortResult selectedPort = ((SerialPortScanner.PortResult)comboPorts.getSelectedItem());
 
         if (selectedPort == null) {
@@ -214,7 +266,14 @@ public class StartupFrame {
 
         // Ensure that the bundle matches between the controller and console
         if (selectedPort.signature != null && !selectedPort.signature.matchesBundle()) {
-            int result = JOptionPane.showConfirmDialog(this.frame, "Looks like you're using the wrong console bundle for your controller.\nYou can attempt to proceed, but unexpected behavior may result.\nContinue at your own risk.", "WARNING", JOptionPane.OK_CANCEL_OPTION);
+            String target = BundleUtil.getBundleTarget();
+            String message = String.format(
+                    "Looks like you're using the wrong console bundle for your controller.\nYou can attempt to proceed, but unexpected behavior may result.\nContinue at your own risk.\n\nController: %s\nBundle: %s",
+                    selectedPort.signature.getBundleTarget(),
+                    target
+                );
+
+            int result = JOptionPane.showConfirmDialog(this.frame, message, "WARNING", JOptionPane.OK_CANCEL_OPTION);
 
             if (result != JOptionPane.OK_OPTION) {
                 return;
@@ -242,12 +301,38 @@ public class StartupFrame {
         trueLayout(comboPorts);
     }
 
-    private static JComboBox<String> createSpeedCombo() {
-        JComboBox<String> combo = new JComboBox<>();
-        String defaultSpeed = getConfig().getRoot().getProperty(ConsoleUI.SPEED_KEY, "115200");
-        for (int speed : new int[]{9600, 14400, 19200, 38400, 57600, 115200, 460800, 921600})
-            combo.addItem(Integer.toString(speed));
-        combo.setSelectedItem(defaultSpeed);
-        return combo;
+    private static void updateTsIniCache() {
+        new Thread(() -> {
+            try {
+                File cacheDir = new File(System.getProperty("user.home"), ".efiAnalytics/TunerStudio/config/ecuDef");
+
+                if (!cacheDir.exists() || !cacheDir.canWrite()) {
+                    log.warn("TS ini cache prime failed, cache dir does not exist or not writable: " + cacheDir);
+                    return;
+                }
+
+                String signature = IniFileModel.getInstance().getSignature();
+                // Replace spaces, punctuation, then add the ini file extension
+                String destFileName = signature.replaceAll("[() ]+", "_") + ".ini";
+
+                File dest = new File(cacheDir, destFileName);
+
+                // If the file already exists, skip it
+                if (dest.exists()) {
+                    log.info("TS ini cache prime skipped, target already exists: " + dest.getCanonicalPath());
+                    return;
+                }
+
+                Path sourcePath = IniFileModel.getInstance().getSourceFile().toPath();
+                Path destPath = dest.toPath();
+
+                // Copy source -> dest
+                Files.copy(sourcePath, dest.toPath());
+
+                log.info("Successfully primed TS ini cache " + sourcePath + " -> " + destPath);
+            } catch (IOException e) {
+                log.error("Failed to prime TS ini cache", e);
+            }
+        }).start();
     }
 }

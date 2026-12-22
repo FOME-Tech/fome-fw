@@ -26,18 +26,15 @@ static void commonNA8() {
 	// below 20% this valve seems to be opening for fail-safe idle air
 	engineConfiguration->idleRpmPid.pFactor = 0.0065;
 	engineConfiguration->idleRpmPid.iFactor = 0.3;
-	engineConfiguration->idle_derivativeFilterLoss = 0.08;
-	engineConfiguration->idle_antiwindupFreq = 0.03;
 	engineConfiguration->idleRpmPid.dFactor = 0.002;
 	engineConfiguration->idleRpmPid.minValue = -20;
 	engineConfiguration->idleRpmPid.maxValue = 20;
 	engineConfiguration->idlerpmpid_iTermMin = -15;
 	engineConfiguration->idlerpmpid_iTermMax = 30;
 	engineConfiguration->acIdleExtraOffset = 15;
-	engineConfiguration->idlePidRpmDeadZone = 100;
 	engineConfiguration->idlePidRpmUpperLimit = 350;
 
-	engineConfiguration->iacByTpsTaper = 6;
+	engineConfiguration->idleDashpotAir = 6;
 	engineConfiguration->useIdleTimingPidControl = true;
 	engineConfiguration->engineChartSize = 300;
 
@@ -71,9 +68,7 @@ void setFrankensoMazdaMiataNA8Configuration() {
 	// blue jumper wire to W45 bottom jumper, not OEM
 	engineConfiguration->map.sensor.hwChannel = EFI_ADC_7;
 
-
-	engineConfiguration->vbattDividerCoeff = 9.75;// ((float) (8.2 + 33)) / 8.2 * 2;
-
+	engineConfiguration->vbattDividerCoeff = 9.75; // ((float) (8.2 + 33)) / 8.2 * 2;
 
 	engineConfiguration->injectionPins[0] = Gpio::D3; // #1 pin 3U
 	engineConfiguration->injectionPins[1] = Gpio::E2; // #2 pin 3V
@@ -84,5 +79,5 @@ void setFrankensoMazdaMiataNA8Configuration() {
 void setHellenMiata96() {
 	miataNAcommonEngineSettings();
 	commonNA8();
-    engineConfiguration->map.sensor.type = MT_MPXH6400;
+	engineConfiguration->map.sensor.type = MT_MPXH6400;
 }

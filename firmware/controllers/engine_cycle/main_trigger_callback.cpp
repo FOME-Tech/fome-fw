@@ -24,48 +24,35 @@
 #include "pch.h"
 
 #if EFI_PRINTF_FUEL_DETAILS
-	bool printFuelDebug = false;
+bool printFuelDebug = false;
 #endif // EFI_PRINTF_FUEL_DETAILS
 
 #if EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT
 
 #include "spark_logic.h"
 
-static void handleFuel(efitick_t nowNt, float currentPhase, float nextPhase) {
+static void handleFuel(const EnginePhaseInfo& phase) {
 	ScopePerf perf(PE::HandleFuel);
 
-	efiAssertVoid(ObdCode::CUSTOM_STACK_6627, getCurrentRemainingStack() > 128, "lowstck#3");
-
-	LimpState limitedFuelState = getLimpManager()->allowInjection();
-
-	// todo: eliminate state copy logic by giving limpManager it's owm limp_manager.txt and leveraging LiveData
-	engine->outputChannels.fuelCutReason = (int8_t)limitedFuelState.reason;
-	bool limitedFuel = !limitedFuelState.value;
-	if (limitedFuel) {
+	if (!getLimpManager()->allowInjection().value) {
 		return;
 	}
 
 	// This is called in the fast callback already, but since we may have just achieved engine sync (and RPM)
 	// for the first time, force update the schedule so that we can inject immediately if necessary
-	FuelSchedule *fs = getFuelSchedule();
+	FuelSchedule* fs = getFuelSchedule();
 	if (!fs->isReady) {
 		fs->addFuelEvents();
 	}
 
-#if FUEL_MATH_EXTREME_LOGGING
-	if (printFuelDebug) {
-		efiPrintf("handleFuel [%.1f, %.1f) %d", currentPhase, nextPhase, getRevolutionCounter());
-	}
-#endif /* FUEL_MATH_EXTREME_LOGGING */
-
-	fs->onTriggerTooth(nowNt, currentPhase, nextPhase);
+	fs->onTriggerTooth(phase);
 }
 
 /**
  * This is the main trigger event handler.
  * Both injection and ignition are controlled from this method.
  */
-void mainTriggerCallback(uint32_t trgEventIndex, efitick_t edgeTimestamp, angle_t currentPhase, angle_t nextPhase) {
+void mainTriggerCallback(uint32_t trgEventIndex, const EnginePhaseInfo& phase) {
 	ScopePerf perf(PE::MainTriggerCallback);
 
 	if (hasFirmwareError()) {
@@ -75,44 +62,38 @@ void mainTriggerCallback(uint32_t trgEventIndex, efitick_t edgeTimestamp, angle_
 		return;
 	}
 
-	int rpm = engine->rpmCalculator.getCachedRpm();
+	float rpm = engine->rpmCalculator.getCachedRpm();
 	if (rpm == 0) {
 		// this happens while we just start cranking
 
 		// todo: check for 'trigger->is_synchnonized?'
 		return;
 	}
-	if (rpm == NOISY_RPM) {
-		warning(ObdCode::OBD_Crankshaft_Position_Sensor_A_Circuit_Malfunction, "noisy trigger");
-		return;
-	}
 
 	if (trgEventIndex == 0) {
-
 		if (getTriggerCentral()->checkIfTriggerConfigChanged()) {
 			getIgnitionEvents()->isReady = false; // we need to rebuild complete ignition schedule
-			getFuelSchedule()->isReady = false;
-			// moved 'triggerIndexByAngle' into trigger initialization (why was it invoked from here if it's only about trigger shape & optimization?)
-			// see updateTriggerWaveform() -> prepareOutputSignals()
+			getFuelSchedule()->invalidate();
+			// moved 'triggerIndexByAngle' into trigger initialization (why was it invoked from here if it's only about
+			// trigger shape & optimization?) see updateTriggerWaveform() -> prepareOutputSignals()
 
 			// we need this to apply new 'triggerIndexByAngle' values
 			engine->periodicFastCallback();
 		}
 	}
 
+	engine->engineModules.apply_all([=](auto& m) { m.onEnginePhase(rpm, phase); });
+
 	/**
 	 * For fuel we schedule start of injection based on trigger angle, and then inject for
 	 * specified duration of time
 	 */
-	handleFuel(edgeTimestamp, currentPhase, nextPhase);
-
-	engine->module<TriggerScheduler>()->scheduleEventsUntilNextTriggerTooth(
-		rpm, edgeTimestamp, currentPhase, nextPhase);
+	handleFuel(phase);
 
 	/**
 	 * For spark we schedule both start of coil charge and actual spark based on trigger angle
 	 */
-	onTriggerEventSparkLogic(rpm, edgeTimestamp, currentPhase, nextPhase);
+	onTriggerEventSparkLogic(phase);
 }
 
 #endif /* EFI_ENGINE_CONTROL */

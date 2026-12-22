@@ -6,23 +6,23 @@
  */
 #pragma once
 
-#include "periodic_task.h"
 #include "closed_loop_controller.h"
 #include "efi_pid.h"
 #include "boost_control_generated.h"
 
 struct IPwm;
 
-class BoostController : public EngineModule, public boost_control_s, public ClosedLoopController<float, percent_t>  {
+class BoostController : public EngineModule, public boost_control_s, public ClosedLoopController<float, percent_t> {
 public:
-	void init(IPwm* pmw, const ValueProvider3D* openLoopMap, const ValueProvider3D* closedLoopTargetMap, pid_s* pidParams);
+	void
+	init(IPwm* pmw, const ValueProvider3D* openLoopMap, const ValueProvider3D* closedLoopTargetMap, pid_s* pidParams);
 
 	void onFastCallback() override;
 	void resetLua();
 
-	// Called when the configuration may have changed.  Controller will
-	// reset if necessary.
-	void onConfigurationChange(engine_configuration_s const * previousConfig) override;
+	bool hasInit() const {
+		return m_hasInitBoost;
+	}
 
 	// Helpers for individual parts of boost control
 	expected<float> observePlant() const override;
@@ -33,7 +33,19 @@ public:
 
 	void setOutput(expected<percent_t> outputValue) override;
 
+	// Most recently computed closed loop target. Kept current even while the
+	// RPM/TPS/MAP thresholds hold the controller at its safe duty.
+	expected<float> getLastTarget() const {
+		return m_lastTarget;
+	}
+
 private:
+	expected<float> getSetpointImpl();
+
+	expected<float> m_lastTarget = unexpected;
+
+	bool m_hasInitBoost = false;
+
 	percent_t getClosedLoopImpl(float target, float manifoldPressure);
 
 	Pid m_pid;
@@ -43,6 +55,7 @@ private:
 	IPwm* m_pwm = nullptr;
 };
 
-void startBoostPin();
-void initBoostCtrl();
+// Configuration sequence step, see config_steps.cpp: the controller and its output pin
+void stopBoostControl();
+void startBoostControl(bool isStartup);
 void setDefaultBoostParameters();

@@ -35,8 +35,8 @@ typedef struct {
 
 class PwmConfig;
 
-typedef void (pwm_cycle_callback)(PwmConfig *state);
-typedef void (pwm_gen_callback)(int stateIndex, PwmConfig* pwm);
+typedef void(pwm_cycle_callback)(PwmConfig* state);
+typedef void(pwm_gen_callback)(int stateIndex, PwmConfig* pwm);
 
 typedef enum {
 	PM_ZERO,
@@ -52,12 +52,7 @@ public:
 	PwmConfig();
 
 	void weComplexInit(
-			ExecutorInterface *executor,
-			MultiChannelStateSequence const * seq,
-			pwm_cycle_callback *pwmCycleCallback,
-			pwm_gen_callback *callback);
-
-	ExecutorInterface *m_executor = nullptr;
+			MultiChannelStateSequence const* seq, pwm_cycle_callback* pwmCycleCallback, pwm_gen_callback* callback);
 
 	/**
 	 * We need to handle zero duty cycle and 100% duty cycle in a special way
@@ -71,11 +66,12 @@ public:
 	void setFrequency(float frequency);
 
 	void handleCycleStart();
-	const char *m_name;
+	const char* m_name;
 
-	// todo: 'outputPins' should be extracted away from here since technically one can want PWM scheduler without actual pin output
-	OutputPin *outputPins[PWM_PHASE_MAX_WAVE_PER_PWM];
-	MultiChannelStateSequence const * multiChannelStateSequence = nullptr;
+	// todo: 'outputPins' should be extracted away from here since technically one can want PWM scheduler without actual
+	// pin output
+	OutputPin* outputPins[PWM_PHASE_MAX_WAVE_PER_PWM];
+	MultiChannelStateSequence const* multiChannelStateSequence = nullptr;
 	efitick_t togglePwmState();
 	void stop();
 
@@ -88,12 +84,13 @@ public:
 	/**
 	 * this callback is invoked before each wave generation cycle
 	 */
-	pwm_cycle_callback *m_pwmCycleCallback = nullptr;
+	pwm_cycle_callback* m_pwmCycleCallback = nullptr;
 
 	/**
 	 * this main callback is invoked when it's time to switch level on any of the output channels
 	 */
-	pwm_gen_callback *m_stateChangeCallback = nullptr;
+	pwm_gen_callback* m_stateChangeCallback = nullptr;
+
 private:
 	/**
 	 * float value of PWM period
@@ -114,7 +111,7 @@ struct IPwm {
 class SimplePwm : public PwmConfig, public IPwm {
 public:
 	SimplePwm();
-	explicit SimplePwm(const char *name);
+	SimplePwm(const char* name);
 	void setSimplePwmDutyCycle(float dutyCycle) override;
 	MultiChannelStateSequenceWithData<2> seq;
 	hardware_pwm* hardPwm = nullptr;
@@ -128,29 +125,49 @@ void applyPinState(int stateIndex, PwmConfig* state) /* pwm_gen_callback */;
 
 /**
  * Start a one-channel software PWM driver.
- *
- * This method should be called after scheduling layer is started by initSignalExecutor()
  */
-void startSimplePwm(SimplePwm *state, const char *msg,
-		ExecutorInterface *executor,
-		OutputPin *output,
-		float frequency, float dutyCycle);
+void startSimplePwm(SimplePwm* state, const char* msg, OutputPin* output, float frequency, float dutyCycle);
 
 /**
  * initialize GPIO pin and start a one-channel software PWM driver.
- *
- * This method should be called after scheduling layer is started by initSignalExecutor()
  */
-void startSimplePwmExt(SimplePwm *state,
-		const char *msg,
-		ExecutorInterface *executor,
-		brain_pin_e brainPin, OutputPin *output,
-		float frequency, float dutyCycle);
+void startSimplePwmExt(
+		SimplePwm* state, const char* msg, brain_pin_e brainPin, OutputPin* output, float frequency, float dutyCycle);
 
-void startSimplePwmHard(SimplePwm *state, const char *msg,
-		ExecutorInterface *executor,
-		brain_pin_e brainPin, OutputPin *output, float frequency,
-		float dutyCycle);
+void startSimplePwmHard(
+		SimplePwm* state, const char* msg, brain_pin_e brainPin, OutputPin* output, float frequency, float dutyCycle);
 
-void copyPwmParameters(PwmConfig *state, MultiChannelStateSequence const * seq);
+void copyPwmParameters(PwmConfig* state, MultiChannelStateSequence const* seq);
 
+/**
+ * A SimplePwm that a configuration step (config_steps.cpp) or an engine module starts and stops as the
+ * configuration wants it. Its output pin is re-initialized by every burn on its own, so the PWM only has to
+ * start the first time it's wanted and stop when it isn't any more. Frequency and duty can be changed
+ * while it runs.
+ */
+class ConfiguredPwm {
+public:
+	explicit ConfiguredPwm(SimplePwm& pwm)
+		: m_pwm(pwm) {}
+
+	// For a step's stop: stop the PWM if it's running and no longer wanted, leaving its output inactive
+	// (as startup leaves a pin nothing drives). The output pin stays claimed while its pin setting does.
+	void stopIfUnwanted(bool wanted);
+
+	// For a step's start: start the PWM if it's wanted and not running
+	void startIfWanted(bool wanted, const char* msg, OutputPin* output, float frequency, float dutyCycle);
+
+	// The same, for a ConfiguredPwm that outlives a startup (a static, which unit tests start again): at
+	// startup it starts from scratch, forgetting whether a previous start left it running
+	void
+	startIfWanted(bool isStartup, bool wanted, const char* msg, OutputPin* output, float frequency, float dutyCycle);
+
+	bool isRunning() const {
+		return m_running;
+	}
+
+private:
+	SimplePwm& m_pwm;
+	OutputPin* m_output = nullptr;
+	bool m_running = false;
+};

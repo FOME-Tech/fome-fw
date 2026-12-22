@@ -12,7 +12,7 @@ import static com.rusefi.test.newParse.NewParseHelper.parse;
 
 public class ParseStructTest {
     @Test
-    public void structEmpty() throws IOException {
+    public void structEmpty() {
         ParseState state = parse(
                 "struct myStruct\n\n" +
                 "end_struct\n"
@@ -35,7 +35,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void structEmptyNoPrefix() throws IOException {
+    public void structEmptyNoPrefix() {
         ParseState state = parse(
                 "struct_no_prefix myStruct\n\n" +
                         "end_struct\n"
@@ -48,7 +48,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void structMultiple() throws IOException {
+    public void structMultiple() {
         ParseState state = parse(
                 "struct myStruct1\n\n" +
                         "end_struct\n" +
@@ -67,7 +67,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void structNested() throws IOException {
+    public void structNested() {
         ParseState state = parse(
                 "struct myStructOuter\n" +
                         "struct myStructInner\n\n" +
@@ -86,7 +86,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void structContainsStruct() throws IOException {
+    public void structContainsStruct() {
         ParseState state = parse(
                 "struct myStruct\n\n" +
                         "end_struct\n" +
@@ -107,7 +107,7 @@ public class ParseStructTest {
     }
 
     @Test(expected = RuntimeException.class)
-    public void structMissingStruct() throws IOException {
+    public void structMissingStruct() {
         parse(
             "struct myStruct2\n" +
             "myStruct foo\n" +
@@ -115,7 +115,7 @@ public class ParseStructTest {
         );
     }
 
-    private static Field parseSingleField(String fieldLine) throws IOException {
+    private static Field parseSingleField(String fieldLine) {
         ParseState state = parse(
                 "struct myStruct\n" +
                         fieldLine + "\n" +
@@ -130,7 +130,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void scalarOptions() throws IOException {
+    public void scalarOptions() {
         Field f = parseSingleField("int foo;comment;\"units\", 1, 2, 3, 4, 5");
         ScalarField sf = (ScalarField) f;
 
@@ -145,7 +145,7 @@ public class ParseStructTest {
         Assert.assertEquals(5, opt.digits);
     }
 
-    private static void checkType(String inputType, int size, String cType, String tsType) throws IOException {
+    private static void checkType(String inputType, int size, String cType, String tsType) {
         ScalarField sf = (ScalarField) parseSingleField(inputType + " foo");
 
         Assert.assertEquals("foo", sf.name);
@@ -157,7 +157,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void typeMappings() throws IOException {
+    public void typeMappings() {
         checkType("int", 4, "int", "S32");
 
         checkType("int8_t", 1, "int8_t", "S08");
@@ -171,7 +171,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void arraySingleDimension() throws IOException {
+    public void arraySingleDimension() {
         Field f = parseSingleField("uint8_t[10] testBins");
 
         Assert.assertTrue(f instanceof ArrayField);
@@ -186,7 +186,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void arrayMultiDimension() throws IOException {
+    public void arrayMultiDimension() {
         Field f = parseSingleField("uint8_t[5 x 8] testBins");
 
         Assert.assertTrue(f instanceof ArrayField);
@@ -198,7 +198,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void arrayIterate() throws IOException {
+    public void arrayIterate() {
         Field f = parseSingleField("uint8_t[10 iterate] testBins");
 
         Assert.assertTrue(f instanceof ArrayField);
@@ -208,12 +208,12 @@ public class ParseStructTest {
     }
 
     @Test(expected = IllegalStateException.class)
-    public void checkMultiDimensionArrayIterateThrows() throws IOException {
+    public void checkMultiDimensionArrayIterateThrows() {
         parseSingleField("uint8_t[5 x 8 iterate] testBins");
     }
 
     @Test
-    public void arrayOfStructs() throws IOException {
+    public void arrayOfStructs() {
         ParseState state = parse(
                 "struct myStruct\n\n" +
                         "end_struct\n" +
@@ -241,7 +241,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void typedefScalar() throws IOException {
+    public void typedefScalar() {
         ParseState ps = parse("custom myTypedef 4 scalar, F32, @OFFSET@, \"unit\", 1, 2, 3, 4, 5\n" +
                 "struct myStruct\n" +
                 "myTypedef foo;comment\n" +
@@ -266,7 +266,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void typedefString() throws IOException {
+    public void typedefString() {
         ParseState ps = parse("custom lua_script_t 1000 string, ASCII, @OFFSET@, 1000\n" +
                 "struct myStruct\n" +
                 "lua_script_t luaScript\n" +
@@ -278,7 +278,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void unused() throws IOException {
+    public void unused() {
         ParseState state = parse(
                 "struct_no_prefix myStruct\n" +
                         "unused 27\n" +
@@ -291,7 +291,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void bitFieldsBasic() throws IOException {
+    public void bitFieldsBasic() {
         ParseState state = parse(
                 "struct_no_prefix myStruct\n" +
                         "bit myBit1\n" +
@@ -308,7 +308,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void bitFieldsAdvanced() throws IOException {
+    public void bitFieldsAdvanced() {
         ParseState state = parse(
                 "struct_no_prefix myStruct\n" +
                         "bit myBit,\"a\",\"b\";comment\n" +
@@ -325,7 +325,7 @@ public class ParseStructTest {
     }
 
     @Test
-    public void bitFieldsThirtyThreeBits() throws IOException {
+    public void bitFieldsThirtyThreeBits() {
         StringBuilder input = new StringBuilder("struct myStruct\n");
         for (int i = 0; i < 33; i++) {
             input.append("bit myBit").append(i).append("\n");
@@ -338,5 +338,135 @@ public class ParseStructTest {
 
         Assert.assertEquals(32, ((BitGroup)state.getLastStruct().fields.get(0)).bitFields.size());
         Assert.assertEquals(1, ((BitGroup)state.getLastStruct().fields.get(1)).bitFields.size());
+    }
+
+    @Test
+    public void tableFixedSize() {
+        ParseState state = parse(
+                "struct_no_prefix myStruct\n" +
+                        "begin_table\n" +
+                        "table_rows num 4 uint8_t rowVals\n" +
+                        "table_cols num 8 uint16_t colVals\n" +
+                        "table_values float tableVals\n" +
+                        "end_table\n" +
+                        "end_struct\n"
+        );
+
+        List<Field> fields = state.getLastStruct().fields;
+        Assert.assertEquals(3, fields.size());
+
+        ArrayField<ScalarField> fieldRows = (ArrayField<ScalarField>)fields.get(0);
+        ArrayField<ScalarField> fieldCols = (ArrayField<ScalarField>)fields.get(1);
+        ArrayField<ScalarField> fieldValues = (ArrayField<ScalarField>)fields.get(2);
+
+        Assert.assertEquals(1, fieldRows.length.length);
+        Assert.assertEquals(4, fieldRows.length[0]);
+
+        Assert.assertEquals(1, fieldCols.length.length);
+        Assert.assertEquals(8, fieldCols.length[0]);
+
+        Assert.assertEquals(2, fieldValues.length.length);
+        Assert.assertEquals(8, fieldValues.length[0]);
+        Assert.assertEquals(4, fieldValues.length[1]);
+    }
+
+    @Test
+    public void tableMultiValues() {
+        ParseState state = parse(
+                "struct_no_prefix myStruct\n" +
+                        "begin_table\n" +
+                        "table_rows num 4 uint8_t rowVals\n" +
+                        "table_cols num 8 uint16_t colVals\n" +
+                        "table_values float tableValsF\n" +
+                        "table_values int tableValsI\n" +
+                        "end_table\n" +
+                        "end_struct\n"
+        );
+
+        List<Field> fields = state.getLastStruct().fields;
+        Assert.assertEquals(3, fields.size());
+
+        ArrayField<ScalarField> fieldRows = (ArrayField<ScalarField>)fields.get(0);
+        Assert.assertEquals(1, fieldRows.length.length);
+        Assert.assertEquals(4, fieldRows.length[0]);
+
+        ArrayField<ScalarField> fieldCols = (ArrayField<ScalarField>)fields.get(1);
+        Assert.assertEquals(1, fieldCols.length.length);
+        Assert.assertEquals(8, fieldCols.length[0]);
+
+        Union fieldValuesUnion = (Union)fields.get(2);
+        Assert.assertEquals(2, fieldValuesUnion.fields.size());
+
+        ArrayField<ScalarField> fieldValues1 = (ArrayField<ScalarField>)fieldValuesUnion.fields.get(0);
+        Assert.assertEquals(2, fieldValues1.length.length);
+        Assert.assertEquals(8, fieldValues1.length[0]);
+        Assert.assertEquals(4, fieldValues1.length[1]);
+
+        ArrayField<ScalarField> fieldValues2 = (ArrayField<ScalarField>)fieldValuesUnion.fields.get(1);
+        Assert.assertEquals(2, fieldValues2.length.length);
+        Assert.assertEquals(8, fieldValues2.length[0]);
+        Assert.assertEquals(4, fieldValues2.length[1]);
+    }
+
+    @Test
+    public void tableSizeFromDefines() {
+        ParseState state = parse(
+                "#define MY_ROWS 4\n" +
+                        "#define MY_COLS 8\n" +
+                        "struct_no_prefix myStruct\n" +
+                        "begin_table\n" +
+                        "table_rows num MY_ROWS uint8_t rowVals\n" +
+                        "table_cols num {MY_COLS / 2} uint16_t colVals\n" +
+                        "table_values float tableVals\n" +
+                        "end_table\n" +
+                        "end_struct\n"
+        );
+
+        List<Field> fields = state.getLastStruct().fields;
+        Assert.assertEquals(3, fields.size());
+
+        ArrayField<ScalarField> fieldRows = (ArrayField<ScalarField>)fields.get(0);
+        Assert.assertEquals(1, fieldRows.length.length);
+        Assert.assertEquals(4, fieldRows.length[0]);
+
+        ArrayField<ScalarField> fieldCols = (ArrayField<ScalarField>)fields.get(1);
+        Assert.assertEquals(1, fieldCols.length.length);
+        Assert.assertEquals(4, fieldCols.length[0]);
+
+        ArrayField<ScalarField> fieldValues = (ArrayField<ScalarField>)fields.get(2);
+        Assert.assertEquals(2, fieldValues.length.length);
+        Assert.assertEquals(4, fieldValues.length[0]);
+        Assert.assertEquals(4, fieldValues.length[1]);
+    }
+
+    // A define on the axis must not be mistaken for one of the value field's options
+    @Test
+    public void tableSizeFromDefinesWithFieldOptions() {
+        ParseState state = parse(
+                "#define MY_ROWS 4\n" +
+                        "struct_no_prefix myStruct\n" +
+                        "begin_table\n" +
+                        "table_rows num MY_ROWS uint16_t rowVals;;\"kPa\", 1, 0, 0, 1000, 0\n" +
+                        "table_cols num 8 uint16_t colVals;;\"RPM\", 1, 0, 0, 18000, 0\n" +
+                        "table_values uint16_t autoscale tableVals;;\"%\", 0.1, 0, 0, 999, 1\n" +
+                        "end_table\n" +
+                        "end_struct\n"
+        );
+
+        List<Field> fields = state.getLastStruct().fields;
+        Assert.assertEquals(3, fields.size());
+
+        ArrayField<ScalarField> fieldRows = (ArrayField<ScalarField>)fields.get(0);
+        Assert.assertEquals(4, fieldRows.length[0]);
+        Assert.assertEquals("\"kPa\"", fieldRows.prototype.options.units);
+        Assert.assertEquals(1.0, fieldRows.prototype.options.scale, 0);
+        Assert.assertEquals(1000.0, fieldRows.prototype.options.max, 0);
+
+        ArrayField<ScalarField> fieldValues = (ArrayField<ScalarField>)fields.get(2);
+        Assert.assertEquals(8, fieldValues.length[0]);
+        Assert.assertEquals(4, fieldValues.length[1]);
+        Assert.assertEquals("\"%\"", fieldValues.prototype.options.units);
+        Assert.assertEquals(0.1, fieldValues.prototype.options.scale, 0);
+        Assert.assertEquals(999.0, fieldValues.prototype.options.max, 0);
     }
 }

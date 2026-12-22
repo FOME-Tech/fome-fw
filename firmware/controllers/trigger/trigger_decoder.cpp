@@ -4,12 +4,6 @@
  * @date Dec 24, 2013
  * @author Andrey Belomutskiy, (c) 2012-2020
  *
- *
- *
- * enable trigger_details
- * DBG_TRIGGER_COUNTERS = 5
- * set debug_mode 5
- *
  * This file is part of rusEfi - see http://rusefi.com
  *
  * rusEfi is free software; you can redistribute it and/or modify it under the terms of
@@ -35,41 +29,36 @@
 #include "trigger_simulator.h"
 
 TriggerDecoderBase::TriggerDecoderBase(const char* name)
-	: m_name(name)
-{
+	: m_name(name) {
 	resetState();
 }
 
-bool TriggerDecoderBase::getShaftSynchronized() {
+bool TriggerDecoderBase::getShaftSynchronized() const {
 	return shaft_is_synchronized;
 }
 
 void TriggerDecoderBase::setShaftSynchronized(bool value) {
-	if (value) {
-		if (!shaft_is_synchronized) {
-			// just got synchronized
-			mostRecentSyncTime = getTimeNowNt();
-		}
-	} else {
-		// sync loss
-		mostRecentSyncTime = 0;
-	}
 	shaft_is_synchronized = value;
+
+	if (!value) {
+		m_syncConfirmed = false;
+	}
 }
 
 void TriggerDecoderBase::resetState() {
 	setShaftSynchronized(false);
-	toothed_previous_time = 0;
+	toothed_previous_time = {};
 
-	memset(toothDurations, 0, sizeof(toothDurations));
+	setArrayValues(toothDurations, 0);
 
+	hasSignal = false;
 	crankSynchronizationCounter = 0;
-	totalTriggerErrorCounter = 0;
+	triggerErrorCounter = 0;
 	orderingErrorCounter = 0;
 	m_timeSinceDecodeError.init();
 
-	prevSignal = SHAFT_PRIMARY_FALLING;
-	startOfCycleNt = 0;
+	prevSignal = TriggerEvent::PrimaryFalling;
+	startOfCycleNt = {};
 
 	resetCurrentCycleState();
 
@@ -79,36 +68,35 @@ void TriggerDecoderBase::resetState() {
 
 void TriggerDecoderBase::setTriggerErrorState() {
 	m_timeSinceDecodeError.reset();
-	totalTriggerErrorCounter++;
+	triggerErrorCounter++;
 }
 
 void TriggerDecoderBase::resetCurrentCycleState() {
-	memset(currentCycle.eventCount, 0, sizeof(currentCycle.eventCount));
+	setArrayValues(currentCycle.eventCount, 0);
 	currentCycle.current_index = 0;
 }
 
 #if EFI_SHAFT_POSITION_INPUT
 
 PrimaryTriggerDecoder::PrimaryTriggerDecoder(const char* name)
-	: TriggerDecoderBase(name)
-{
-}
+	: TriggerDecoderBase(name) {}
 
-#if ! EFI_PROD_CODE
+#if !EFI_PROD_CODE
 bool printTriggerDebug = false;
 bool printTriggerTrace = false;
 #endif /* ! EFI_PROD_CODE */
 
-void TriggerWaveform::initializeSyncPoint(TriggerDecoderBase& state,
-			const TriggerConfiguration& triggerConfiguration) {
+void TriggerWaveform::initializeSyncPoint(TriggerDecoderBase& state, const TriggerConfiguration& triggerConfiguration) {
 	triggerShapeSynchPointIndex = state.findTriggerZeroEventIndex(*this, triggerConfiguration);
 }
 
-void TriggerFormDetails::prepareEventAngles(TriggerWaveform *shape) {
-	int triggerShapeSynchPointIndex = shape->triggerShapeSynchPointIndex;
-	if (triggerShapeSynchPointIndex == EFI_ERROR_CODE) {
+void TriggerFormDetails::prepareEventAngles(TriggerWaveform* shape) {
+	if (!shape->triggerShapeSynchPointIndex) {
 		return;
 	}
+
+	auto triggerShapeSynchPointIndex = shape->triggerShapeSynchPointIndex.Value;
+
 	angle_t firstAngle = shape->getAngle(triggerShapeSynchPointIndex);
 	assertAngleRange(firstAngle, "firstAngle", ObdCode::CUSTOM_TRIGGER_SYNC_ANGLE);
 
@@ -116,13 +104,15 @@ void TriggerFormDetails::prepareEventAngles(TriggerWaveform *shape) {
 
 	size_t length = shape->getLength();
 
-	memset(eventAngles, 0, sizeof(eventAngles));
+	setArrayValues(eventAngles, 0);
 
 	// this may be <length for some triggers like symmetrical crank Miata NB
 	size_t triggerShapeLength = shape->getSize();
 
-	assertAngleRange(shape->triggerShapeSynchPointIndex, "triggerShapeSynchPointIndex", ObdCode::CUSTOM_TRIGGER_SYNC_ANGLE2);
-	efiAssertVoid(ObdCode::CUSTOM_TRIGGER_CYCLE, getTriggerCentral()->engineCycleEventCount != 0, "zero engineCycleEventCount");
+	efiAssertVoid(
+			ObdCode::CUSTOM_TRIGGER_CYCLE,
+			getTriggerCentral()->engineCycleEventCount != 0,
+			"zero engineCycleEventCount");
 
 	for (size_t eventIndex = 0; eventIndex < length; eventIndex++) {
 		if (eventIndex == 0) {
@@ -132,7 +122,7 @@ void TriggerFormDetails::prepareEventAngles(TriggerWaveform *shape) {
 			eventAngles[1] = 0;
 		} else {
 			// Rotate the trigger around so that the sync point is at position 0
-			auto wrappedIndex = (shape->triggerShapeSynchPointIndex + eventIndex) % length;
+			auto wrappedIndex = (triggerShapeSynchPointIndex + eventIndex) % length;
 
 			// Compute this tooth's position within the trigger definition
 			// (wrap, as the trigger def may be smaller than total trigger length)
@@ -141,13 +131,17 @@ void TriggerFormDetails::prepareEventAngles(TriggerWaveform *shape) {
 			// Compute the relative angle of this tooth to the sync point's tooth
 			float angle = shape->getAngle(wrappedIndex) - firstAngle;
 
-			efiAssertVoid(ObdCode::CUSTOM_TRIGGER_CYCLE, !cisnan(angle), "trgSyncNaN");
+			efiAssertVoid(ObdCode::CUSTOM_TRIGGER_CYCLE, !std::isnan(angle), "trgSyncNaN");
 			// Wrap the angle back in to [0, 720)
 			wrapAngle(angle, "trgSync", ObdCode::CUSTOM_TRIGGER_SYNC_ANGLE_RANGE);
 
 			if (shape->useOnlyRisingEdges) {
-				efiAssertVoid(ObdCode::OBD_PCM_Processor_Fault, triggerDefinitionIndex < triggerShapeLength, "trigger shape fail");
-				assertIsInBounds(triggerDefinitionIndex, shape->isRiseEvent, "isRise");
+				efiAssertVoid(
+						ObdCode::OBD_PCM_Processor_Fault,
+						triggerDefinitionIndex < triggerShapeLength,
+						"trigger shape fail");
+				efiAssertVoid(
+						ObdCode::OBD_PCM_Processor_Fault, triggerDefinitionIndex < shape->getCapacity(), "isRise");
 
 				// In case this is a rising event, replace the following fall event with the rising as well
 				if (shape->isRiseEvent[triggerDefinitionIndex]) {
@@ -180,23 +174,28 @@ bool TriggerDecoderBase::isValidIndex(const TriggerWaveform& triggerShape) const
 	return currentCycle.current_index < triggerShape.getSize();
 }
 
-static const TriggerWheel eventIndex[4] = { TriggerWheel::T_PRIMARY, TriggerWheel::T_PRIMARY, TriggerWheel::T_SECONDARY, TriggerWheel:: T_SECONDARY };
-static const bool eventType[4] = { false, true, false, true };
+static const TriggerWheel eventIndex[4] = {
+		TriggerWheel::T_PRIMARY, TriggerWheel::T_PRIMARY, TriggerWheel::T_SECONDARY, TriggerWheel::T_SECONDARY};
+static const bool eventType[4] = {false, true, false, true};
 
 #if EFI_UNIT_TEST
-#define PRINT_INC_INDEX 		if (printTriggerTrace) {\
-		printf("nextTriggerEvent index=%d\r\n", currentCycle.current_index); \
-		}
+#define PRINT_INC_INDEX                                                                                                \
+	if (printTriggerTrace) {                                                                                           \
+		printf("nextTriggerEvent index=%d\r\n", currentCycle.current_index);                                           \
+	}
 #else
-#define PRINT_INC_INDEX {}
+#define PRINT_INC_INDEX                                                                                                \
+	{}
 #endif /* EFI_UNIT_TEST */
 
-#define nextTriggerEvent() \
- { \
-	if (useOnlyRisingEdgeForTrigger) {currentCycle.current_index++;} \
-	currentCycle.current_index++; \
-	PRINT_INC_INDEX; \
-}
+#define nextTriggerEvent()                                                                                             \
+	{                                                                                                                  \
+		if (useOnlyRisingEdgeForTrigger) {                                                                             \
+			currentCycle.current_index++;                                                                              \
+		}                                                                                                              \
+		currentCycle.current_index++;                                                                                  \
+		PRINT_INC_INDEX;                                                                                               \
+	}
 
 int TriggerDecoderBase::getCurrentIndex() const {
 	return currentCycle.current_index;
@@ -205,29 +204,28 @@ int TriggerDecoderBase::getCurrentIndex() const {
 angle_t PrimaryTriggerDecoder::syncEnginePhase(int divider, int remainder, angle_t engineCycle) {
 	efiAssert(ObdCode::OBD_PCM_Processor_Fault, divider > 1, "syncEnginePhase divider", false);
 	efiAssert(ObdCode::OBD_PCM_Processor_Fault, remainder < divider, "syncEnginePhase remainder", false);
-	angle_t totalShift = 0;
-	while (getCrankSynchronizationCounter() % divider != remainder) {
-		/**
-		 * we are here if we've detected the cam sensor within the wrong crank phase
-		 * let's increase the trigger event counter, that would adjust the state of
-		 * virtual crank-based trigger
-		 */
-		incrementShaftSynchronizationCounter();
-		totalShift += engineCycle / divider;
+
+	auto currentRemainder = getCrankSynchronizationCounter() % divider;
+	auto totalShift = (remainder - currentRemainder) * engineCycle / divider;
+
+	if (totalShift < 0) {
+		totalShift += engineCycle;
 	}
 
-	// Allow injection/ignition to happen, we've now fully sync'd the crank based on new cam information
-	m_hasSynchronizedPhase = true;
+	{
+		chibios_rt::CriticalSectionLocker csl;
 
-	if (totalShift > 0) {
-		camResyncCounter++;
+		// Allow injection/ignition to happen, we've now fully sync'd the crank based on new cam information
+		m_hasSynchronizedPhase = true;
+
+		if (m_phaseAdjustment != totalShift) {
+			// Resync angle changed - count how many times this happens
+			m_phaseAdjustment = totalShift;
+			m_camResyncCounter++;
+		}
 	}
 
 	return totalShift;
-}
-
-void TriggerDecoderBase::incrementShaftSynchronizationCounter() {
-	crankSynchronizationCounter++;
 }
 
 // Returns true if syncEnginePhase has been called,
@@ -236,7 +234,7 @@ void TriggerDecoderBase::incrementShaftSynchronizationCounter() {
 // If we're self stimulating, assume we have full sync so that outputs work during self stim
 bool PrimaryTriggerDecoder::hasSynchronizedPhase() const {
 #if EFI_PROD_CODE
-	if (getTriggerCentral()->directSelfStimulation) {
+	if (getTriggerCentral()->directSelfStimulation && engineConfiguration->fakeFullSyncForStimulation) {
 		return true;
 	}
 #endif
@@ -248,67 +246,85 @@ void PrimaryTriggerDecoder::onTriggerError() {
 	// On trigger error, we've lost full sync
 	resetHasFullSync();
 
-	// Ignore the warning that engine is never null - it might be in unit tests
-	#pragma GCC diagnostic push
-	#pragma GCC diagnostic ignored "-Waddress"
-		if (engine) {
-			// Instant RPM data is now also probably trash, discard it
-			engine->triggerCentral.instantRpm.resetInstantRpm();
-			engine->rpmCalculator.lastTdcTimer.init();
-		}
-	#pragma GCC diagnostic pop
+// Ignore the warning that engine is never null - it might be in unit tests
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Waddress"
+	if (engine) {
+		// Instant RPM data is now also probably trash, discard it
+		engine->triggerCentral.instantRpm.resetInstantRpm();
+		engine->rpmCalculator.lastTdcTimer.init();
+
+		// Each ignition and injection event keeps the mode it chose when it was last scheduled, and only
+		// chooses again after it next fires. Engine phase is no longer known, so make them all choose
+		// again now, otherwise each one fires once more in sequential mode on a phase that is now a guess.
+		engine->ignitionEvents.isReady = false;
+		engine->injectionEvents.invalidate();
+	}
+#pragma GCC diagnostic pop
 }
 
 void PrimaryTriggerDecoder::onNotEnoughTeeth(int /*actual*/, int /*expected*/) {
-	warning(ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH, "primary trigger error: not enough teeth between sync points: expected %d/%d got %d/%d",
+	warning(ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH,
+			"primary trigger error: not enough teeth between sync points: expected %d/%d got %d/%d",
 			getTriggerCentral()->triggerShape.getExpectedEventCount(TriggerWheel::T_PRIMARY),
 			getTriggerCentral()->triggerShape.getExpectedEventCount(TriggerWheel::T_SECONDARY),
-		currentCycle.eventCount[0],
-		currentCycle.eventCount[1]);
+			currentCycle.eventCount[0],
+			currentCycle.eventCount[1]);
 }
 
-void PrimaryTriggerDecoder::onTooManyTeeth(int /*actual*/, int /*expected*/) {
-	warning(ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH, "primary trigger error: too many teeth between sync points: expected %d/%d got %d/%d",
-			getTriggerCentral()->triggerShape.getExpectedEventCount(TriggerWheel::T_PRIMARY),
-			getTriggerCentral()->triggerShape.getExpectedEventCount(TriggerWheel::T_SECONDARY),
-		currentCycle.eventCount[0],
-		currentCycle.eventCount[1]);
+// The per-wheel event counts are still at their expected values when the overflow is caught, so
+// report how far past the end of the pattern the decoder got instead. 'actual' is the 0-based index
+// of the event that overflowed, so it's one less than the number of events seen.
+void PrimaryTriggerDecoder::onTooManyTeeth(int actual, int expected) {
+	warning(ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
+			"primary trigger error: too many teeth between sync points: no sync gap after %d events, pattern has %d",
+			actual + 1,
+			expected);
 }
 
-const char *getTrigger_event_e(trigger_event_e value){
-switch(value) {
-case SHAFT_PRIMARY_FALLING:
-  return "SHAFT_PRIMARY_FALLING";
-case SHAFT_PRIMARY_RISING:
-  return "SHAFT_PRIMARY_RISING";
-case SHAFT_SECONDARY_FALLING:
-  return "SHAFT_SECONDARY_FALLING";
-case SHAFT_SECONDARY_RISING:
-  return "SHAFT_SECONDARY_RISING";
-  }
- return NULL;
+const char* getTriggerEvent(TriggerEvent value) {
+	switch (value) {
+		case TriggerEvent::PrimaryFalling:
+			return "SHAFT_PRIMARY_FALLING";
+		case TriggerEvent::PrimaryRising:
+			return "SHAFT_PRIMARY_RISING";
+		case TriggerEvent::SecondaryFalling:
+			return "SHAFT_SECONDARY_FALLING";
+		case TriggerEvent::SecondaryRising:
+			return "SHAFT_SECONDARY_RISING";
+	}
+	return NULL;
 }
 
 void VvtTriggerDecoder::onNotEnoughTeeth(int actual, int expected) {
-	warning(ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH, "cam %s trigger error: not enough teeth between sync points: actual %d expected %d", m_name, actual, expected);
+	warning(ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH,
+			"cam %s trigger error: not enough teeth between sync points: actual %d expected %d",
+			m_name,
+			actual,
+			expected);
 }
 
 void VvtTriggerDecoder::onTooManyTeeth(int actual, int expected) {
-	warning(ObdCode::CUSTOM_CAM_TOO_MANY_TEETH, "cam %s trigger error: too many teeth between sync points: %d > %d", m_name, actual, expected);
+	warning(ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
+			"cam %s trigger error: too many teeth between sync points: no sync gap after %d events, pattern has %d",
+			m_name,
+			actual + 1,
+			expected);
 }
 
 bool TriggerDecoderBase::validateEventCounters(const TriggerWaveform& triggerShape) const {
 	// We can check if things are fine by comparing the number of events in a cycle with the expected number of event.
 	bool isDecodingError = false;
-	for (int i = 0;i < PWM_PHASE_MAX_WAVE_PER_PWM;i++) {
+	for (int i = 0; i < PWM_PHASE_MAX_WAVE_PER_PWM; i++) {
 		isDecodingError |= (currentCycle.eventCount[i] != triggerShape.getExpectedEventCount((TriggerWheel)i));
 	}
 
 #if EFI_UNIT_TEST
-	printf("validateEventCounters: isDecodingError=%d\n", isDecodingError);
 	if (isDecodingError) {
-		for (int i = 0;i < PWM_PHASE_MAX_WAVE_PER_PWM;i++) {
-			printf("count: cur=%d exp=%d\n", currentCycle.eventCount[i],  triggerShape.getExpectedEventCount((TriggerWheel)i));
+		for (int i = 0; i < PWM_PHASE_MAX_WAVE_PER_PWM; i++) {
+			printf("count: cur=%d exp=%d\n",
+				   currentCycle.eventCount[i],
+				   triggerShape.getExpectedEventCount((TriggerWheel)i));
 		}
 	}
 #endif /* EFI_UNIT_TEST */
@@ -317,14 +333,23 @@ bool TriggerDecoderBase::validateEventCounters(const TriggerWaveform& triggerSha
 }
 
 void TriggerDecoderBase::onShaftSynchronization(
-		bool wasSynchronized,
-		const efitick_t nowNt,
-		const TriggerWaveform& triggerShape) {
+		bool wasSynchronized, const efitick_t nowNt, const TriggerWaveform& triggerShape) {
 	startOfCycleNt = nowNt;
 	resetCurrentCycleState();
 
 	if (wasSynchronized) {
-		incrementShaftSynchronizationCounter();
+		crankSynchronizationCounter++;
+
+		// Wrap the counter before it overflows, at a multiple of all possible
+		// getCrankDivider() values (LCM of 1, 2, 4, 6, 10, 24 = 120) so that
+		// crankSynchronizationCounter % crankDivider doesn't jump on wrap.
+		using counter_t = decltype(crankSynchronizationCounter);
+		static constexpr counter_t crankDividerLcm = 24;
+		static constexpr counter_t wrapAt =
+				(static_cast<uint64_t>(std::numeric_limits<counter_t>::max()) + 1) / crankDividerLcm * crankDividerLcm;
+		if (crankSynchronizationCounter == wrapAt) {
+			crankSynchronizationCounter = 0;
+		}
 	} else {
 		// We have just synchronized, this is the zeroth revolution
 		crankSynchronizationCounter = 0;
@@ -334,30 +359,43 @@ void TriggerDecoderBase::onShaftSynchronization(
 
 #if EFI_UNIT_TEST
 	if (printTriggerDebug) {
-		printf("onShaftSynchronization index=%d %d\r\n",
-				currentCycle.current_index,
-				crankSynchronizationCounter);
+		printf("onShaftSynchronization index=%d %d\r\n", currentCycle.current_index, crankSynchronizationCounter);
 	}
 #endif /* EFI_UNIT_TEST */
 }
 
 static bool shouldConsiderEdge(const TriggerWaveform& triggerShape, TriggerWheel triggerWheel, bool isRising) {
 	if (triggerWheel != TriggerWheel::T_PRIMARY && triggerShape.useOnlyPrimaryForSync) {
-		// Non-primary events ignored 
+		// Non-primary events ignored
 		return false;
 	}
 
 	switch (triggerShape.m_syncEdge) {
-		case SyncEdge::Both: return true;
+		case SyncEdge::Both:
+			return true;
 		case SyncEdge::RiseOnly:
-		case SyncEdge::Rise: return isRising;
-		case SyncEdge::Fall: return !isRising;
+		case SyncEdge::Rise:
+			return isRising;
+		case SyncEdge::Fall:
+			return !isRising;
 	}
 
 	// how did we get here?
 	// assert(false)?
 
 	return false;
+}
+
+void TriggerDecoderBase::logEdgeCounters(bool isRising) {
+	if (isRising) {
+		edgeCountRise++;
+
+		if (edgeCountRise > 5) {
+			hasSignal = true;
+		}
+	} else {
+		edgeCountFall++;
+	}
 }
 
 /**
@@ -369,18 +407,28 @@ static bool shouldConsiderEdge(const TriggerWaveform& triggerShape, TriggerWheel
  * @param nowNt current time
  */
 expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
-		const char *msg,
+		const char* msg,
 		const TriggerWaveform& triggerShape,
 		TriggerStateListener* triggerStateListener,
 		const TriggerConfiguration& triggerConfiguration,
-		const trigger_event_e signal,
+		const TriggerEvent signal,
 		const efitick_t nowNt) {
 	ScopePerf perf(PE::DecodeTriggerEvent);
-	
-	if (previousEventTimer.getElapsedSecondsAndReset(nowNt) > 1) {
+
+	// Timeout below approximately 12 rpm, but a maximum of 1 second timeout
+	// Trigger shape length is ~4x tooth count (rise + fall / doubled for 4 stroke),
+	// so extra multiply by 4 then 5 second maximum revolution
+	float triggerTimeoutPeriod = std::clamp(20.0f / triggerShape.getLength(), 0.1f, 1.0f);
+	float previousEventTime = previousEventTimer.getElapsedSecondsAndReset(nowNt);
+	if (previousEventTime > triggerTimeoutPeriod) {
+		efiPrintf(
+				"Reset sync as time since last trigger event is %.3fs, threshold %.3f",
+				previousEventTime,
+				triggerTimeoutPeriod);
+
 		/**
-		 * We are here if there is a time gap between now and previous shaft event - that means the engine is not running.
-		 * That means we have lost synchronization since the engine is not running :)
+		 * We are here if there is a time gap between now and previous shaft event - that means the engine is not
+		 * running. That means we have lost synchronization since the engine is not running :)
 		 */
 		setShaftSynchronized(false);
 		if (triggerStateListener) {
@@ -390,10 +438,8 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 
 	bool useOnlyRisingEdgeForTrigger = triggerShape.useOnlyRisingEdges;
 
-	efiAssert(ObdCode::CUSTOM_TRIGGER_UNEXPECTED, signal <= SHAFT_SECONDARY_RISING, "unexpected signal", unexpected);
-
-	TriggerWheel triggerWheel = eventIndex[signal];
-	bool isRising = eventType[signal];
+	TriggerWheel triggerWheel = eventIndex[(int)signal];
+	bool isRising = eventType[(int)signal];
 
 	// Check that we didn't get the same edge twice in a row - that should be impossible
 	if (!useOnlyRisingEdgeForTrigger && prevSignal == signal) {
@@ -404,27 +450,33 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 
 	currentCycle.eventCount[(int)triggerWheel]++;
 
+	logEdgeCounters(isRising);
+
 	if (toothed_previous_time > nowNt) {
-		firmwareError(ObdCode::CUSTOM_OBD_93, "[%s] toothed_previous_time after nowNt prev=%d now=%d", msg, toothed_previous_time, nowNt);
+		firmwareError(
+				ObdCode::CUSTOM_OBD_93,
+				"[%s] toothed_previous_time after nowNt prev=%lu now=%lu",
+				msg,
+				(uint32_t)toothed_previous_time,
+				(uint32_t)nowNt);
 	}
 
-	efitick_t currentDurationLong = isFirstEvent ? 0 : nowNt - toothed_previous_time;
+	efidur_t currentDurationLong = isFirstEvent ? 0 : (nowNt - toothed_previous_time);
 
 	/**
 	 * For performance reasons, we want to work with 32 bit values. If there has been more then
 	 * 10 seconds since previous trigger event we do not really care.
 	 */
-	toothDurations[0] =
-			currentDurationLong > 10 * NT_PER_SECOND ? 10 * NT_PER_SECOND : currentDurationLong;
+	toothDurations[0] = currentDurationLong > 10 * NT_PER_SECOND ? efidur_t{10 * NT_PER_SECOND} : currentDurationLong;
 
 	if (!shouldConsiderEdge(triggerShape, triggerWheel, isRising)) {
 #if EFI_UNIT_TEST
 		if (printTriggerTrace) {
 			printf("%s isLessImportant %s now=%d index=%d\r\n",
-					getTrigger_type_e(triggerConfiguration.TriggerType.type),
-					getTrigger_event_e(signal),
-					(int)nowNt,
-					currentCycle.current_index);
+				   getTrigger_type_e(triggerConfiguration.TriggerType.type),
+				   getTriggerEvent(signal),
+				   (int)nowNt,
+				   currentCycle.current_index);
 		}
 #endif /* EFI_UNIT_TEST */
 
@@ -434,11 +486,13 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 #if !EFI_PROD_CODE
 		if (printTriggerTrace) {
 			printf("%s event %s %lld\r\n",
-					getTrigger_type_e(triggerConfiguration.TriggerType.type),
-					getTrigger_event_e(signal),
-					nowNt);
-			printf("decodeTriggerEvent ratio %.2f: current=%d previous=%d\r\n", 1.0 * toothDurations[0] / toothDurations[1],
-					toothDurations[0], toothDurations[1]);
+				   getTrigger_type_e(triggerConfiguration.TriggerType.type),
+				   getTriggerEvent(signal),
+				   nowNt.count);
+			printf("decodeTriggerEvent ratio %.2f: current=%d previous=%d\r\n",
+				   1.0 * toothDurations[0] / toothDurations[1],
+				   toothDurations[0],
+				   toothDurations[1]);
 		}
 #endif
 
@@ -462,55 +516,55 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 			bool silentTriggerError = triggerShape.getSize() > 40 && engineConfiguration->silentTriggerError;
 
 #if EFI_PROD_CODE || EFI_SIMULATOR
-			bool verbose = getTriggerCentral()->isEngineSnifferEnabled && triggerConfiguration.VerboseTriggerSynchDetails;
+			bool verbose =
+					getTriggerCentral()->isEngineSnifferEnabled && triggerConfiguration.VerboseTriggerSynchDetails;
 
 			if (verbose || (someSortOfTriggerError() && !silentTriggerError)) {
-			    const char * prefix = verbose ? "[vrb]" : "[err]";
+				const char* prefix = verbose ? "[vrb]" : "[err]";
 
-				for (int i = 0;i<triggerShape.gapTrackingLength;i++) {
+				for (int i = 0; i < triggerShape.gapTrackingLength; i++) {
 					float ratioFrom = triggerShape.syncronizationRatioFrom[i];
-					if (cisnan(ratioFrom)) {
+					if (std::isnan(ratioFrom)) {
 						// we do not track gap at this depth
 						continue;
 					}
 
 					float gap = 1.0 * toothDurations[i] / toothDurations[i + 1];
-					if (cisnan(gap)) {
-						efiPrintf("%s index=%d NaN gap, you have noise issues?",
-								i,
-							    prefix
-                        );
+					if (std::isnan(gap)) {
+						efiPrintf("%s index=%d NaN gap, you have noise issues?", prefix, i);
 					} else {
 						float ratioTo = triggerShape.syncronizationRatioTo[i];
 
 						bool gapOk = isInRange(ratioFrom, gap, ratioTo);
 
-						efiPrintf("%s %srpm=%d time=%d eventIndex=%d gapIndex=%d: %s gap=%.3f expected from %.3f to %.3f error=%s",
+						efiPrintf(
+								"%s %srpm=%d time=%d eventIndex=%lu gapIndex=%d: %s gap=%.3f expected from %.3f to "
+								"%.3f error=%s",
 								prefix,
 								triggerConfiguration.PrintPrefix,
 								(int)Sensor::getOrZero(SensorType::Rpm),
-							/* cast is needed to make sure we do not put 64 bit value to stack*/ (int)getTimeNowS(),
-							currentCycle.current_index,
-							i,
-							gapOk ? "Y" : "n",
-							gap,
-							ratioFrom,
-							ratioTo,
-							boolToString(someSortOfTriggerError()));
+								/* cast is needed to make sure we do not put 64 bit value to stack*/ (int)getTimeNowS(),
+								currentCycle.current_index,
+								i,
+								gapOk ? "Y" : "n",
+								gap,
+								ratioFrom,
+								ratioTo,
+								boolToString(someSortOfTriggerError()));
 					}
 				}
 			}
 #else
 			if (printTriggerTrace) {
-				for (int i = 0;i<triggerShape.gapTrackingLength;i++) {
+				for (int i = 0; i < triggerShape.gapTrackingLength; i++) {
 					float gap = 1.0 * toothDurations[i] / toothDurations[i + 1];
 					printf("%sindex=%d: gap=%.2f expected from %.2f to %.2f error=%s\r\n",
-							triggerConfiguration.PrintPrefix,
-							i,
-							gap,
-							triggerShape.syncronizationRatioFrom[i],
-							triggerShape.syncronizationRatioTo[i],
-							boolToString(someSortOfTriggerError()));
+						   triggerConfiguration.PrintPrefix,
+						   i,
+						   gap,
+						   triggerShape.syncronizationRatioFrom[i],
+						   triggerShape.syncronizationRatioTo[i],
+						   boolToString(someSortOfTriggerError()));
 				}
 			}
 #endif /* EFI_PROD_CODE */
@@ -519,7 +573,8 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 			 * We are here in case of a wheel without synchronization - we just need to count events,
 			 * synchronization point simply happens once we have the right number of events
 			 *
-			 * in case of noise the counter could be above the expected number of events, that's why 'more or equals' and not just 'equals'
+			 * in case of noise the counter could be above the expected number of events, that's why 'more or equals'
+			 * and not just 'equals'
 			 */
 
 			unsigned int endOfCycleIndex = triggerShape.getSize() - (useOnlyRisingEdgeForTrigger ? 2 : 1);
@@ -529,19 +584,20 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 #if EFI_UNIT_TEST
 			if (printTriggerTrace) {
 				printf("decodeTriggerEvent sync=%d isSynchronizationPoint=%d index=%d size=%d\r\n",
-						getShaftSynchronized(),
-					isSynchronizationPoint,
-					currentCycle.current_index,
-					triggerShape.getSize());
+					   getShaftSynchronized(),
+					   isSynchronizationPoint,
+					   currentCycle.current_index,
+					   triggerShape.getSize());
 			}
 #endif /* EFI_UNIT_TEST */
 		}
 #if EFI_UNIT_TEST
 		if (printTriggerTrace) {
 			printf("decodeTriggerEvent %s isSynchronizationPoint=%d index=%d %s\r\n",
-					getTrigger_type_e(triggerConfiguration.TriggerType.type),
-					isSynchronizationPoint, currentCycle.current_index,
-					getTrigger_event_e(signal));
+				   getTrigger_type_e(triggerConfiguration.TriggerType.type),
+				   isSynchronizationPoint,
+				   currentCycle.current_index,
+				   getTriggerEvent(signal));
 		}
 #endif /* EFI_UNIT_TEST */
 
@@ -559,8 +615,13 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 			// In either case, we should wait for another sync point before doing anything to try and run an engine,
 			// so we clear the synchronized flag.
 			if (wasSynchronized && isDecodingError) {
-				setTriggerErrorState();
-				onNotEnoughTeeth(currentCycle.current_index, triggerShape.getSize());
+				// Only report it if the sync point before this one had been confirmed. If it hadn't (it was
+				// the first one after starting, or after a previous error), this most likely means that one
+				// was wrong, not that something went wrong since: a start, especially a hard one, does this.
+				if (m_syncConfirmed) {
+					setTriggerErrorState();
+					onNotEnoughTeeth(currentCycle.current_index, triggerShape.getSize());
+				}
 
 				// Something wrong, no longer synchronized
 				setShaftSynchronized(false);
@@ -570,14 +631,22 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 			} else {
 				// If this was the first sync point OR no decode error, we're synchronized!
 				setShaftSynchronized(true);
+
+				// Two sync points the right number of teeth apart: now we can be sure of this one
+				if (wasSynchronized) {
+					m_syncConfirmed = true;
+				}
 			}
 
 			// this call would update duty cycle values
 			nextTriggerEvent();
 
 			onShaftSynchronization(wasSynchronized, nowNt, triggerShape);
-		} else {	/* if (!isSynchronizationPoint) */
-			nextTriggerEvent();
+		} else {
+			// If not the sync point but we are synchronized, just increment tooth index.
+			if (getShaftSynchronized()) {
+				nextTriggerEvent();
+			}
 		}
 
 		for (int i = triggerShape.gapTrackingLength; i > 0; i--) {
@@ -587,10 +656,10 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 		toothed_previous_time = nowNt;
 
 #if EFI_UNIT_TEST
-        if (wasSynchronized) {
-            int uiGapIndex = (currentCycle.current_index) % triggerShape.getLength();
-            gapRatio[uiGapIndex] = triggerSyncGapRatio;
-        }
+		if (wasSynchronized) {
+			int uiGapIndex = (currentCycle.current_index) % triggerShape.getLength();
+			gapRatio[uiGapIndex] = triggerSyncGapRatio;
+		}
 #endif // EFI_UNIT_TEST
 	}
 
@@ -598,8 +667,9 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 		// We've had too many events since the last sync point, we should have seen a sync point by now.
 		// This is a trigger error.
 
-		// let's not show a warning if we are just starting to spin
-		if (Sensor::getOrZero(SensorType::Rpm) != 0) {
+		// Only report it if the last sync point had been confirmed, as above: the first sync point found
+		// while starting to spin may well have been a wrong one
+		if (m_syncConfirmed) {
 			setTriggerErrorState();
 			onTooManyTeeth(currentCycle.current_index, triggerShape.getSize());
 		}
@@ -619,17 +689,44 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 	triggerStateIndex = currentCycle.current_index;
 
 	if (getShaftSynchronized()) {
-		return TriggerDecodeResult{ currentCycle.current_index };
+		return TriggerDecodeResult{currentCycle.current_index};
 	} else {
 		return unexpected;
 	}
 }
 
-bool TriggerDecoderBase::isSyncPoint(const TriggerWaveform& triggerShape, trigger_type_e triggerType) const {
+// Miata NB tooth counting rides through the huge speed changes of cranking and the engine catching, where
+// the gap check would lose sync. But it can't tell a noise pulse with a plausible gap from a real tooth:
+// one such pulse shifts the decoder by a tooth, and it carries on "synchronized" with all timing 110
+// degrees out. So only count teeth while the engine needs it: cranking and the first few seconds after it
+// starts. The rest of the time the gap check catches a noise pulse as a trigger error.
+static constexpr uint32_t miataNbToothCountingCyclesAfterStart = 20;
+
+static bool miataNbNeedsToothCounting() {
+// Ignore the warning that engine is never null - it might be in unit tests
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Waddress"
+	if (!engine) {
+		return true;
+	}
+#pragma GCC diagnostic pop
+
+	const auto& rpmCalculator = engine->rpmCalculator;
+	float rpm = Sensor::getOrZero(SensorType::Rpm);
+
+	if (rpm >= 1000) {
+		return false;
+	}
+
+	return !rpmCalculator.isRunning() ||
+		   rpmCalculator.getRevolutionCounterSinceStart() < miataNbToothCountingCyclesAfterStart;
+}
+
+bool TriggerDecoderBase::isSyncPoint(const TriggerWaveform& triggerShape, trigger_type_e triggerType) {
 	// Miata NB needs a special decoder.
 	// The problem is that the crank wheel only has 4 teeth, also symmetrical, so the pattern
 	// is long-short-long-short for one crank rotation.
-	// A quick acceleration can result in two successive "short gaps", so we see 
+	// A quick acceleration can result in two successive "short gaps", so we see
 	// long-short-short-short-long instead of the correct long-short-long-short-long
 	// This logic expands the lower bound on a "long" tooth, then compares the last
 	// tooth to the current one.
@@ -637,26 +734,54 @@ bool TriggerDecoderBase::isSyncPoint(const TriggerWaveform& triggerShape, trigge
 	// Instead of detecting short/long, this logic first checks for "maybe short" and "maybe long",
 	// then simply tests longer vs. shorter instead of absolute value.
 	if (triggerType == trigger_type_e::TT_MIATA_VVT) {
-		auto secondGap = (float)toothDurations[1] / toothDurations[2];
+		bool useToothCounting = getShaftSynchronized() && miataNbNeedsToothCounting();
 
-		bool currentGapOk = isInRange(triggerShape.syncronizationRatioFrom[0], (float)triggerSyncGapRatio, triggerShape.syncronizationRatioTo[0]);
-		bool secondGapOk  = isInRange(triggerShape.syncronizationRatioFrom[1], secondGap,  triggerShape.syncronizationRatioTo[1]);
+		// If we got reasonable sync and we're cranking or just started, just count teeth. This is necessary
+		// because a large jump in speed can cause the "long gap" to actually be shorter than the previous
+		// "short gap", but the engine sped up a bunch.
+		if (useToothCounting) {
+			// If we're an NB and have a reasonable gap, let's just say we're still synchronized
+			if (isInRange(0.4f, (float)triggerSyncGapRatio, 2.0f)) {
+				// If the last tooth wasn't a sync point, this one is
+				return getCurrentIndex() != 0;
+			} else {
+				// An impossible gap: this is a decoding error like any other
+				if (m_syncConfirmed) {
+					setTriggerErrorState();
+					warning(ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING,
+							"primary trigger error: gap ratio %.2f out of range while counting teeth",
+							(float)triggerSyncGapRatio);
+				}
+				onTriggerError();
+				setShaftSynchronized(false);
+				return false;
+			}
+		} else {
+			auto secondGap = (float)toothDurations[1] / toothDurations[2];
 
-		// One or both teeth was impossible range, this is not the sync point
-		if (!currentGapOk || !secondGapOk) {
-			return false;
+			bool currentGapOk = isInRange(
+					triggerShape.syncronizationRatioFrom[0],
+					(float)triggerSyncGapRatio,
+					triggerShape.syncronizationRatioTo[0]);
+			bool secondGapOk = isInRange(
+					triggerShape.syncronizationRatioFrom[1], secondGap, triggerShape.syncronizationRatioTo[1]);
+
+			// One or both teeth was impossible range, this is not the sync point
+			if (!currentGapOk || !secondGapOk) {
+				return false;
+			}
+
+			// If both teeth are in the range of possibility, return whether this gap is
+			// shorter than the last or not.  If it is, this is the sync point.
+			return triggerSyncGapRatio < secondGap;
 		}
-
-		// If both teeth are in the range of possibility, return whether this gap is
-		// shorter than the last or not.  If it is, this is the sync point.
-		return triggerSyncGapRatio < secondGap;
 	}
 
 	for (int i = 0; i < triggerShape.gapTrackingLength; i++) {
 		auto from = triggerShape.syncronizationRatioFrom[i];
 		auto to = triggerShape.syncronizationRatioTo[i];
 
-		if (cisnan(from)) {
+		if (std::isnan(from)) {
 			// don't check this gap, skip it
 			continue;
 		}
@@ -665,9 +790,8 @@ bool TriggerDecoderBase::isSyncPoint(const TriggerWaveform& triggerShape, trigge
 		// toothDurations[i] / toothDurations[i+1] > from
 		// is an equivalent comparison to
 		// toothDurations[i] > toothDurations[i+1] * from
-		bool isGapCondition = 
-			  (toothDurations[i] > toothDurations[i + 1] * from
-			&& toothDurations[i] < toothDurations[i + 1] * to);
+		bool isGapCondition =
+				(toothDurations[i] > toothDurations[i + 1] * from && toothDurations[i] < toothDurations[i + 1] * to);
 
 		if (!isGapCondition) {
 			return false;
@@ -683,29 +807,21 @@ bool TriggerDecoderBase::isSyncPoint(const TriggerWaveform& triggerShape, trigge
  *
  * This function finds the index of synchronization event within TriggerWaveform
  */
-uint32_t TriggerDecoderBase::findTriggerZeroEventIndex(
-		TriggerWaveform& shape,
-		const TriggerConfiguration& triggerConfiguration) {
-#if EFI_PROD_CODE
-	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, getCurrentRemainingStack() > 128, "findPos", -1);
-#endif
-
-
+expected<uint32_t> TriggerDecoderBase::findTriggerZeroEventIndex(
+		TriggerWaveform& shape, const TriggerConfiguration& triggerConfiguration) {
 	resetState();
 
 	if (shape.shapeDefinitionError) {
-		return 0;
+		return unexpected;
 	}
 
-	expected<uint32_t> syncIndex = TriggerStimulatorHelper::findTriggerSyncPoint(shape,
-			triggerConfiguration,
-			*this);
+	expected<uint32_t> syncIndex = TriggerStimulatorHelper::findTriggerSyncPoint(shape, triggerConfiguration, *this);
 	if (!syncIndex) {
-		return EFI_ERROR_CODE;
+		return unexpected;
 	}
 
 	// Assert that we found the sync point on the very first revolution
-	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, getCrankSynchronizationCounter() == 0, "findZero_revCounter", EFI_ERROR_CODE);
+	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, getCrankSynchronizationCounter() == 0, "findZero_revCounter", unexpected);
 
 #if EFI_UNIT_TEST
 	if (printTriggerDebug) {
@@ -713,11 +829,9 @@ uint32_t TriggerDecoderBase::findTriggerZeroEventIndex(
 	}
 #endif /* EFI_UNIT_TEST */
 
-	TriggerStimulatorHelper::assertSyncPosition(triggerConfiguration,
-			syncIndex.Value, *this, shape);
+	TriggerStimulatorHelper::assertSyncPosition(triggerConfiguration, syncIndex.Value, *this, shape);
 
 	return syncIndex.Value % shape.getSize();
 }
 
 #endif /* EFI_SHAFT_POSITION_INPUT */
-

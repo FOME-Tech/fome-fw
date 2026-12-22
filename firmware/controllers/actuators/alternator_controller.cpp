@@ -13,11 +13,6 @@
 #include "alternator_controller.h"
 #include "efi_pid.h"
 #include "local_version_holder.h"
-#include "periodic_task.h"
-
-#if defined(HAS_OS_ACCESS)
-#error "Unexpected OS ACCESS HERE"
-#endif /* HAS_OS_ACCESS */
 
 static SimplePwm alternatorControl("alt");
 static Pid alternatorPid(&persistentState.persistentConfiguration.engineConfiguration.alternatorControl);
@@ -52,14 +47,7 @@ expected<float> AlternatorController::observePlant() const {
 
 expected<percent_t> AlternatorController::getOpenLoop(float /*target*/) {
 	// TODO: table lookup base open loop value
-	float alternatorOpenLoop = 0;
-
-	// see "idle air Bump for AC" comment
-	if (engine->module<AcController>().unmock().acButtonState) {
-		alternatorOpenLoop += engineConfiguration->acRelayAlternatorDutyAdder;
-	}
-
-	return alternatorOpenLoop;
+	return 0;
 }
 
 expected<percent_t> AlternatorController::getClosedLoop(float setpoint, float observation) {
@@ -76,21 +64,27 @@ void AlternatorController::setOutput(expected<percent_t> outputValue) {
 	}
 }
 
-void AlternatorController::onConfigurationChange(engine_configuration_s const * previousConfiguration) {
-	if(!alternatorPid.isSame(&previousConfiguration->alternatorControl)) {
-		alternatorPid.reset();
-	}
+static ConfiguredPwm alternatorOutput(alternatorControl);
+
+static bool isAlternatorOutputWanted() {
+	return isBrainPinValid(engineConfiguration->alternatorControlPin) &&
+		   engineConfiguration->alternatorPwmFrequency >= 1;
 }
 
-void initAlternatorCtrl() {
-	if (!isBrainPinValid(engineConfiguration->alternatorControlPin))
-		return;
+void stopAlternatorOutput() {
+	alternatorOutput.stopIfUnwanted(isAlternatorOutputWanted());
+}
 
-	startSimplePwm(&alternatorControl,
-				"Alternator control",
-				&engine->executor,
-				&enginePins.alternatorPin,
-				engineConfiguration->alternatorPwmFrequency, 0);
+void startAlternatorOutput(bool isStartup) {
+	float frequency = engineConfiguration->alternatorPwmFrequency;
+
+	alternatorOutput.startIfWanted(
+			isStartup, isAlternatorOutputWanted(), "Alternator control", &enginePins.alternatorPin, frequency, 0);
+
+	if (alternatorOutput.isRunning()) {
+		// Already running: follow a frequency change
+		alternatorControl.setFrequency(frequency);
+	}
 }
 
 #endif /* EFI_ALTERNATOR_CONTROL */

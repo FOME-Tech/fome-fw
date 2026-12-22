@@ -18,7 +18,6 @@ enum class ErrorCookie : uint32_t {
 	HardFault = 0xdeadbeef,
 };
 
-#if EFI_PROD_CODE
 struct BackupSramData {
 	static const uint32_t ExpectedCookie = 0xDEADBEEF;
 	uint32_t Cookie = ExpectedCookie;
@@ -47,12 +46,23 @@ struct BackupSramData {
 	/**
 	 * Ignition switch counter, 8-bit (stored in BKP0R 16..23)
 	 * The counter stores the number of times the ignition switch is turned on. Used for prime injection pulse.
-	 * We need a protection against 'fake' ignition switch on and off (i.e. no engine started), to avoid repeated prime pulses.
-	 * So we check and update the ignition switch counter in non-volatile backup-RAM.
-	 * See startPrimeInjectionPulse() in controllers/trigger/main_trigger_callback.cpp
+	 * We need a protection against 'fake' ignition switch on and off (i.e. no engine started), to avoid repeated prime
+	 * pulses. So we check and update the ignition switch counter in non-volatile backup-RAM. See
+	 * startPrimeInjectionPulse() in controllers/trigger/main_trigger_callback.cpp
 	 */
 	uint16_t IgnCounter = 0;
+
+	// Persisent values stored/read by Lua scripts
+	float LuaPersistentData[64] = {0};
+
+	/**
+	 * Last valid reading from the flex fuel sensor.
+	 * The fuel in the tank can't change while we aren't looking (that takes both refueling and
+	 * enough running to flow new fuel past the sensor), so this is a good guess at ethanol content
+	 * until the sensor wakes up after a restart, or forever if it has failed.
+	 * Negative means we've never seen a valid reading.
+	 */
+	float FlexEthanolPct = -1;
 };
 
 BackupSramData* getBackupSram();
-#endif // EFI_PROD_CODE

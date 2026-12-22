@@ -19,7 +19,6 @@
  * @brief Default values for persistent properties
  */
 void setFordInline6() {
-	engineConfiguration->cylindersCount = 6;
 
 	setCamOperationMode();
 
@@ -45,7 +44,7 @@ void setFordInline6() {
 
 	engineConfiguration->clt.config = {-10, 60, 120, 160310, 7700, 1180, 2700};
 	engineConfiguration->iat.config = {-10, 60, 120, 160310, 7700, 1180, 2700};
-	
+
 	// 12ch analog board pinout:
 	// input channel 3 is PA7, that's ADC7
 	// input channel 5 is PA4, that's ADC4
@@ -84,7 +83,6 @@ void setFordInline6() {
 	engineConfiguration->tpsMax = convertVoltageTo10bitADC(4.538);
 
 	//	engineConfiguration->vbattAdcChannel = 0; //
-	engineConfiguration->mafAdcChannel = EFI_ADC_1;
 
 	engineConfiguration->triggerInputPins[0] = Gpio::A8;
 	engineConfiguration->triggerInputPins[1] = Gpio::A5;

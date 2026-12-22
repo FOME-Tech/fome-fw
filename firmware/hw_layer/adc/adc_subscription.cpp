@@ -1,31 +1,24 @@
 #include "pch.h"
 
 #include "adc_subscription.h"
+#include "adc_provider.h"
+#include "adc_inputs.h"
 
 #include "biquad.h"
 
-#if EFI_UNIT_TEST
-
-/*static*/ void AdcSubscription::SubscribeSensor(FunctionalSensor&, adc_channel_e, float, float) {
-}
-
-/*static*/ void AdcSubscription::UnsubscribeSensor(FunctionalSensor&) {
-}
-
-/*static*/ void AdcSubscription::UnsubscribeSensor(FunctionalSensor&, adc_channel_e) {
-}
-
-#else
-
 struct AdcSubscriptionEntry {
-	FunctionalSensor *Sensor;
+	FunctionalSensor* Sensor;
 	float VoltsPerAdcVolt;
 	Biquad Filter;
 	adc_channel_e Channel;
 	bool HasUpdated = false;
 };
 
-static AdcSubscriptionEntry s_entries[16];
+#ifndef ADC_SUBSCRIPTION_SLOTS
+#define ADC_SUBSCRIPTION_SLOTS 16
+#endif
+
+static AdcSubscriptionEntry s_entries[ADC_SUBSCRIPTION_SLOTS];
 
 static AdcSubscriptionEntry* findEntry(FunctionalSensor* sensor) {
 	for (size_t i = 0; i < efi::size(s_entries); i++) {
@@ -42,10 +35,8 @@ static AdcSubscriptionEntry* findEntry() {
 	return findEntry(nullptr);
 }
 
-/*static*/ void AdcSubscription::SubscribeSensor(FunctionalSensor &sensor,
-									  adc_channel_e channel,
-									  float lowpassCutoff,
-									  float voltsPerAdcVolt /*= 0.0f*/) {
+/*static*/ void AdcSubscription::SubscribeSensor(
+		FunctionalSensor& sensor, adc_channel_e channel, float lowpassCutoff, float voltsPerAdcVolt /*= 0.0f*/) {
 	// Don't subscribe null channels
 	if (!isAdcChannelValid(channel)) {
 		return;
@@ -54,20 +45,23 @@ static AdcSubscriptionEntry* findEntry() {
 	// If you passed the same sensor again, resubscribe it with the new parameters
 	auto entry = findEntry(&sensor);
 
+	const char* name = sensor.getSensorName();
+
 	if (entry) {
 		// If the channel didn't change, we're already set
 		if (entry->Channel == channel) {
 			return;
 		}
 
-		// avoid updates to this while we're mucking with the configuration
-		entry->Sensor = nullptr;
-	} else {
-		// If not already registered, get an empty (new) entry
-		entry = findEntry();
+		// A channel change must go through UnsubscribeSensor in the sensors' stop first. Releasing the old
+		// channel here instead would be too late: another sensor may already have acquired that pin during
+		// this reconfigure, and releasing it would knock that sensor's pin out of analog mode.
+		firmwareError(ObdCode::CUSTOM_INVALID_ADC, "%s changed ADC channel without unsubscribing", name);
+		return;
 	}
 
-	const char* name = sensor.getSensorName();
+	// Not already registered, get an empty (new) entry
+	entry = findEntry();
 
 	// Ensure that a free entry was found
 	if (!entry) {
@@ -75,26 +69,18 @@ static AdcSubscriptionEntry* findEntry() {
 		return;
 	}
 
-#if EFI_PROD_CODE
 	// Enable the input pin
-/**
-TODO: this code is similar to initIfValid, what is the plan? shall we extract helper method or else?
- */
-	brain_pin_e pin = getAdcChannelBrainPin(name, channel);
-	if (pin != Gpio::Invalid) {
-	// todo: external muxes for internal ADC #3350
-	    efiSetPadMode(name, pin, PAL_MODE_INPUT_ANALOG);
-	}
+	AdcProvider::acquire(channel);
 
 	// if 0, default to the board's divider coefficient for given channel
 	if (voltsPerAdcVolt == 0) {
 		voltsPerAdcVolt = getAnalogInputDividerCoefficient(channel);
 	}
-#endif /* EFI_PROD_CODE */
+
 	// Populate the entry
 	entry->VoltsPerAdcVolt = voltsPerAdcVolt;
 	entry->Channel = channel;
-	entry->Filter.configureLowpass(SLOW_ADC_RATE, lowpassCutoff);
+	entry->Filter.configureLowpass(hzForPeriod(ADC_UPDATE_RATE), lowpassCutoff);
 	entry->HasUpdated = false;
 
 	// Set the sensor last - it's the field we use to determine whether this entry is in use
@@ -109,10 +95,7 @@ TODO: this code is similar to initIfValid, what is the plan? shall we extract he
 		return;
 	}
 
-#if EFI_PROD_CODE
-	// Release the pin
-	efiSetPadUnused(getAdcChannelBrainPin("adc unsubscribe", entry->Channel));
-#endif // EFI_PROD_CODE
+	AdcProvider::release(entry->Channel);
 
 	sensor.unregister();
 
@@ -137,14 +120,14 @@ void AdcSubscription::UpdateSubscribers(efitick_t nowNt) {
 	ScopePerf perf(PE::AdcSubscriptionUpdateSubscribers);
 
 	for (size_t i = 0; i < efi::size(s_entries); i++) {
-		auto &entry = s_entries[i];
+		auto& entry = s_entries[i];
 
 		if (!entry.Sensor) {
 			// Skip unconfigured entries
 			continue;
 		}
 
-		float mcuVolts = getVoltage("sensor", entry.Channel);
+		float mcuVolts = AdcProvider::getVoltage(entry.Channel);
 		float sensorVolts = mcuVolts * entry.VoltsPerAdcVolt;
 
 		// On the very first update, preload the filter as if we've been
@@ -161,7 +144,6 @@ void AdcSubscription::UpdateSubscribers(efitick_t nowNt) {
 	}
 }
 
-#if EFI_PROD_CODE
 void AdcSubscription::PrintInfo() {
 	for (size_t i = 0; i < efi::size(s_entries); i++) {
 		auto& entry = s_entries[i];
@@ -172,22 +154,19 @@ void AdcSubscription::PrintInfo() {
 		}
 
 		const auto name = entry.Sensor->getSensorName();
-		float mcuVolts = getVoltage("sensor", entry.Channel);
+		float mcuVolts = AdcProvider::getVoltage(entry.Channel);
 		float sensorVolts = mcuVolts * entry.VoltsPerAdcVolt;
 		auto channel = entry.Channel;
 
 		char pinNameBuffer[16];
 
 		efiPrintf(
-			"%s ADC%d m=%d %s adc=%.2f/input=%.2fv/divider=%.2f",
-			name,
-			channel,
-			getAdcMode(channel),
-			getPinNameByAdcChannel(name, channel, pinNameBuffer),
-			mcuVolts, sensorVolts, entry.VoltsPerAdcVolt
-		);
+				"%s ADC%d %s adc=%.2f/input=%.2fv/divider=%.2f",
+				name,
+				channel,
+				getPinNameByAdcChannel(name, channel, pinNameBuffer),
+				mcuVolts,
+				sensorVolts,
+				entry.VoltsPerAdcVolt);
 	}
 }
-#endif // EFI_PROD_CODE
-
-#endif // !EFI_UNIT_TEST

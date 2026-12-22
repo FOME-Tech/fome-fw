@@ -15,8 +15,10 @@
 class ValueProvider3D;
 
 void initVvtActuators();
-void startVvtControlPins();
-void stopVvtControlPins();
+
+// Configuration sequence step, see config_steps.cpp: the solenoid outputs
+void stopVvtOutputs();
+void startVvtOutputs(bool isStartup);
 
 class VvtController : public EngineModule, public ClosedLoopController<angle_t, percent_t>, public vvt_s {
 public:
@@ -27,7 +29,7 @@ public:
 
 	// EngineModule implementation
 	void onFastCallback() override;
-	void onConfigurationChange(engine_configuration_s const * previousConfig) override;
+	void onConfigurationChange() override;
 
 	// ClosedLoopController implementation
 	expected<angle_t> observePlant() const override;
@@ -38,6 +40,9 @@ public:
 	void setOutput(expected<percent_t> outputValue) override;
 
 private:
+	// How fast the cam is moving, deg/sec
+	float observePlantRate() const;
+
 	const int m_index;
 	// Bank index, 0 or 1
 	const uint8_t m_bank;
@@ -45,8 +50,14 @@ private:
 	const uint8_t m_cam;
 
 	Pid m_pid;
+	Timer m_timeSinceEnabled;
+
+	bool m_engineRunningLongEnough = false;
+	bool m_isRpmHighEnough = false;
+	bool m_isCltWarmEnough = false;
 
 	const ValueProvider3D* m_targetMap = nullptr;
+	Hysteresis m_targetHysteresis;
 	IPwm* m_pwm = nullptr;
 
 	Timer m_targetOffsetTimer;
@@ -55,17 +66,21 @@ private:
 
 // Unique types for each VVT so they can be engine modules
 struct VvtController1 : public VvtController {
-	VvtController1() : VvtController(0, 0, 0) { }
+	VvtController1()
+		: VvtController(0, 0, 0) {}
 };
 
 struct VvtController2 : public VvtController {
-	VvtController2() : VvtController(1, 0, 1) { }
+	VvtController2()
+		: VvtController(1, 0, 1) {}
 };
 
 struct VvtController3 : public VvtController {
-	VvtController3() : VvtController(2, 1, 0) { }
+	VvtController3()
+		: VvtController(2, 1, 0) {}
 };
 
 struct VvtController4 : public VvtController {
-	VvtController4() : VvtController(3, 1, 1) { }
+	VvtController4()
+		: VvtController(3, 1, 1) {}
 };

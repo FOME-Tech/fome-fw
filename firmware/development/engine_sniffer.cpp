@@ -29,9 +29,15 @@
 #include "engine_sniffer.h"
 
 #if EFI_ENGINE_SNIFFER
-#define addEngineSnifferEvent(name, msg) { if (getTriggerCentral()->isEngineSnifferEnabled) { waveChart.addEvent3((name), (msg)); } }
- #else
-#define addEngineSnifferEvent(n, msg) {}
+#define addEngineSnifferEvent(timestamp, name, msg)                                                                    \
+	{                                                                                                                  \
+		if (getTriggerCentral()->isEngineSnifferEnabled) {                                                             \
+			waveChart.addEvent3((timestamp), (name), (msg));                                                           \
+		}                                                                                                              \
+	}
+#else
+#define addEngineSnifferEvent(n, msg)                                                                                  \
+	{}
 #endif /* EFI_ENGINE_SNIFFER */
 
 #if EFI_ENGINE_SNIFFER
@@ -39,7 +45,7 @@
 #include "eficonsole.h"
 #include "status_loop.h"
 
-#define CHART_DELIMETER	'!'
+#define CHART_DELIMETER '!'
 extern WaveChart waveChart;
 
 static char shaft_signal_msg_index[15];
@@ -56,16 +62,12 @@ static char shaft_signal_msg_index[15];
 
 static char WAVE_LOGGING_BUFFER[WAVE_LOGGING_SIZE];
 
-int waveChartUsedSize;
-
-//#define DEBUG_WAVE 1
-
 /**
  * We want to skip some engine cycles to skip what was scheduled before parameters were changed
  */
 static uint32_t skipUntilEngineCycle = 0;
 
-#if ! EFI_UNIT_TEST
+#if !EFI_UNIT_TEST
 extern WaveChart waveChart;
 static void resetNow() {
 	skipUntilEngineCycle = getRevolutionCounter() + 3;
@@ -73,8 +75,8 @@ static void resetNow() {
 }
 #endif // EFI_UNIT_TEST
 
-WaveChart::WaveChart() : logging("wave chart", WAVE_LOGGING_BUFFER, sizeof(WAVE_LOGGING_BUFFER)) {
-}
+WaveChart::WaveChart()
+	: logging("wave chart", WAVE_LOGGING_BUFFER, sizeof(WAVE_LOGGING_BUFFER)) {}
 
 void WaveChart::init() {
 	isInitialized = true;
@@ -82,14 +84,11 @@ void WaveChart::init() {
 }
 
 void WaveChart::reset() {
-#if DEBUG_WAVE
-	efiPrintf("reset while at ", counter);
-#endif /* DEBUG_WAVE */
 	logging.reset();
 	counter = 0;
 	startTimeNt = 0;
 	collectingData = false;
-	logging.appendPrintf( "%s%s", PROTOCOL_ENGINE_SNIFFER, LOG_DELIMITER);
+	logging.appendPrintf("%s%s", PROTOCOL_ENGINE_SNIFFER, LOG_DELIMITER);
 }
 
 void WaveChart::startDataCollection() {
@@ -103,7 +102,7 @@ bool WaveChart::isStartedTooLongAgo() const {
 	 * engineChartSize/20 is the longest meaningful chart.
 	 *
 	 */
-	efitick_t chartDurationNt = getTimeNowNt() - startTimeNt;
+	efidur_t chartDurationNt = getTimeNowNt() - startTimeNt;
 	return startTimeNt != 0 && NT2US(chartDurationNt) > engineConfiguration->engineChartSize * 1000000 / 20;
 }
 
@@ -115,7 +114,7 @@ int WaveChart::getSize() {
 	return counter;
 }
 
-#if ! EFI_UNIT_TEST
+#if !EFI_UNIT_TEST
 static void printStatus() {
 	efiPrintf("engine sniffer: %s", boolToString(getTriggerCentral()->isEngineSnifferEnabled));
 	efiPrintf("engine sniffer size=%d", engineConfiguration->engineChartSize);
@@ -139,12 +138,8 @@ void WaveChart::publishIfFull() {
 
 void WaveChart::publish() {
 #if EFI_ENGINE_SNIFFER
-	logging.appendPrintf( LOG_DELIMITER);
-	waveChartUsedSize = logging.loggingSize();
-#if DEBUG_WAVE
-	Logging *l = &chart->logging;
-	efiPrintf("IT'S TIME", strlen(l->buffer));
-#endif // DEBUG_WAVE
+	logging.appendPrintf(LOG_DELIMITER);
+
 	if (getTriggerCentral()->isEngineSnifferEnabled) {
 		scheduleLogging(&logging);
 	}
@@ -154,19 +149,18 @@ void WaveChart::publish() {
 /**
  * @brief	Register an event for digital sniffer
  */
-void WaveChart::addEvent3(const char *name, const char * msg) {
+void WaveChart::addEvent3(efitick_t nowNt, const char* name, const char* msg) {
 #if EFI_TEXT_LOGGING
 	ScopePerf perf(PE::EngineSniffer);
-	efitick_t nowNt = getTimeNowNt();
-
 	if (nowNt < pauseEngineSnifferUntilNt) {
 		return;
 	}
 	if (!getTriggerCentral()->isEngineSnifferEnabled) {
 		return;
 	}
-	if (skipUntilEngineCycle != 0 && getRevolutionCounter() < skipUntilEngineCycle)
+	if (skipUntilEngineCycle != 0 && getRevolutionCounter() < skipUntilEngineCycle) {
 		return;
+	}
 #if EFI_SIMULATOR
 	// todo: add UI control to enable this for firmware if desired
 	// engineConfiguration->alignEngineSnifferAtTDC &&
@@ -174,16 +168,10 @@ void WaveChart::addEvent3(const char *name, const char * msg) {
 		return;
 	}
 #endif
-	efiAssertVoid(ObdCode::CUSTOM_ERR_6651, name!=NULL, "WC: NULL name");
-
-#if EFI_PROD_CODE
-	efiAssertVoid(ObdCode::CUSTOM_ERR_6652, getCurrentRemainingStack() > 32, "lowstck#2c");
-#endif /* EFI_PROD_CODE */
+	efiAssertVoid(ObdCode::CUSTOM_ERR_6651, name != NULL, "WC: NULL name");
 
 	efiAssertVoid(ObdCode::CUSTOM_ERR_6653, isInitialized, "chart not initialized");
-#if DEBUG_WAVE
-	efiPrintf("current", chart->counter);
-#endif /* DEBUG_WAVE */
+
 	if (isFull()) {
 		return;
 	}
@@ -216,7 +204,7 @@ void WaveChart::addEvent3(const char *name, const char * msg) {
 		logging.appendChar(CHART_DELIMETER);
 		logging.appendFast(msg);
 		logging.appendChar(CHART_DELIMETER);
-//		time100 -= startTime100;
+		//		time100 -= startTime100;
 
 		itoa10(timeBuffer, time100);
 		logging.appendFast(timeBuffer);
@@ -226,59 +214,52 @@ void WaveChart::addEvent3(const char *name, const char * msg) {
 #endif /* EFI_TEXT_LOGGING */
 }
 
-void initWaveChart(WaveChart *chart) {
-	strcpy((char*) shaft_signal_msg_index, "x_");
+void initWaveChart(WaveChart* chart) {
+	strcpy((char*)shaft_signal_msg_index, "x_");
 	/**
 	 * constructor does not work because we need specific initialization order
 	 */
 	chart->init();
 
-#if ! EFI_UNIT_TEST
-	printStatus();
+#if !EFI_UNIT_TEST
 	addConsoleActionI("chartsize", setChartSize);
 	// this is used by HW CI
 	addConsoleAction(CMD_RESET_ENGINE_SNIFFER, resetNow);
 #endif // EFI_UNIT_TEST
 }
 
-void addEngineSnifferOutputPinEvent(NamedOutputPin *pin, bool isRise) {
-	if (!engineConfiguration->engineSnifferFocusOnInputs) {
-		addEngineSnifferEvent(pin->getShortName(), isRise ? PROTOCOL_ES_UP : PROTOCOL_ES_DOWN);
-	}
+void addEngineSnifferOutputPinEvent(NamedOutputPin* pin, bool isRise) {
+	addEngineSnifferEvent(getTimeNowNt(), pin->getShortName(), isRise ? PROTOCOL_ES_UP : PROTOCOL_ES_DOWN);
 }
 
-void addEngineSnifferTdcEvent(int rpm) {
+void addEngineSnifferTdcEvent(efitick_t timestamp, int rpm) {
 	static char rpmBuffer[_MAX_FILLER];
 	itoa10(rpmBuffer, rpm);
 
 	waveChart.startDataCollection();
 
-	addEngineSnifferEvent(TOP_DEAD_CENTER_MESSAGE, (char* ) rpmBuffer);
+	addEngineSnifferEvent(timestamp, TOP_DEAD_CENTER_MESSAGE, rpmBuffer);
 }
 
-void addEngineSnifferLogicAnalyzerEvent(int laIndex, bool isRise) {
-	extern const char *laNames[];
-	const char *name = laNames[laIndex];
-
-	addEngineSnifferEvent(name, isRise ? PROTOCOL_ES_UP : PROTOCOL_ES_DOWN);
-}
-
-void addEngineSnifferCrankEvent(int wheelIndex, int triggerEventIndex, bool isRise) {
-	static const char *crankName[2] = { PROTOCOL_CRANK1, PROTOCOL_CRANK2 };
+void addEngineSnifferCrankEvent(efitick_t timestamp, int wheelIndex, int triggerEventIndex, bool isRise) {
+	static const char* crankName[2] = {PROTOCOL_CRANK1, PROTOCOL_CRANK2};
 
 	shaft_signal_msg_index[0] = (isRise ? PROTOCOL_ES_UP : PROTOCOL_ES_DOWN)[0];
 	// shaft_signal_msg_index[1] is assigned once and forever in the init method below
 	itoa10(&shaft_signal_msg_index[2], triggerEventIndex);
 
-	addEngineSnifferEvent(crankName[wheelIndex], (char* ) shaft_signal_msg_index);
+	addEngineSnifferEvent(timestamp, crankName[wheelIndex], (char*)shaft_signal_msg_index);
 }
 
-void addEngineSnifferVvtEvent(int vvtIndex, bool isRise) {
-	extern const char *vvtNames[];
-	const char *vvtName = vvtNames[vvtIndex];
+void addEngineSnifferVvtEvent(efitick_t timestamp, int vvtIndex, bool isRise) {
+	extern const char* vvtNames[];
+	const char* vvtName = vvtNames[vvtIndex];
 
-	addEngineSnifferEvent(vvtName, isRise ? PROTOCOL_ES_UP : PROTOCOL_ES_DOWN);
+	addEngineSnifferEvent(timestamp, vvtName, isRise ? PROTOCOL_ES_UP : PROTOCOL_ES_DOWN);
 }
 
+#else  // EFI_ENGINE_SNIFFER
+void addEngineSnifferCrankEvent(efitick_t, int, int, bool) {}
+void addEngineSnifferVvtEvent(int, bool) {}
+void addEngineSnifferTdcEvent(int) {}
 #endif /* EFI_ENGINE_SNIFFER */
-

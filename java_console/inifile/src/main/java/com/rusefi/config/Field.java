@@ -1,12 +1,8 @@
 package com.rusefi.config;
 
-import com.macfaq.io.LittleEndianOutputStream;
 import com.opensr5.ConfigurationImage;
-import com.rusefi.core.FileUtil;
 import org.jetbrains.annotations.NotNull;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Objects;
 
@@ -18,88 +14,30 @@ import static com.rusefi.config.FieldType.*;
 
 public class Field {
     public static final int NO_BIT_OFFSET = -1;
-    private static final int FIELD_PRECISION = 3;
-
     private final String name;
     private final int offset;
-    private final int stringSize;
     private final FieldType type;
     private final int bitOffset;
-    private final String[] options;
-    private double scale = 1;
     /**
      * LiveData fragments go one after another in the overall "outputs" region
      */
     private int baseOffset;
+    /**
+     * For an enum field, its value names newline separated (as generated), position = value
+     */
+    private String enumType;
+    private String enumValuesList;
+    private String[] enumValues;
 
     public Field(String name, int offset, FieldType type) {
         this(name, offset, type, NO_BIT_OFFSET);
     }
 
-    public Field(String name, int offset, FieldType type, String... options) {
-        this(name, offset, type, NO_BIT_OFFSET, options);
-    }
-
     public Field(String name, int offset, FieldType type, int bitOffset) {
-        this(name, offset, type, bitOffset, null);
-    }
-
-    public Field(String name, int offset, FieldType type, int bitOffset, String[] options) {
-        this(name, offset, 0, type, bitOffset, options);
-    }
-
-    public Field(String name, int offset, int stringSize, FieldType type, int bitOffset, String... options) {
         this.name = name;
         this.offset = offset;
-        this.stringSize = stringSize;
         this.type = type;
         this.bitOffset = bitOffset;
-        this.options = options;
-    }
-
-    public static Field findField(Field[] values, String instancePrefix, String fieldName) {
-        Field field = findFieldOrNull(values, instancePrefix, fieldName);
-        if (field == null)
-            throw new IllegalStateException("No field: " + fieldName);
-        return field;
-    }
-
-    /**
-     * Finds field by name, ignoring case
-     */
-    public static Field findFieldOrNull(Field[] values, String instancePrefix, String fieldName) {
-        Objects.requireNonNull(fieldName);
-        for (Field f : values) {
-            if (fieldName.equalsIgnoreCase(f.getName()))
-                return f;
-        }
-        // 2nd pass - let's try to find field with prefix if it was not found without prefix
-        if (!instancePrefix.isEmpty()) {
-            fieldName = instancePrefix + "_" + fieldName;
-            for (Field f : values) {
-                if (fieldName.equalsIgnoreCase(f.getName()))
-                    return f;
-            }
-        }
-        return null;
-    }
-
-    public static int getStructureSize(Field[] values) {
-        Field last = values[values.length - 1];
-        // todo: at the moment we do not support arrays and
-        // todo: a lot of information is missing for example for Bit type, but this implementation is good enough for now
-        return last.offset + 4;
-    }
-
-    public static String niceToString(Number value) {
-        return niceToString(value, FIELD_PRECISION);
-    }
-
-    public static String niceToString(Number value, int precision) {
-        // not enum field
-        if (value instanceof Float)
-            return niceToString(value.floatValue(), precision);
-        return value.toString();
     }
 
     public static String niceToString(double value, int precision) {
@@ -109,20 +47,10 @@ public class Field {
         return Double.toString(Math.round(value * toScale) / toScale);
     }
 
-    public String getName() {
-        return name;
-    }
-
     public String setCommand() {
         if (type == FieldType.BIT)
             return "set_bit " + getOffset() + " " + bitOffset;
         return getType().getStoreCommand() + " " + getOffset();
-    }
-
-    public String getCommand() {
-        if (type == FieldType.BIT)
-            return "get_bit " + getOffset() + " " + bitOffset;
-        return type.getLoadCommand() + " " + getOffset();
     }
 
     /**
@@ -136,14 +64,6 @@ public class Field {
         return baseOffset + offset;
     }
 
-    public String[] getOptions() {
-        return options;
-    }
-
-    public int getBitOffset() {
-        return bitOffset;
-    }
-
     public FieldType getType() {
         return type;
     }
@@ -155,52 +75,6 @@ public class Field {
                 ", o=" + offset +
                 ", type=" + type +
                 '}';
-    }
-
-    public Object getAnyValue(ConfigurationImage ci, double multiplier) {
-        if (options == null) {
-            // we are here for non-enum types
-            return niceToString(getValue(ci, multiplier));
-        }
-        if (type != INT8)
-            throw new IllegalStateException("Unsupported enum " + type);
-        int ordinal = ci.getByteBuffer(offset, type.getStorageSize()).get();
-        return options[ordinal];
-    }
-
-    // todo: move universal setValue one day
-    public void setValueU32(byte[] content, int value) {
-        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        LittleEndianOutputStream dout = new LittleEndianOutputStream(baos);
-        try {
-            dout.writeInt(value);
-            byte[] src = baos.toByteArray();
-            System.arraycopy(src, 0, content, getOffset(), 4);
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
-    }
-
-    public void setValue(byte[] content, boolean value) {
-        ByteBuffer wrapped = FileUtil.littleEndianWrap(content, 0, content.length);
-        if (bitOffset != NO_BIT_OFFSET) {
-            int packed = wrapped.getInt();
-            int thisBit = (value ? 1 : 0) << bitOffset;
-            int mask = 1 << bitOffset;
-            int newValue = (packed & ~mask) | thisBit;
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            LittleEndianOutputStream dout = new LittleEndianOutputStream(baos);
-            // wow worst way to modify an integer in byte array? :)
-            try {
-                dout.writeInt(newValue);
-//                dout.flush();
-                byte[] src = baos.toByteArray();
-                System.arraycopy(src, 0, content, getOffset(), 4);
-                baos.close();
-            } catch (IOException e) {
-                throw new IllegalStateException(e);
-            }
-        }
     }
 
     /**
@@ -239,52 +113,129 @@ public class Field {
         return value.doubleValue() * multiplier;
     }
 
-    @NotNull
-    public ByteBuffer getByteBuffer(ConfigurationImage ci) {
-        return ci.getByteBuffer(getOffset(), 4);
+    /**
+     * Write a raw (storage, unscaled) value into the image, the reverse of {@link #getValue(ConfigurationImage, double)}
+     *
+     * @throws IllegalArgumentException if the value doesn't fit the field's storage
+     */
+    public void setValue(ConfigurationImage ci, double rawValue) {
+        Objects.requireNonNull(ci, "ConfigurationImage");
+        ByteBuffer wrapped = ci.getByteBuffer(getOffset(), type.getStorageSize());
+        if (bitOffset != NO_BIT_OFFSET) {
+            if (rawValue != 0 && rawValue != 1)
+                throw new IllegalArgumentException(name + ": bit value must be 0 or 1, got " + rawValue);
+            wrapped.mark();
+            int packed = wrapped.getInt();
+            packed = rawValue == 1 ? packed | (1 << bitOffset) : packed & ~(1 << bitOffset);
+            wrapped.reset();
+            wrapped.putInt(packed);
+            return;
+        }
+        if (type == FLOAT) {
+            wrapped.putFloat((float) rawValue);
+            return;
+        }
+
+        long value = (long) rawValue;
+        if (value != rawValue)
+            throw new IllegalArgumentException(name + ": integer field, got " + rawValue);
+        // The generated Fields don't say whether an integer is signed (U16 and S16 are both INT16),
+        // so accept anything that fits the width either way
+        int bits = 8 * type.getStorageSize();
+        long min = -(1L << (bits - 1));
+        long max = (1L << bits) - 1;
+        if (value < min || value > max)
+            throw new IllegalArgumentException(name + ": " + value + " doesn't fit in " + bits + " bits");
+
+        switch (type.getStorageSize()) {
+            case 1:
+                wrapped.put((byte) value);
+                break;
+            case 2:
+                wrapped.putShort((short) value);
+                break;
+            case 4:
+                wrapped.putInt((int) value);
+                break;
+            default:
+                throw new IllegalArgumentException(name + ": can't write " + type);
+        }
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    /**
+     * @param enumType the C type, e.g. "output_pin_e". Fields of a pin type (output_pin_e, brain_input_pin_e,
+     *                 switch_input_pin_e, Gpio) all hold a Gpio value, but each type names a different set of pins.
+     */
+    public Field setEnumValues(String enumType, String newlineSeparatedNames) {
+        this.enumType = enumType;
+        this.enumValuesList = newlineSeparatedNames;
+        this.enumValues = null;
+        return this;
+    }
+
+    public String getEnumType() {
+        return enumType;
+    }
+
+    public boolean isEnum() {
+        return enumValuesList != null;
+    }
+
+    /**
+     * The names of an enum field's values, as TunerStudio shows them: position = value. Values that mean nothing,
+     * like a pin this board doesn't route anywhere, are named {@link #INVALID_ENUM_NAME}.
+     */
+    public String[] getEnumValues() {
+        if (enumValuesList == null)
+            throw new IllegalStateException(name + " is not an enum field");
+        if (enumValues == null)
+            enumValues = enumValuesList.split("\n", -1);
+        return enumValues;
+    }
+
+    public static final String INVALID_ENUM_NAME = "INVALID";
+
+    /**
+     * @return the value of the enum name, e.g. a pin's TunerStudio name ("Ign 11") to its pin number
+     * @throws IllegalArgumentException if the name is not exactly one of this field's values
+     */
+    public int enumIndex(String valueName) {
+        String[] values = getEnumValues();
+        int found = -1;
+        for (int i = 0; i < values.length; i++) {
+            if (!values[i].equals(valueName))
+                continue;
+            if (found != -1)
+                throw new IllegalArgumentException(name + ": [" + valueName + "] is ambiguous, values " + found + " and " + i);
+            found = i;
+        }
+        if (found == -1 || INVALID_ENUM_NAME.equals(valueName))
+            throw new IllegalArgumentException(name + ": no value named [" + valueName + "]");
+        return found;
+    }
+
+    /**
+     * @return the name of an enum value, or null if it's outside the list
+     */
+    public String enumName(int value) {
+        String[] values = getEnumValues();
+        return value >= 0 && value < values.length ? values[value] : null;
     }
 
     public static Field create(String name, int offset, FieldType type, int bitOffset) {
         return new Field(name, offset, type, bitOffset);
     }
 
-    public static Field create(String name, int offset, FieldType type, String... options) {
-        return new Field(name, offset, type, options);
-    }
-
-    public static Field create(String name, int offset, int stringSize, FieldType type) {
-        return new Field(name, offset, stringSize, type, 0);
-    }
-
     public static Field create(String name, int offset, FieldType type) {
         return new Field(name, offset, type);
-    }
-
-    public String getStringValue(ConfigurationImage image) {
-        Objects.requireNonNull(image, "image");
-        if (type != STRING)
-            throw new IllegalStateException("Not a string parameter " + name);
-        ByteBuffer bb = image.getByteBuffer(offset, stringSize);
-        byte[] bytes = new byte[stringSize];
-        bb.get(bytes);
-        return new String(bytes).trim();
-    }
-
-    public boolean getBooleanValue(ConfigurationImage ci) {
-        return getValue(ci) != 0.0;
-    }
-
-    public Field setScale(double scale) {
-        this.scale = scale;
-        return this;
     }
 
     public Field setBaseOffset(int baseOffset) {
         this.baseOffset = baseOffset;
         return this;
-    }
-
-    public double getScale() {
-        return scale;
     }
 }

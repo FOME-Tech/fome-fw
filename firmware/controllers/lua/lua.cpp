@@ -7,6 +7,7 @@
 
 #include "lua.hpp"
 #include "lua_hooks.h"
+#include "lparser_stackcheck.h"
 #include "can_filter.h"
 
 #define TAG "LUA "
@@ -19,9 +20,9 @@
 
 static char luaUserHeap[LUA_USER_HEAP]
 #ifdef EFI_HAS_EXT_SDRAM
-SDRAM_OPTIONAL
+		SDRAM_OPTIONAL
 #endif
-;
+		;
 
 class Heap {
 public:
@@ -40,13 +41,12 @@ public:
 	}
 
 public:
-	template<size_t TSize>
-	Heap(char (&buffer)[TSize])
-	{
+	template <size_t TSize>
+	Heap(char (&buffer)[TSize]) {
 		reinit(buffer, TSize);
 	}
 
-	void reinit(char *buffer, size_t size) {
+	void reinit(char* buffer, size_t size) {
 		efiAssertVoid(ObdCode::OBD_PCM_Processor_Fault, m_memoryUsed == 0, "Too late to reinit Lua heap");
 
 		m_size = size;
@@ -66,8 +66,12 @@ public:
 			return nullptr;
 		}
 
-		void *new_mem = alloc(nsize);
-		m_memoryUsed += nsize;
+		void* new_mem = alloc(nsize);
+
+		// Don't count the memory use if not allocated
+		if (new_mem) {
+			m_memoryUsed += nsize;
+		}
 
 		if (!ptr) {
 			// No old pointer passed in, simply return allocated block
@@ -109,13 +113,9 @@ static void printLuaMemoryInfo() {
 }
 
 static void* myAlloc(void* /*ud*/, void* ptr, size_t osize, size_t nsize) {
-	if (engineConfiguration->debugMode == DBG_LUA) {
-		engine->outputChannels.debugIntField1 = userHeap.used();
-	}
-
 	return userHeap.realloc(ptr, osize, nsize);
 }
-#else // not EFI_PROD_CODE
+#else  // not EFI_PROD_CODE
 // Non-MCU code can use plain realloc function instead of custom implementation
 static void* myAlloc(void* /*ud*/, void* ptr, size_t /*osize*/, size_t nsize) {
 	if (!nsize) {
@@ -138,7 +138,7 @@ static int lua_setTickRate(lua_State* l) {
 
 	// For instance BMW does 100 CAN messages per second on some IDs, let's allow at least twice that speed
 	// Limit to 1..200 hz
-	freq = clampF(1, freq, 200);
+	freq = std::clamp<float>(freq, 1, 200);
 
 	luaTickPeriodUs = 1000000.0f / freq;
 	return 0;
@@ -146,9 +146,9 @@ static int lua_setTickRate(lua_State* l) {
 
 static void loadLibraries(LuaHandle& ls) {
 	constexpr luaL_Reg libs[] = {
-		// TODO: do we even need the base lib?
-		//{ LUA_GNAME, luaopen_base },
-		{ LUA_MATHLIBNAME, luaopen_math },
+			// TODO: do we even need the base lib?
+			//{ LUA_GNAME, luaopen_base },
+			{LUA_MATHLIBNAME, luaopen_math},
 	};
 
 	for (size_t i = 0; i < efi::size(libs); i++) {
@@ -161,16 +161,17 @@ static LuaHandle setupLuaState(lua_Alloc alloc) {
 	LuaHandle ls = lua_newstate(alloc, NULL);
 
 	if (!ls) {
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "Failed to start Lua interpreter");
+		firmwareError("Failed to start Lua interpreter");
 
 		return nullptr;
 	}
 
 	lua_atpanic(ls, [](lua_State* l) {
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "Lua panic: %s", lua_tostring(l, -1));
+		firmwareError("Lua panic: %s", lua_tostring(l, -1));
 
 		// hang the lua thread
-		while (true) ;
+		while (true)
+			;
 
 		return 0;
 	});
@@ -192,10 +193,22 @@ static LuaHandle setupLuaState(lua_Alloc alloc) {
 	return ls;
 }
 
-static bool loadScript(LuaHandle& ls, const char* scriptStr) {
-	efiPrintf(TAG "loading script length: %d...", efiStrlen(scriptStr));
+// Same as luaL_dostring, but only accepts source code, not precompiled bytecode: Lua doesn't check that
+// bytecode is valid, so a bad one can crash.
+static int doString(lua_State* l, const char* str) {
+	int status = luaL_loadbufferx(l, str, std::strlen(str), str, /*mode=*/"t");
 
-	if (0 != luaL_dostring(ls, scriptStr)) {
+	if (LUA_OK != status) {
+		return status;
+	}
+
+	return lua_pcall(l, 0, LUA_MULTRET, 0);
+}
+
+static bool loadScript(LuaHandle& ls, const char* scriptStr) {
+	efiPrintf(TAG "loading script length: %u...", std::strlen(scriptStr));
+
+	if (0 != doString(ls, scriptStr)) {
 		efiPrintf(TAG "ERROR loading script: %s", lua_tostring(ls, -1));
 		lua_pop(ls, 1);
 		return false;
@@ -220,7 +233,7 @@ void doInteractive(LuaHandle& ls) {
 		return;
 	}
 
-	auto status = luaL_dostring(ls, interactiveCmd);
+	auto status = doString(ls, interactiveCmd);
 
 	if (0 == status) {
 		// Function call was OK, resolve return value and print it
@@ -270,8 +283,14 @@ void invokeTick(LuaHandle& ls) {
 	lua_settop(ls, 0);
 }
 
+// How much of the Lua thread's stack the parser must leave free when it checks for overly nested scripts.
+// Covers what can be used between two checks (about 900 bytes, to allocate memory or build an error
+// message), plus the guard page and interrupt context at the end of the stack.
+static constexpr size_t luaParserStackReserve = 1280;
+
 struct LuaThread : ThreadController<4096> {
-	LuaThread() : ThreadController("lua", PRIO_LUA) { }
+	LuaThread()
+		: ThreadController("lua", PRIO_LUA) {}
 
 	void ThreadTask() override;
 };
@@ -285,7 +304,6 @@ static void resetLua() {
 	// De-init pins, they will reinit next start of the script.
 	luaDeInitPins();
 }
-
 
 static bool needsReset = false;
 
@@ -314,7 +332,8 @@ static bool runOneLua(lua_Alloc alloc, const char* script) {
 	}
 
 	while (!needsReset && !chThdShouldTerminateX()) {
-		efitick_t beforeNt = getTimeNowNt();
+		Timer t;
+		t.reset();
 #if EFI_CAN_SUPPORT
 		// First, process any pending can RX messages
 		doLuaCanRx(ls);
@@ -325,9 +344,10 @@ static bool runOneLua(lua_Alloc alloc, const char* script) {
 
 		invokeTick(ls);
 
-		chThdSleep(TIME_US2I(luaTickPeriodUs));
-		engine->outputChannels.luaLastCycleDuration = (getTimeNowNt() - beforeNt);
+		engine->outputChannels.luaLastCycleDuration = t.getElapsedUs();
 		engine->outputChannels.luaInvocationCounter++;
+
+		chThdSleep(TIME_US2I(luaTickPeriodUs));
 	}
 
 	resetLua();
@@ -336,6 +356,8 @@ static bool runOneLua(lua_Alloc alloc, const char* script) {
 }
 
 void LuaThread::ThreadTask() {
+	luaSetParserStackLimit(reinterpret_cast<const uint8_t*>(wa) + luaParserStackReserve);
+
 	while (!chThdShouldTerminateX()) {
 		bool wasOk = runOneLua(myAlloc, config->luaScript);
 
@@ -370,9 +392,10 @@ void startLua() {
 	// we need this on microRusEFI for sure
 	// definitely should NOT have this on Proteus
 	// on Hellen a bit of open question what's the best track
-	// cute hack: let's check at runtime if you are a lucky owner of microRusEFI with extra RAM and use that extra RAM for extra Lua
+	// cute hack: let's check at runtime if you are a lucky owner of microRusEFI with extra RAM and use that extra RAM
+	// for extra Lua
 	if (isStm32F42x()) {
-		char *buffer = (char *)0x20020000;
+		char* buffer = (char*)0x20020000;
 		userHeap.reinit(buffer, 60000);
 	}
 #endif
@@ -382,9 +405,9 @@ void startLua() {
 	initLuaCanRx();
 #endif // EFI_CAN_SUPPORT
 
-	luaThread.start();
+	luaThread.startThread();
 
-	addConsoleActionS("lua", [](const char* str){
+	addConsoleActionRaw("lua", [](const char* str) {
 		if (interactivePending) {
 			return;
 		}
@@ -395,9 +418,7 @@ void startLua() {
 		interactivePending = true;
 	});
 
-	addConsoleAction("luareset", [](){
-		needsReset = true;
-	});
+	addConsoleAction("luareset", []() { needsReset = true; });
 
 	addConsoleAction("luamemory", printLuaMemoryInfo);
 #endif
@@ -405,7 +426,7 @@ void startLua() {
 
 #else // not EFI_UNIT_TEST
 
-void startLua() { }
+void startLua() {}
 
 #include <stdexcept>
 #include <string>

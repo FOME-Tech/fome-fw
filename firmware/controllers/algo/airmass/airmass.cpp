@@ -3,37 +3,38 @@
 #include "airmass.h"
 #include "idle_thread.h"
 
-AirmassVeModelBase::AirmassVeModelBase(const ValueProvider3D& veTable) : m_veTable(&veTable) {}
+AirmassVeModelBase::AirmassVeModelBase(const ValueProvider3D* veTable)
+	: m_veTable(veTable) {}
 
 static float getVeLoadAxis(ve_override_e mode, float passedLoad) {
-	switch(mode) {
-		case VE_None: return passedLoad;
-		case VE_MAP: return Sensor::getOrZero(SensorType::Map);
-		case VE_TPS: return Sensor::getOrZero(SensorType::Tps1);
-		default: return 0;
+	switch (mode) {
+		case VE_None:
+			return passedLoad;
+		case VE_MAP:
+			return Sensor::getOrZero(SensorType::Map);
+		case VE_TPS:
+			return Sensor::getOrZero(SensorType::Tps1);
+		default:
+			return 0;
 	}
 }
 
-float AirmassVeModelBase::getVe(int rpm, float load, bool postState) const {
-	efiAssert(ObdCode::OBD_PCM_Processor_Fault, m_veTable != nullptr, "VE table null", 0);
-
+float AirmassVeModelBase::getVe(float rpm, float load, bool postState, VeTableType consumer) const {
 	// Override the load value if necessary
 	load = getVeLoadAxis(engineConfiguration->veOverrideMode, load);
 
-	percent_t ve = m_veTable->getValue(rpm, load);
+	percent_t ve = m_veTable ? m_veTable->getValue(rpm, load) : getVeImpl(rpm, load);
+
+	float idleVeLoad = load;
 
 #if EFI_IDLE_CONTROL
-	auto tps = Sensor::get(SensorType::Tps1);
+	auto tps = Sensor::get(SensorType::DriverThrottleIntent);
 	// get VE from the separate table for Idle if idling
-	if (engine->module<IdleController>()->isIdlingOrTaper() &&
-		tps && engineConfiguration->useSeparateVeForIdle) {
-		float idleVeLoad = getVeLoadAxis(engineConfiguration->idleVeOverrideMode, load);
+	if (engine->module<IdleController>()->isIdlingOrTaper() && tps && engineConfiguration->useSeparateVeForIdle) {
+		idleVeLoad = getVeLoadAxis(engineConfiguration->idleVeOverrideMode, load);
 
-		percent_t idleVe = interpolate3d(
-			config->idleVeTable,
-			config->idleVeLoadBins, idleVeLoad,
-			config->idleVeRpmBins, rpm
-		);
+		percent_t idleVe =
+				interpolate3d(config->idleVeTable, config->idleVeLoadBins, idleVeLoad, config->idleVeRpmBins, rpm);
 
 		// interpolate between idle table and normal (running) table using TPS threshold
 		// 0 TPS -> idle table
@@ -44,14 +45,34 @@ float AirmassVeModelBase::getVe(int rpm, float load, bool postState) const {
 	}
 #endif // EFI_IDLE_CONTROL
 
-	// Add any adjustments if configured
+	ve *= getBlendMultiplier(rpm, load, postState, consumer);
+
+	if (postState) {
+		engine->engineState.currentVe = ve;
+		engine->engineState.veTableYAxis = load;
+		engine->engineState.idleVeTableYAxis = idleVeLoad;
+	}
+
+	return ve * PERCENT_DIV;
+}
+
+/*static*/ float AirmassVeModelBase::getBlendMultiplier(float rpm, float load, bool postState, VeTableType consumer) {
+	float multiplier = 1;
+
 	for (size_t i = 0; i < efi::size(config->veBlends); i++) {
-		auto result = calculateBlend(config->veBlends[i], rpm, load);
+		const auto& blend = config->veBlends[i];
+		if (blend.veTableSelect != consumer) {
+			// This blend doesn't apply to this table, skip it
+			continue;
+		}
+
+		auto result = calculateBlend(blend, rpm, load);
 
 		if (postState) {
 			engine->outputChannels.veBlendParameter[i] = result.BlendParameter;
 			engine->outputChannels.veBlendBias[i] = result.Bias;
 			engine->outputChannels.veBlendOutput[i] = result.Value;
+			engine->outputChannels.veBlendYAxis[i] = result.TableYAxis;
 		}
 
 		// Skip extra floating point math if we can...
@@ -61,13 +82,12 @@ float AirmassVeModelBase::getVe(int rpm, float load, bool postState) const {
 
 		// Apply as a multiplier, not as an adder
 		// Value of +5 means add 5%, aka multiply by 1.05
-		ve *= ((100 + result.Value) * 0.01f);
+		multiplier *= ((100 + result.Value) * 0.01f);
 	}
 
-	if (postState) {
-		engine->engineState.currentVe = ve;
-		engine->engineState.veTableYAxis = load;
-	}
+	return multiplier;
+}
 
-	return ve * PERCENT_DIV;
+float AirmassVeModelBase::getVeImpl(float rpm, percent_t load) const {
+	return interpolate3d(config->veTable, config->veLoadBins, load, config->veRpmBins, rpm);
 }

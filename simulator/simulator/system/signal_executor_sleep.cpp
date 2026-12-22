@@ -29,18 +29,16 @@
 
 #if EFI_SIGNAL_EXECUTOR_SLEEP
 
-struct CallbackContext
-{
+struct CallbackContext {
 	scheduling_s* scheduling = nullptr;
 	bool shouldFree = false;
 };
 
-void SleepExecutor::scheduleByTimestamp(const char *msg, scheduling_s *scheduling, efitimeus_t timeUs, action_s action) {
-	scheduleForLater(msg, scheduling, timeUs - getTimeNowUs(), action);
-}
+static void doScheduleForLater(scheduling_s* scheduling, int delayUs, action_s action);
 
-void SleepExecutor::scheduleByTimestampNt(const char *msg, scheduling_s* scheduling, efitick_t timeNt, action_s action) {
-	scheduleByTimestamp(msg, scheduling, NT2US(timeNt), action);
+bool SleepExecutor::schedule(const char* msg, scheduling_s* scheduling, efitick_t timeNt, action_s action) {
+	doScheduleForLater(scheduling, NT2US(timeNt) - getTimeNowUs(), action);
+	return true;
 }
 
 static void timerCallback(CallbackContext* ctx) {
@@ -58,7 +56,7 @@ static void timerCallback(CallbackContext* ctx) {
 	action.execute();
 }
 
-static void doScheduleForLater(scheduling_s *scheduling, int delayUs, action_s action) {
+static void doScheduleForLater(scheduling_s* scheduling, int delayUs, action_s action) {
 	int delaySt = MY_US2ST(delayUs);
 	if (delaySt <= 0) {
 		/**
@@ -88,10 +86,6 @@ static void doScheduleForLater(scheduling_s *scheduling, int delayUs, action_s a
 	}
 
 	chVTSetI(&scheduling->timer, delaySt, (vtfunc_t)timerCallback, ctx);
-}
-
-void SleepExecutor::scheduleForLater(const char *msg, scheduling_s *scheduling, int delayUs, action_s action) {
-	doScheduleForLater(scheduling, delayUs, action);
 }
 
 void SleepExecutor::cancel(scheduling_s* s) {

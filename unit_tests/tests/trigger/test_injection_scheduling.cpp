@@ -3,30 +3,23 @@
 #include "injector_model.h"
 
 using ::testing::_;
-using ::testing::StrictMock;
 using ::testing::InSequence;
+using ::testing::StrictMock;
 
 using ::testing::Eq;
 using ::testing::Not;
 using ::testing::Property;
 using ::testing::Truly;
 
-static bool ActionArgumentHasLowBitSet(const action_s& a) {
-	return (reinterpret_cast<uintptr_t>(a.getArgument()) & 1) != 0;
-}
-
 TEST(injectionScheduling, InjectionIsScheduled) {
 	StrictMock<MockExecutor> mockExec;
 
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
-	engine->executor.setMockExecutor(&mockExec);
+	engine->scheduler.setMockExecutor(&mockExec);
 
 	efitick_t nowNt = 1000000;
 
 	InjectionEvent event;
-	InjectorOutputPin pin;
-	pin.injectorIndex = 0;
-	event.outputs[0] = &pin;
 
 	// Injection duration of 20ms
 	MockInjectorModel2 im;
@@ -35,6 +28,13 @@ TEST(injectionScheduling, InjectionIsScheduled) {
 
 	engine->rpmCalculator.oneDegreeUs = 100;
 
+	InjectorContext ctx;
+	ctx.outputsMask = (1 << 0);
+	ctx.eventIndex = 0;
+	ctx.stage2Active = false;
+
+	void* ctxAsPtr = bit_cast<void*>(ctx);
+
 	{
 		InSequence is;
 
@@ -42,16 +42,18 @@ TEST(injectionScheduling, InjectionIsScheduled) {
 		// rising edge 5 degrees from now
 		float nt5deg = USF2NT(engine->rpmCalculator.oneDegreeUs * 5);
 		efitick_t startTime = nowNt + nt5deg;
-		EXPECT_CALL(mockExec, scheduleByTimestampNt(testing::NotNull(), _, startTime, Not(Truly(ActionArgumentHasLowBitSet))));
+		EXPECT_CALL(
+				mockExec, schedule(testing::NotNull(), _, startTime, Property(&action_s::getArgument, Eq(ctxAsPtr))));
 		// falling edge 20ms later
-		EXPECT_CALL(mockExec, scheduleByTimestampNt(testing::NotNull(), _, startTime + MS2NT(20), Property(&action_s::getArgument, Eq(&event))));
+		efitick_t endTime = startTime + MS2NT(20);
+		EXPECT_CALL(mockExec, schedule(testing::NotNull(), _, endTime, Property(&action_s::getArgument, Eq(ctxAsPtr))));
 	}
 
 	// Event scheduled at 125 degrees
 	event.injectionStartAngle = 125;
 
 	// We are at 120 degrees now, next tooth 130
-	event.onTriggerTooth(nowNt, 120, 130);
+	event.onTriggerTooth({nowNt, 0, 0, 120, 130});
 }
 
 TEST(injectionScheduling, InjectionIsScheduledDualStage) {
@@ -59,21 +61,25 @@ TEST(injectionScheduling, InjectionIsScheduledDualStage) {
 	StrictMock<MockInjectorModel2> im;
 
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
-	engine->executor.setMockExecutor(&mockExec);
+	engine->scheduler.setMockExecutor(&mockExec);
 	engine->module<InjectorModelPrimary>().set(&im);
 	engine->module<InjectorModelSecondary>().set(&im);
 
 	efitick_t nowNt = 1000000;
 
 	InjectionEvent event;
-	InjectorOutputPin pin;
-	pin.injectorIndex = 0;
-	event.outputs[0] = &pin;
+
+	InjectorContext ctx;
+	ctx.outputsMask = (1 << 0);
+	ctx.eventIndex = 0;
+	ctx.stage2Active = true;
+
+	void* ctxAsPtr = bit_cast<void*>(ctx);
 
 	engine->rpmCalculator.oneDegreeUs = 100;
 
 	// Some nonzero fuel quantity on both stages
-	engine->engineState.injectionMass[0] = 50;
+	engine->cylinders[0].setInjectionMass(50);
 	engine->engineState.injectionStage2Fraction = 0.2;
 
 	{
@@ -91,32 +97,41 @@ TEST(injectionScheduling, InjectionIsScheduledDualStage) {
 		// rising edge 5 degrees from now
 		float nt5deg = USF2NT(engine->rpmCalculator.oneDegreeUs * 5);
 		efitick_t startTime = nowNt + nt5deg;
-		EXPECT_CALL(mockExec, scheduleByTimestampNt(testing::NotNull(), _, startTime, Truly(ActionArgumentHasLowBitSet)));
+		EXPECT_CALL(
+				mockExec, schedule(testing::NotNull(), _, startTime, Property(&action_s::getArgument, Eq(ctxAsPtr))));
 		// falling edge (primary) 20ms later
-		EXPECT_CALL(mockExec, scheduleByTimestampNt(testing::NotNull(), _, startTime + MS2NT(20), Truly(ActionArgumentHasLowBitSet)));
+		efitick_t endTime1 = startTime + MS2NT(20);
+		EXPECT_CALL(
+				mockExec, schedule(testing::NotNull(), _, endTime1, Property(&action_s::getArgument, Eq(ctxAsPtr))));
 		// falling edge (secondary) 10ms later
-		EXPECT_CALL(mockExec, scheduleByTimestampNt(testing::NotNull(), _, startTime + MS2NT(10), Property(&action_s::getArgument, Eq(&event))));
+		efitick_t endTime2 = startTime + MS2NT(10);
+		EXPECT_CALL(
+				mockExec, schedule(testing::NotNull(), _, endTime2, Property(&action_s::getArgument, Eq(ctxAsPtr))));
 	}
 
 	// Event scheduled at 125 degrees
 	event.injectionStartAngle = 125;
 
 	// We are at 120 degrees now, next tooth 130
-	event.onTriggerTooth(nowNt, 120, 130);
+	event.onTriggerTooth({nowNt, 0, 0, 120, 130});
 }
 
 TEST(injectionScheduling, InjectionIsScheduledBeforeWraparound) {
 	StrictMock<MockExecutor> mockExec;
 
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
-	engine->executor.setMockExecutor(&mockExec);
+	engine->scheduler.setMockExecutor(&mockExec);
 
 	efitick_t nowNt = 1000000;
 
 	InjectionEvent event;
-	InjectorOutputPin pin;
-	pin.injectorIndex = 0;
-	event.outputs[0] = &pin;
+
+	InjectorContext ctx;
+	ctx.outputsMask = (1 << 0);
+	ctx.eventIndex = 0;
+	ctx.stage2Active = false;
+
+	void* ctxAsPtr = bit_cast<void*>(ctx);
 
 	// Injection duration of 20ms
 	MockInjectorModel2 im;
@@ -132,30 +147,36 @@ TEST(injectionScheduling, InjectionIsScheduledBeforeWraparound) {
 		// rising edge 5 degrees from now
 		float nt5deg = USF2NT(engine->rpmCalculator.oneDegreeUs * 5);
 		efitick_t startTime = nowNt + nt5deg;
-		EXPECT_CALL(mockExec, scheduleByTimestampNt(testing::NotNull(), _, startTime, Not(Truly(ActionArgumentHasLowBitSet))));
+		EXPECT_CALL(
+				mockExec, schedule(testing::NotNull(), _, startTime, Property(&action_s::getArgument, Eq(ctxAsPtr))));
 		// falling edge 20ms later
-		EXPECT_CALL(mockExec, scheduleByTimestampNt(testing::NotNull(), _, startTime + MS2NT(20), Property(&action_s::getArgument, Eq(&event))));
+		efitick_t endTime = startTime + MS2NT(20);
+		EXPECT_CALL(mockExec, schedule(testing::NotNull(), _, endTime, Property(&action_s::getArgument, Eq(ctxAsPtr))));
 	}
 
 	// Event scheduled at 715 degrees
 	event.injectionStartAngle = 715;
 
 	// We are at 710 degrees now, next tooth 010
-	event.onTriggerTooth(nowNt, 710, 010);
+	event.onTriggerTooth({nowNt, 0, 0, 710, 010});
 }
 
 TEST(injectionScheduling, InjectionIsScheduledAfterWraparound) {
 	StrictMock<MockExecutor> mockExec;
 
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
-	engine->executor.setMockExecutor(&mockExec);
+	engine->scheduler.setMockExecutor(&mockExec);
 
 	efitick_t nowNt = 1000000;
 
 	InjectionEvent event;
-	InjectorOutputPin pin;
-	pin.injectorIndex = 0;
-	event.outputs[0] = &pin;
+
+	InjectorContext ctx;
+	ctx.outputsMask = (1 << 0);
+	ctx.eventIndex = 0;
+	ctx.stage2Active = false;
+
+	void* ctxAsPtr = bit_cast<void*>(ctx);
 
 	// Injection duration of 20ms
 	MockInjectorModel2 im;
@@ -171,16 +192,18 @@ TEST(injectionScheduling, InjectionIsScheduledAfterWraparound) {
 		// rising edge 15 degrees from now
 		float nt5deg = USF2NT(engine->rpmCalculator.oneDegreeUs * 15);
 		efitick_t startTime = nowNt + nt5deg;
-		EXPECT_CALL(mockExec, scheduleByTimestampNt(testing::NotNull(), _, startTime, Not(Truly(ActionArgumentHasLowBitSet))));
+		EXPECT_CALL(
+				mockExec, schedule(testing::NotNull(), _, startTime, Property(&action_s::getArgument, Eq(ctxAsPtr))));
 		// falling edge 20ms later
-		EXPECT_CALL(mockExec, scheduleByTimestampNt(testing::NotNull(), _, startTime + MS2NT(20), Property(&action_s::getArgument, Eq(&event))));
+		efitick_t endTime = startTime + MS2NT(20);
+		EXPECT_CALL(mockExec, schedule(testing::NotNull(), _, endTime, Property(&action_s::getArgument, Eq(ctxAsPtr))));
 	}
 
 	// Event scheduled at 5 degrees
 	event.injectionStartAngle = 5;
 
 	// We are at 710 degrees now, next tooth 010
-	event.onTriggerTooth(nowNt, 710, 010);
+	event.onTriggerTooth({nowNt, 0, 0, 710, 010});
 }
 
 TEST(injectionScheduling, InjectionNotScheduled) {
@@ -188,14 +211,11 @@ TEST(injectionScheduling, InjectionNotScheduled) {
 	StrictMock<MockExecutor> mockExec;
 
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
-	engine->executor.setMockExecutor(&mockExec);
+	engine->scheduler.setMockExecutor(&mockExec);
 
 	efitick_t nowNt = 1000000;
 
 	InjectionEvent event;
-	InjectorOutputPin pin;
-	pin.injectorIndex = 0;
-	event.outputs[0] = &pin;
 
 	// Expect no calls to injector model
 	StrictMock<MockInjectorModel2> im;
@@ -209,26 +229,30 @@ TEST(injectionScheduling, InjectionNotScheduled) {
 		// Expect no scheduler calls!
 	}
 
-
 	// Event scheduled at 125 degrees
 	event.injectionStartAngle = 125;
 
 	// We are at 130 degrees now, next tooth 140
-	event.onTriggerTooth(nowNt, 130, 140);
+	event.onTriggerTooth({nowNt, 0, 0, 130, 140});
 }
 
 TEST(injectionScheduling, SplitInjectionScheduled) {
 	StrictMock<MockExecutor> mockExec;
 
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
-	engine->executor.setMockExecutor(&mockExec);
+	engine->scheduler.setMockExecutor(&mockExec);
 
 	InjectionEvent event;
-	uintptr_t arg = reinterpret_cast<uintptr_t>(&event);
-	InjectorOutputPin pin;
-	pin.shortName = "test";
-	pin.injectorIndex = 0;
-	event.outputs[0] = &pin;
+
+	InjectorContext ctx;
+	ctx.outputsMask = 0;
+	ctx.eventIndex = 0;
+	ctx.stage2Active = false;
+
+	void* ctxAsPtr = bit_cast<void*>(ctx);
+
+	// Split injection events should be called with no remaining split duration
+	ctx.splitDurationUs = 0;
 
 	{
 		InSequence is;
@@ -238,17 +262,15 @@ TEST(injectionScheduling, SplitInjectionScheduled) {
 		// - duration 10ms (ends 12ms from now)
 		efitick_t nowNt = getTimeNowNt();
 		efitick_t startTime = nowNt + MS2NT(2);
-		EXPECT_CALL(mockExec, scheduleByTimestampNt(testing::NotNull(), _, startTime, Property(&action_s::getArgument, Eq(&event))));
+		EXPECT_CALL(
+				mockExec, schedule(testing::NotNull(), _, startTime, Property(&action_s::getArgument, Eq(ctxAsPtr))));
 		efitick_t endTime = startTime + MS2NT(10);
-		EXPECT_CALL(mockExec, scheduleByTimestampNt(testing::NotNull(), _, endTime, Property(&action_s::getArgument, Eq(&event))));
+		EXPECT_CALL(mockExec, schedule(testing::NotNull(), _, endTime, Property(&action_s::getArgument, Eq(ctxAsPtr))));
 	}
 
 	// Split injection duration of 10ms
-	event.splitInjectionDuration = MS2NT(10);
+	ctx.splitDurationUs = 10000;
 
 	// Close injector, should cause second half of split injection to be scheduled!
-	turnInjectionPinLow(arg);
-
-	// Expect it to get zeroed so we don't repeat ad infinitum
-	EXPECT_EQ(event.splitInjectionDuration, 0);
+	endInjection(ctx);
 }

@@ -1,5 +1,15 @@
 #pragma once
 
+// via: ChibiOS/os/common/ports/templates/chcore.h
+/**
+ * @brief   Interrupt saved context.
+ * @details This structure represents the stack frame saved during a
+ *          preemption-capable interrupt handler.
+ * @note    R2 and R13 are not saved because those are assumed to be immutable
+ *          during the system life cycle.
+ */
+struct port_extctx {};
+
 #include "electronic_throttle.h"
 #include "dc_motor.h"
 #include "table_helper.h"
@@ -20,15 +30,22 @@ public:
 
 	// IEtbController mocks
 	MOCK_METHOD(void, reset, (), (override));
-	MOCK_METHOD(bool, isEtbMode, (), (override));
+	MOCK_METHOD(bool, isEtbMode, (), (const, override));
 	MOCK_METHOD(void, update, (), (override));
-	MOCK_METHOD(bool, init, (dc_function_e function, DcMotor* motor, pid_s* pidParameters, const ValueProvider3D* pedalMap, bool initializeThrottles), (override));
+	MOCK_METHOD(
+			bool,
+			init,
+			(dc_function_e function,
+			 DcMotor* motor,
+			 pid_s* pidParameters,
+			 const ValueProvider3D* pedalMap,
+			 bool initializeThrottles),
+			(override));
 	MOCK_METHOD(void, setIdlePosition, (percent_t pos), (override));
 	MOCK_METHOD(void, setWastegatePosition, (percent_t pos), (override));
 	MOCK_METHOD(void, autoCalibrateTps, (), (override));
 	MOCK_METHOD(const pid_state_s&, getPidState, (), (const, override));
 	MOCK_METHOD(void, setLuaAdjustment, (percent_t adjustment), (override));
-
 
 	// ClosedLoopController mocks
 	MOCK_METHOD(expected<percent_t>, getSetpoint, (), (override));
@@ -46,7 +63,7 @@ public:
 	MOCK_METHOD(bool, set, (float duty), (override));
 	MOCK_METHOD(float, get, (), (const, override));
 	MOCK_METHOD(void, enable, (), (override));
-	MOCK_METHOD(void, disable, (const char *msg), (override));
+	MOCK_METHOD(void, disable, (const char* msg), (override));
 	MOCK_METHOD(bool, isOpenDirection, (), (const, override));
 };
 
@@ -79,9 +96,8 @@ public:
 	MockExecutor();
 	virtual ~MockExecutor();
 
-	MOCK_METHOD(void, scheduleByTimestamp, (const char *msg, scheduling_s *scheduling, efitimeus_t timeUs, action_s action), (override));
-	MOCK_METHOD(void, scheduleByTimestampNt, (const char *msg, scheduling_s *scheduling, efitick_t timeNt, action_s action), (override));
-	MOCK_METHOD(void, scheduleForLater, (const char *msg, scheduling_s *scheduling, int delayUs, action_s action), (override));
+	MOCK_METHOD(
+			bool, schedule, (const char* msg, scheduling_s* scheduling, efitick_t timeNt, action_s action), (override));
 	MOCK_METHOD(void, cancel, (scheduling_s*), (override));
 };
 
@@ -92,7 +108,7 @@ public:
 
 	MockVp3d veTable;
 
-	MOCK_METHOD(AirmassResult, getAirmass, (int rpm, bool postState), (override));
+	MOCK_METHOD(expected<AirmassResult>, getAirmass, (float rpm, bool postState), (override));
 };
 
 class MockInjectorModel2 : public IInjectorModel {
@@ -124,13 +140,46 @@ public:
 };
 
 class MockIdleController : public IIdleController {
-	MOCK_METHOD(IIdleController::Phase, determinePhase, (int rpm, int targetRpm, SensorResult tps, float vss, float crankingTaperFraction), (override));
-	MOCK_METHOD(int, getTargetRpm, (float clt), (override));
+public:
+	MockIdleController();
+	virtual ~MockIdleController();
+
 	MOCK_METHOD(float, getCrankingOpenLoop, (float clt), (const, override));
-	MOCK_METHOD(float, getRunningOpenLoop, (float rpm, float clt, SensorResult tps), (override));
-	MOCK_METHOD(float, getOpenLoop, (IIdleController::Phase phase, float rpm, float clt, SensorResult tps, float crankingTaperFraction), (override));
-	MOCK_METHOD(float, getClosedLoop, (IIdleController::Phase phase, float tps, int rpm, int target), (override));
-	MOCK_METHOD(float, getCrankingTaperFraction, (float clt), (const, override));
+	MOCK_METHOD(float, getRunningOpenLoop, (float clt), (override));
+	MOCK_METHOD(
+			float,
+			getOpenLoop,
+			(IIdleController::Phase phase, float rpm, float clt, float crankingTaperFraction),
+			(override));
+	MOCK_METHOD(
+			float, getClosedLoop, (IIdleController::Phase phase, float rpm, float rpmRate, float target), (override));
 	MOCK_METHOD(bool, isIdlingOrTaper, (), (const, override));
-	MOCK_METHOD(float, getIdleTimingAdjustment, (int rpm), (override));
+	MOCK_METHOD(float, getIdleTimingAdjustment, (float rpm, float rpmRate), (override));
+};
+
+class MockIdleTargetController : public IIdleTargetController {
+public:
+	MockIdleTargetController();
+	virtual ~MockIdleTargetController();
+
+	MOCK_METHOD(IIdleTargetController::TargetInfo, getTargetRpm, (float clt), (override));
+	MOCK_METHOD(
+			IIdleTargetController::Phase,
+			determinePhase,
+			(float rpm,
+			 IIdleTargetController::TargetInfo targetRpm,
+			 bool tpsIsAboveIdleThreshold,
+			 float vss,
+			 float crankingTaperFraction),
+			(override));
+	MOCK_METHOD(float, getCrankingTaperFraction, (float clt), (const, override));
+	MOCK_METHOD(IIdleTargetController::Output, getOutput, (bool tpsIsAboveIdleThreshold), (override));
+};
+
+class MockIgnitionController : public IgnitionController {
+public:
+	MockIgnitionController();
+	virtual ~MockIgnitionController();
+
+	MOCK_METHOD(bool, getIgnState, (), (const, override));
 };

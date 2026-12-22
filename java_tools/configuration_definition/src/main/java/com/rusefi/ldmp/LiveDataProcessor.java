@@ -3,20 +3,20 @@ package com.rusefi.ldmp;
 import com.devexperts.logging.Logging;
 import com.rusefi.EnumToString;
 import com.rusefi.InvokeReader;
-import com.rusefi.ReaderStateImpl;
 import com.rusefi.RusefiParseErrorStrategy;
 import com.rusefi.newparse.ParseState;
-import com.rusefi.newparse.outputs.CStructWriter;
+import com.rusefi.newparse.outputs.*;
 import com.rusefi.newparse.parsing.Definition;
-import com.rusefi.output.*;
+import com.rusefi.util.IoUtils;
 import com.rusefi.util.LazyFile;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.File;
 import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -39,17 +39,16 @@ public class LiveDataProcessor {
 
     private final StringBuilder baseAddressCHeader = new StringBuilder();
 
-    private final StringBuilder fancyNewStuff = new StringBuilder();
-
-    private final StringBuilder fancyNewMenu = new StringBuilder();
-
     private final StringBuilder fragmentsContent = new StringBuilder(header);
 
     private final String extraPrepend = System.getProperty("LiveDataProcessor.extra_prepend");
 
+    private final ArrayList<String> inputFiles = new ArrayList<>();
+    private final ArrayList<String> outputFiles = new ArrayList<>();
+
     public static void main(String[] args) throws IOException {
-        if (args.length != 1) {
-            System.err.println("One parameter expected: name of live data yaml input file");
+        if (args.length < 1) {
+            System.err.println("Usage: LiveDataProcessor <yaml_file> [-makefileDep <dep_file>] [-stampFile <stamp_file>]");
             System.exit(-1);
         }
 
@@ -57,91 +56,69 @@ public class LiveDataProcessor {
         Files.createDirectories(Paths.get(tsOutputsDestination));
 
         String yamlFileName = args[0];
+        String makefileDepsDestination = null;
+        String stampFile = null;
+
+        // Parse optional arguments
+        for (int i = 1; i < args.length - 1; i += 2) {
+            if ("-makefileDep".equals(args[i])) {
+                makefileDepsDestination = args[i + 1];
+            } else if ("-stampFile".equals(args[i])) {
+                stampFile = args[i + 1];
+            }
+        }
+
         Yaml yaml = new Yaml();
         Map<String, Object> data = yaml.load(new FileReader(yamlFileName));
 
         LiveDataProcessor liveDataProcessor = new LiveDataProcessor();
+        liveDataProcessor.inputFiles.add(yamlFileName);
 
         int sensorTsPosition = liveDataProcessor.handleYaml(data);
         liveDataProcessor.writeFiles();
 
         log.info("TS_TOTAL_OUTPUT_SIZE=" + sensorTsPosition);
-        try (FileWriter fw = new FileWriter("generated/total_live_data_generated.h")) {
-            fw.write(header);
-            fw.write("#define TS_TOTAL_OUTPUT_SIZE " + sensorTsPosition);
-        }
+        String totalLiveDataFile = "generated/total_live_data_generated.h";
+        LazyFile.writeIfChanged(totalLiveDataFile,
+                (header + "#define TS_TOTAL_OUTPUT_SIZE " + sensorTsPosition).getBytes(IoUtils.CHARSET));
+        liveDataProcessor.outputFiles.add(totalLiveDataFile);
 
-        try (FileWriter fw = new FileWriter(tsOutputsDestination + "fancy_content.ini")) {
-            fw.write(liveDataProcessor.fancyNewStuff.toString());
-        }
-
-        try (FileWriter fw = new FileWriter(tsOutputsDestination + "fancy_menu.ini")) {
-            fw.write(liveDataProcessor.fancyNewMenu.toString());
+        if (makefileDepsDestination != null) {
+            liveDataProcessor.writeMakefileDependencyFile(makefileDepsDestination, stampFile);
         }
     }
 
     interface EntryHandler {
-        void onEntry(String name, String javaName, String folder, String prepend, boolean withCDefines, String[] outputNames, String constexpr, String conditional, Boolean isPtr) throws IOException;
+        void onEntry(String name, String javaName, String folder, String prepend, String[] outputNames, String conditional) throws IOException;
     }
 
     private int handleYaml(Map<String, Object> data) throws IOException {
-        OutputsSectionConsumer outputsSections = new OutputsSectionConsumer(tsOutputsDestination + File.separator + "output_channels.ini");
+        OutputChannelWriter outputChannelWriter = new OutputChannelWriter(
+            tsOutputsDestination + File.separator + "/output_channels.ini",
+            tsOutputsDestination + File.separator + "/data_logs.ini"
+        );
 
-        ConfigurationConsumer dataLogConsumer = new DataLogConsumer(tsOutputsDestination + File.separator + "data_logs.ini");
+        SdLogWriter sdLogWriter = new SdLogWriter("generated/log_fields_generated.h");
 
-        SdCardFieldsContent sdCardFieldsConsumer = new SdCardFieldsContent();
+        OutputLookupWriter outputLookupWriter = new OutputLookupWriter("generated/output_lookup_generated.cpp");
 
-        GetOutputValueConsumer outputValueConsumer = new GetOutputValueConsumer("generated/output_lookup_generated.cpp");
-
-        // OutputChannelWriter outputChannelWriter = new OutputChannelWriter(
-        //     tsOutputsDestination + File.separator + "/output_channels.ini",
-        //     tsOutputsDestination + File.separator + "/data_logs.ini"
-        // );
-
-        // SdLogWriter sdLogWriter = new SdLogWriter("console/binary_log/log_fields_generated.h");
-
-        EntryHandler handler = (name, javaName, folder, prepend, withCDefines, outputNames, constexpr, conditional, isPtr) -> {
-            int startingPosition = outputsSections.sensorTsPosition;
+        EntryHandler handler = (name, javaName, folder, prepend, outputNames, conditional) -> {
+            int startingPosition = outputChannelWriter.getSize();
             log.info("Starting " + name + " at " + startingPosition + " with [" + conditional + "]");
 
-            baseAddressCHeader.append("#define " + name.toUpperCase() + "_BASE_ADDRESS " + startingPosition + "\n");
+            baseAddressCHeader.append("#define ").append(name.toUpperCase()).append("_BASE_ADDRESS ").append(startingPosition).append("\n");
 
-            ReaderStateImpl state = new ReaderStateImpl();
-            state.setDefinitionInputFile(folder + File.separator + name + ".txt");
-            state.setWithC_Defines(withCDefines);
-
-            state.addDestination(
-                    outputsSections,
-                    dataLogConsumer
-            );
-            FragmentDialogConsumer fragmentDialogConsumer = new FragmentDialogConsumer(name);
-            state.addDestination(fragmentDialogConsumer);
-
-            if (extraPrepend != null)
-                state.addPrepend(extraPrepend);
-            state.addPrepend(prepend);
             String cHeaderDestination = folder + File.separator + name + "_generated.h";
+            String definitionFile = folder + File.separator + name + ".txt";
 
-            int baseOffset = outputsSections.getBaseOffset();
-
-           if (javaName != null) {
-               state.addDestination(new FileJavaFieldsConsumer(state, "../java_console/models/src/main/java/com/rusefi/config/generated/" + javaName, baseOffset));
-           }
-
-            if (constexpr != null) {
-                sdCardFieldsConsumer.home = constexpr;
-                sdCardFieldsConsumer.isPtr = isPtr;
-                state.addDestination(sdCardFieldsConsumer::handleEndStruct);
-
-                outputValueConsumer.currentSectionPrefix = constexpr;
-                outputValueConsumer.conditional = conditional;
-                outputValueConsumer.isPtr = isPtr;
-                state.addDestination(outputValueConsumer::handleEndStruct);
-
+            // Track input files for dependency generation
+            inputFiles.add(definitionFile);
+            if (prepend != null && !prepend.isEmpty()) {
+                inputFiles.add(prepend);
             }
 
             {
-                ParseState parseState = new ParseState(state.getEnumsReader());
+                ParseState parseState = new ParseState();
 
                 parseState.setDefinitionPolicy(Definition.OverwritePolicy.NotAllowed);
 
@@ -149,31 +126,42 @@ public class LiveDataProcessor {
                     RusefiParseErrorStrategy.parseDefinitionFile(parseState.getListener(), prepend);
                 }
 
-                RusefiParseErrorStrategy.parseDefinitionFile(parseState.getListener(), state.getDefinitionInputFile());
+                RusefiParseErrorStrategy.parseDefinitionFile(parseState.getListener(), definitionFile);
 
                 CStructWriter cStructs = new CStructWriter();
                 cStructs.writeCStructs(parseState, cHeaderDestination);
 
-                // if (outputNames.length == 0) {
-                //     outputChannelWriter.writeOutputChannels(parseState, null);
-                // } else {
-                //     for (int i = 0; i < outputNames.length; i++) {
-                //         outputChannelWriter.writeOutputChannels(parseState, outputNames[i]);
-                //     }
-                // }
+                if (javaName != null) {
+                    JavaFieldsWriter javaWriter = new JavaFieldsWriter("../java_console/generated/src/main/java/com/rusefi/config/generated/" + javaName, outputChannelWriter.getSize());
+                    javaWriter.writeDefinitions(parseState.getDefinitions());
+                    javaWriter.writeFields(parseState);
+                    javaWriter.finish();
+                }
 
-                // if (constexpr != null) {
-                //     sdLogWriter.writeSdLogs(parseState, constexpr + (isPtr ? "->" : "."));
-                // }
+                // Offset of this usage within the whole output channel space, before any instances
+                // are written. Used to address fields by offset in the SD log and value lookup.
+                int usageBaseOffset = outputChannelWriter.getSize();
+
+                // SD log: one set of entries per output_name instance (full parity with the main log),
+                // each at its own offset and with its own category prefix.
+                if (outputNames.length == 0) {
+                    int instanceBase = outputChannelWriter.getSize();
+                    outputChannelWriter.writeOutputChannels(parseState, null);
+                    sdLogWriter.writeSdLogs(parseState, instanceBase, null);
+                } else {
+                    for (String outputName : outputNames) {
+                        int instanceBase = outputChannelWriter.getSize();
+                        outputChannelWriter.writeOutputChannels(parseState, outputName);
+                        sdLogWriter.writeSdLogs(parseState, instanceBase, outputName);
+                    }
+                }
+
+                // Value lookup (Lua getChannel etc.) is by unprefixed name, so only the first
+                // instance is addressable - generate it once at the usage's base offset.
+                outputLookupWriter.addOutputLookups(parseState, usageBaseOffset, conditional);
             }
 
-            state.doJob();
-
-            fancyNewStuff.append(fragmentDialogConsumer.getContent());
-
-            fancyNewMenu.append(fragmentDialogConsumer.menuLine());
-
-            log.info("Done with " + name + " at " + outputsSections.sensorTsPosition);
+            log.info("Done with " + name + " at " + outputChannelWriter.getSize());
         };
 
 
@@ -184,13 +172,7 @@ public class LiveDataProcessor {
             String java = (String) entry.get("java");
             String folder = (String) entry.get("folder");
             String prepend = (String) entry.get("prepend");
-            String constexpr = (String) entry.get("constexpr");
             String conditional = (String) entry.get("conditional_compilation");
-            Boolean withCDefines = (Boolean) entry.get("withCDefines");
-            Boolean isPtr = (Boolean) entry.get("isPtr");
-            // Defaults to false if not specified
-            withCDefines = withCDefines != null && withCDefines;
-            isPtr = isPtr != null && isPtr;
 
             Object outputNames = entry.get("output_name");
 
@@ -206,24 +188,19 @@ public class LiveDataProcessor {
                 nameList.toArray(outputNamesArr);
             }
 
-            handler.onEntry(name, java, folder, prepend, withCDefines, outputNamesArr, constexpr, conditional, isPtr);
+            handler.onEntry(name, java, folder, prepend, outputNamesArr, conditional);
 
             String enumName = "LDS_" + name;
             String type = name + "_s"; // convention
             enumContent.append(enumName + ",\n");
 
-            if (outputNamesArr.length < 2) {
+            if (outputNamesArr.length <= 1) {
                 fragmentsContent
                         .append("decl_frag<")
                         .append(type)
                         .append(">{},\n");
             } else {
                 for (int i = 0; i < outputNamesArr.length; i++) {
-                    if (i != 0) {
-                        // TODO: remove once the rest of the handling for multiple copies of one struct is in place.
-                        fragmentsContent.append("// ");
-                    }
-
                     fragmentsContent
                             .append("decl_frag<")
                             .append(type)
@@ -237,29 +214,68 @@ public class LiveDataProcessor {
         }
         enumContent.append("} live_data_e;\n");
 
-        LazyFile lazyFile = new LazyFile("generated/log_fields_generated.h");
-        SdCardFieldsConsumer.wrapContent(lazyFile, sdCardFieldsConsumer.getBody());
-        lazyFile.close();
+        sdLogWriter.endFile();
+        outputLookupWriter.endFile();
 
-        outputValueConsumer.endFile();
-        // sdLogWriter.endFile();
-
-        // return outputChannelWriter.getSize();
-        return outputsSections.sensorTsPosition;
+        int totalSize = outputChannelWriter.getSize();
+        outputChannelWriter.close();
+        return totalSize;
     }
 
     private void writeFiles() throws IOException {
-        try (FileWriter fw = new FileWriter(enumContentFileName)) {
-            fw.write(enumContent.toString());
-            fw.write(baseAddressCHeader.toString());
-        }
+        LazyFile.writeIfChanged(enumContentFileName,
+                (enumContent.toString() + baseAddressCHeader.toString()).getBytes(IoUtils.CHARSET));
+        outputFiles.add(enumContentFileName);
 
-        try (FileWriter fw = new FileWriter("generated/live_data_fragments.h")) {
-            fw.write(fragmentsContent.toString());
-        }
+        String fragmentsFile = "generated/live_data_fragments.h";
+        LazyFile.writeIfChanged(fragmentsFile, fragmentsContent.toString().getBytes(IoUtils.CHARSET));
+        outputFiles.add(fragmentsFile);
 
         String outputPath = "../java_console/io/src/main/java/com/rusefi/enums";
         InvokeReader request = new InvokeReader(outputPath, Collections.singletonList(enumContentFileName));
-        EnumToString.handleRequest(request);
+        new EnumToString().handleRequest(request);
+    }
+
+    private void writeMakefileDependencyFile(String makefileDepsDestination, String stampFile) throws IOException {
+        // Also add the outputs generated by SdLogWriter and OutputLookupWriter
+        outputFiles.add("generated/log_fields_generated.h");
+        outputFiles.add("generated/output_lookup_generated.cpp");
+
+        Path path = Paths.get(makefileDepsDestination);
+        Files.createDirectories(path.getParent());
+        PrintStream f = new PrintStreamAlwaysUnix(Files.newOutputStream(path));
+
+        // Use stamp file as target if provided, otherwise use the first output file
+        String target = stampFile != null ? stampFile : outputFiles.get(0);
+        f.print(target + ": ");
+        for (String input : inputFiles) {
+            f.print(input);
+            f.print(" ");
+        }
+        f.println();
+
+        // Inform make of all inputs, these have no dependencies
+        for (String input : inputFiles) {
+            f.println(input + ":");
+            f.println();
+        }
+
+        f.close();
+
+        // Write the outputs .mk file for make to know about generated files
+        writeOutputsMkFile(path.getParent());
+    }
+
+    private void writeOutputsMkFile(Path depDir) throws IOException {
+        Path mkPath = depDir.resolve("generated_live_data_outputs.mk");
+        PrintStream f = new PrintStreamAlwaysUnix(Files.newOutputStream(mkPath));
+
+        f.print("LIVE_DATA_GENERATED_FILES +=");
+        for (String output : outputFiles) {
+            f.print(" \\\n\t" + output);
+        }
+        f.println();
+
+        f.close();
     }
 }

@@ -1,5 +1,5 @@
 /**
- * @file	trigger_decoder.h
+ * @file        trigger_decoder.h
  *
  * @date Dec 24, 2013
  * @author Andrey Belomutskiy, (c) 2012-2020
@@ -10,9 +10,9 @@
 #include "trigger_structure.h"
 #include "trigger_state_generated.h"
 #include "trigger_state_primary_generated.h"
-#include "timer.h"
+#include "efi_timer.h"
 
-const char *getTrigger_event_e(trigger_event_e value);
+const char* getTriggerEvent(TriggerEvent value);
 
 struct TriggerStateListener {
 #if EFI_SHAFT_POSITION_INPUT
@@ -24,7 +24,8 @@ struct TriggerStateListener {
 
 class TriggerConfiguration {
 public:
-	explicit TriggerConfiguration(const char* printPrefix) : PrintPrefix(printPrefix) {}
+	explicit TriggerConfiguration(const char* printPrefix)
+		: PrintPrefix(printPrefix) {}
 	void update();
 
 	const char* const PrintPrefix;
@@ -38,7 +39,8 @@ protected:
 
 class PrimaryTriggerConfiguration final : public TriggerConfiguration {
 public:
-	PrimaryTriggerConfiguration() : TriggerConfiguration("TRG ") {}
+	PrimaryTriggerConfiguration()
+		: TriggerConfiguration("TRG ") {}
 
 protected:
 	bool isVerboseTriggerSynchDetails() const override;
@@ -47,11 +49,12 @@ protected:
 
 class VvtTriggerConfiguration final : public TriggerConfiguration {
 public:
-	VvtTriggerConfiguration(const char * prefix, const int index)
+	VvtTriggerConfiguration(const char* prefix, const int index)
 		: TriggerConfiguration(prefix)
-		, m_index(index)
-	{
-	}
+		, m_index(index) {}
+
+	vvt_mode_e getVvtMode() const;
+	bool needsTriggerDecoder() const;
 
 protected:
 	bool isVerboseTriggerSynchDetails() const override;
@@ -90,10 +93,6 @@ public:
 	 */
 	int getCurrentIndex() const;
 	int getCrankSynchronizationCounter() const;
-	/**
-	 * this is important for crank-based virtual trigger and VVT magic
-	 */
-	void incrementShaftSynchronizationCounter();
 
 #if EFI_UNIT_TEST
 	/**
@@ -105,17 +104,16 @@ public:
 	int64_t getTotalEventCounter() const;
 
 	expected<TriggerDecodeResult> decodeTriggerEvent(
-			const char *msg,
+			const char* msg,
 			const TriggerWaveform& triggerShape,
 			TriggerStateListener* triggerStateListener,
 			const TriggerConfiguration& triggerConfiguration,
-			const trigger_event_e signal,
+			const TriggerEvent signal,
 			const efitick_t nowNt);
 
-	void onShaftSynchronization(
-			bool wasSynchronized,
-			const efitick_t nowNt,
-			const TriggerWaveform& triggerShape);
+	void logEdgeCounters(bool isRising);
+
+	void onShaftSynchronization(bool wasSynchronized, const efitick_t nowNt, const TriggerWaveform& triggerShape);
 
 	bool isValidIndex(const TriggerWaveform& triggerShape) const;
 
@@ -123,7 +121,8 @@ public:
 	 * TRUE if we know where we are
 	 */
 	bool shaft_is_synchronized;
-	efitick_t mostRecentSyncTime;
+
+	bool hasSignal = false;
 
 	Timer previousEventTimer;
 
@@ -141,12 +140,11 @@ public:
 	/**
 	 * how many times since ECU reboot we had unexpected number of teeth in trigger cycle
 	 */
-	uint32_t totalTriggerErrorCounter;
 	uint32_t orderingErrorCounter;
 
 	virtual void resetState();
 	void setShaftSynchronized(bool value);
-	bool getShaftSynchronized();
+	bool getShaftSynchronized() const;
 
 	/**
 	 * this is start of real trigger cycle
@@ -154,13 +152,17 @@ public:
 	 */
 	efitick_t startOfCycleNt;
 
-	uint32_t findTriggerZeroEventIndex(
-			TriggerWaveform& shape,
-			const TriggerConfiguration& triggerConfiguration
-			);
+	expected<uint32_t>
+	findTriggerZeroEventIndex(TriggerWaveform& shape, const TriggerConfiguration& triggerConfiguration);
 
 	bool someSortOfTriggerError() const {
 		return !m_timeSinceDecodeError.hasElapsedSec(1);
+	}
+
+	// True once two consecutive sync points were the right number of teeth apart, until sync is lost.
+	// Decoding errors are only reported (counted, warned) while this is true.
+	bool isSyncConfirmed() const {
+		return m_syncConfirmed;
 	}
 
 protected:
@@ -168,30 +170,29 @@ protected:
 	// That means either:
 	//  - Too many events without a sync point
 	//  - Saw a sync point but the wrong number of events in the cycle
-	virtual void onTriggerError() { }
+	virtual void onTriggerError() {}
 
-	virtual void onNotEnoughTeeth(int, int) { }
-	virtual void onTooManyTeeth(int, int) { }
+	virtual void onNotEnoughTeeth(int, int) {}
+	virtual void onTooManyTeeth(int, int) {}
 
 	const char* const m_name;
 
 private:
 	void resetCurrentCycleState();
-	bool isSyncPoint(const TriggerWaveform& triggerShape, trigger_type_e triggerType) const;
+	bool isSyncPoint(const TriggerWaveform& triggerShape, trigger_type_e triggerType);
 
 	bool validateEventCounters(const TriggerWaveform& triggerShape) const;
 
-	trigger_event_e prevSignal;
+	TriggerEvent prevSignal;
 	int64_t totalEventCountBase;
 
 	bool isFirstEvent;
 
+	bool m_syncConfirmed = false;
+
 	Timer m_timeSinceDecodeError;
 };
 
-/**
- * the reason for sub-class is simply to save RAM but not having statistics in the trigger initialization instance
- */
 class PrimaryTriggerDecoder : public TriggerDecoderBase, public trigger_state_primary_s {
 public:
 	PrimaryTriggerDecoder(const char* name);
@@ -200,16 +201,22 @@ public:
 	void resetHasFullSync() {
 		// If this trigger doesn't need disambiguation, we already have phase sync
 		m_hasSynchronizedPhase = !m_needsDisambiguation;
+		m_phaseAdjustment = 0;
 	}
 
 	angle_t syncEnginePhase(int divider, int remainder, angle_t engineCycle);
 
 	bool hasSynchronizedPhase() const;
 
-	void setNeedsDisambiguation(bool needsDisambiguation) {
+	void setNeedsDisambiguation(bool needsDisambiguation, bool expectDisambiguation) {
 		m_needsDisambiguation = needsDisambiguation;
+		m_expectDisambiguation = expectDisambiguation;
 
 		resetHasFullSync();
+	}
+
+	bool expectDisambiguation() const {
+		return m_expectDisambiguation;
 	}
 
 	void onTriggerError() override;
@@ -218,13 +225,14 @@ public:
 	void onTooManyTeeth(int actual, int expected) override;
 
 private:
-
 	bool m_needsDisambiguation = false;
+	bool m_expectDisambiguation = false;
 };
 
 class VvtTriggerDecoder : public TriggerDecoderBase {
 public:
-	VvtTriggerDecoder(const char* name) : TriggerDecoderBase(name) { }
+	VvtTriggerDecoder(const char* name)
+		: TriggerDecoderBase(name) {}
 
 	void onNotEnoughTeeth(int actual, int expected) override;
 	void onTooManyTeeth(int actual, int expected) override;

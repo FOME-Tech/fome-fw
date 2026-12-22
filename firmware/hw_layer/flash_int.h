@@ -48,18 +48,18 @@
  */
 // Warning, flashdata_t must be unsigned!!!
 #if defined(STM32F4XX) || defined(STM32H7XX)
-#define FLASH_CR_PSIZE_MASK         (FLASH_CR_PSIZE_0 | FLASH_CR_PSIZE_1)
+#define FLASH_CR_PSIZE_MASK (FLASH_CR_PSIZE_0 | FLASH_CR_PSIZE_1)
 #if ((STM32_VDD >= 270) && (STM32_VDD <= 360))
-#define FLASH_CR_PSIZE_VALUE        FLASH_CR_PSIZE_1
+#define FLASH_CR_PSIZE_VALUE FLASH_CR_PSIZE_1
 typedef uint32_t flashdata_t;
 #elif (STM32_VDD >= 240) && (STM32_VDD < 270)
-#define FLASH_CR_PSIZE_VALUE        FLASH_CR_PSIZE_0
+#define FLASH_CR_PSIZE_VALUE FLASH_CR_PSIZE_0
 typedef uint16_t flashdata_t;
 #elif (STM32_VDD >= 210) && (STM32_VDD < 240)
-#define FLASH_CR_PSIZE_VALUE        FLASH_CR_PSIZE_0
+#define FLASH_CR_PSIZE_VALUE FLASH_CR_PSIZE_0
 typedef uint16_t flashdata_t;
 #elif (STM32_VDD >= 180) && (STM32_VDD < 210)
-#define FLASH_CR_PSIZE_VALUE        ((uint32_t)0x00000000)
+#define FLASH_CR_PSIZE_VALUE ((uint32_t)0x00000000)
 typedef uint8_t flashdata_t;
 #else
 #error "invalid VDD voltage specified"
@@ -67,15 +67,15 @@ typedef uint8_t flashdata_t;
 #endif /* defined(STM32F4XX) || defined(STM32H7XX) */
 
 #if defined(STM32F7XX)
-#define FLASH_CR_PSIZE_MASK         (FLASH_CR_PSIZE_0 | FLASH_CR_PSIZE_1)
+#define FLASH_CR_PSIZE_MASK (FLASH_CR_PSIZE_0 | FLASH_CR_PSIZE_1)
 #if ((STM32_VDD >= 270) && (STM32_VDD <= 300))
-#define FLASH_CR_PSIZE_VALUE        FLASH_CR_PSIZE_1
+#define FLASH_CR_PSIZE_VALUE FLASH_CR_PSIZE_1
 typedef uint32_t flashdata_t;
 #elif (STM32_VDD >= 210) && (STM32_VDD < 360)
-#define FLASH_CR_PSIZE_VALUE        FLASH_CR_PSIZE_0
+#define FLASH_CR_PSIZE_VALUE FLASH_CR_PSIZE_0
 typedef uint16_t flashdata_t;
 #elif (STM32_VDD >= 170) && (STM32_VDD < 360)
-#define FLASH_CR_PSIZE_VALUE        ((uint32_t)0x00000000)
+#define FLASH_CR_PSIZE_VALUE ((uint32_t)0x00000000)
 typedef uint8_t flashdata_t;
 #else
 #error "invalid VDD voltage specified"
@@ -89,13 +89,53 @@ typedef uintptr_t flashaddr_t;
 typedef uint8_t flashsector_t;
 
 /**
+ * @brief The flash holding the tune copies, kept behind its own MPU region (mpu_regions.h):
+ * [base, base + size), size a power of two, base aligned to it. Size 0 if there's none.
+ * @details Strongly ordered and XN, so the core never reads it speculatively (a read of flash that's
+ * erasing, or of a dual-bank chip's bank that's erasing, holds the bus until the erase ends), and no
+ * access except inside a ScopeFlashAccess, so a stray read faults and says where.
+ */
+struct FlashConfigRegion {
+	uintptr_t base;
+	size_t size;
+};
+
+FlashConfigRegion getFlashConfigRegion();
+
+/**
+ * @brief Set up the MPU regions over flash the core never runs from: system memory (read-only) and
+ * getFlashConfigRegion() (no access).
+ */
+void intFlashInitMpu();
+
+enum class FlashAccess : uint8_t {
+	None,
+	Read,
+	ReadWrite,
+};
+
+/**
+ * @brief CPU access to the flash at [address, address + size) for the life of this object, then
+ * back to what it was before. Only does anything where that overlaps getFlashConfigRegion().
+ */
+class ScopeFlashAccess {
+public:
+	ScopeFlashAccess(flashaddr_t address, size_t size, FlashAccess access);
+	~ScopeFlashAccess();
+
+private:
+	const bool m_active;
+	uint32_t m_previousAp = 0;
+};
+
+/**
  * @brief Get the size of @p sector.
  * @return @p sector size in bytes.
  */
 size_t flashSectorSize(flashsector_t sector);
 
-uintptr_t getFlashAddrFirstCopy(void);
-uintptr_t getFlashAddrSecondCopy(void);
+uintptr_t getFlashAddrFirstCopy();
+uintptr_t getFlashAddrSecondCopy();
 
 /**
  * @brief Erase the flash @p sector.

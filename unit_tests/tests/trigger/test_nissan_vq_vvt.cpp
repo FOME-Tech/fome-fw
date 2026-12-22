@@ -11,15 +11,15 @@
 
 class TriggerCallback {
 public:
-	Engine *engine;
+	Engine* engine;
 	int toothIndex;
-	TriggerWaveform *form;
+	TriggerWaveform* form;
 	bool isVvt;
 	int vvtBankIndex;
 	scheduling_s sched;
 };
 
-static void func(TriggerCallback *callback) {
+static void func(TriggerCallback* callback) {
 	int formIndex = callback->toothIndex % callback->form->getSize();
 
 	bool value = callback->form->wave.getChannelState(0, formIndex);
@@ -32,8 +32,8 @@ static void func(TriggerCallback *callback) {
 	}
 }
 
-
-static void scheduleTriggerEvents(TriggerWaveform *shape,
+static void scheduleTriggerEvents(
+		TriggerWaveform* shape,
 		float timeScale,
 		int count,
 		bool isVvt,
@@ -50,6 +50,12 @@ static void scheduleTriggerEvents(TriggerWaveform *shape,
 		for (size_t i = 0; i < shape->getSize(); i++) {
 			float angle = vvtOffset + shape->getAngle(totalIndex);
 
+			if (angle < 0) {
+				// Before the start of the test: a real engine can't deliver an edge before time zero
+				totalIndex++;
+				continue;
+			}
+
 			std::shared_ptr<TriggerCallback> param = std::make_shared<TriggerCallback>();
 			ptrs.push_back(param);
 
@@ -59,12 +65,13 @@ static void scheduleTriggerEvents(TriggerWaveform *shape,
 			param->isVvt = isVvt;
 			param->vvtBankIndex = vvtBankIndex;
 
-			engine->executor.scheduleByTimestamp("test", &param->sched, timeScale * 1000 * angle, { func, param.get() });
+			efitick_t timeNt = efitick_t{US2NT(timeScale * 1000 * angle)};
+
+			engine->scheduler.schedule("test", &param->sched, timeNt, {func, param.get()});
 			totalIndex++;
 		}
 	}
 }
-
 
 TEST(nissan, vq_vvt) {
 	// hold a reference to the heap allocated scheduling events until the test is done
@@ -78,68 +85,77 @@ TEST(nissan, vq_vvt) {
 	int cyclesCount = 48;
 
 	{
-		static TriggerWaveform crank;
+		static PrimaryTriggerWaveform crank;
 		initializeNissanVQ35crank(&crank);
 
-		scheduleTriggerEvents(&crank,
+		scheduleTriggerEvents(
+				&crank,
 				/* timeScale */ 1,
-				cyclesCount, false, -1, 0, ptrs);
+				cyclesCount,
+				false,
+				-1,
+				0,
+				ptrs);
 	}
 	float vvtTimeScale = 1;
 
 	angle_t testVvtOffset = 13;
 
 	{
-		static TriggerWaveform vvt;
+		static PrimaryTriggerWaveform vvt;
 		initializeNissanVQvvt(&vvt);
 
-		scheduleTriggerEvents(&vvt,
+		scheduleTriggerEvents(
+				&vvt,
 				/* timeScale */ vvtTimeScale,
-				cyclesCount / 6, true,
+				cyclesCount / 6,
+				true,
 				/* vvtBankIndex */ 0,
 				/* vvtOffset */ testVvtOffset,
 				ptrs);
 	}
 
 	{
-		static TriggerWaveform vvt;
+		static PrimaryTriggerWaveform vvt;
 		initializeNissanVQvvt(&vvt);
 
-		scheduleTriggerEvents(&vvt,
+		scheduleTriggerEvents(
+				&vvt,
 				/* timeScale */ vvtTimeScale,
-				cyclesCount / 6, true,
-				/* vvtBankIndex */1,
+				cyclesCount / 6,
+				true,
+				/* vvtBankIndex */ 1,
 				/* vvtOffset */ testVvtOffset + NISSAN_VQ_CAM_OFFSET,
 				ptrs);
 	}
 
-	eth.executeUntil(1473000);
+	eth.setTimeAndInvokeEventsUs(1473000);
 	ASSERT_EQ(167, round(Sensor::getOrZero(SensorType::Rpm)));
 
-	eth.executeUntil(1475000);
+	eth.setTimeAndInvokeEventsUs(1475000);
 	ASSERT_EQ(167, round(Sensor::getOrZero(SensorType::Rpm)));
-	TriggerCentral *tc = &engine->triggerCentral;
+	TriggerCentral* tc = &engine->triggerCentral;
 
-	eth.executeUntil(3593000);
+	eth.setTimeAndInvokeEventsUs(3593000);
 	ASSERT_TRUE(tc->vvtState[0][0].getShaftSynchronized());
 
-	scheduling_s *head;
+	scheduling_s* head;
 
 	int queueIndex = 0;
-	while ((head = engine->executor.getHead()) != nullptr) {
+	while ((head = engine->scheduler.getHead()) != nullptr) {
 		eth.setTimeAndInvokeEventsUs(head->momentX);
 
 		ASSERT_TRUE(tc->vvtState[0][0].getShaftSynchronized());
 		// let's celebrate that vvtPosition stays the same
-		ASSERT_NEAR(34, tc->vvtPosition[0][0], EPS2D) << "queueIndex=" << queueIndex;
-    	queueIndex++;
+		ASSERT_NEAR(34, tc->getVVTPosition(0, 0).value_or(0), EPS2D) << "queueIndex=" << queueIndex;
+		queueIndex++;
 	}
 	ASSERT_TRUE(queueIndex == 422) << "Total queueIndex=" << queueIndex;
 
 	ASSERT_TRUE(tc->vvtState[1][0].getShaftSynchronized());
 
-	ASSERT_NEAR(34, tc->vvtPosition[0][0], EPS2D);
-	ASSERT_NEAR(34, tc->vvtPosition[1][0], EPS2D);
+	ASSERT_NEAR(34, tc->getVVTPosition(0, 0).value_or(0), EPS2D);
+	ASSERT_NEAR(34, tc->getVVTPosition(1, 0).value_or(0), EPS2D);
 
 	EXPECT_EQ(0, eth.recentWarnings()->getCount());
 }

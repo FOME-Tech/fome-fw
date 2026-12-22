@@ -4,7 +4,6 @@ TESTS_SRC_CPP = \
 	tests/trigger/test_trigger_decoder.cpp \
 	tests/trigger/test_trigger_decoder_2.cpp \
 	tests/trigger/test_trigger_multi_sync.cpp \
-	tests/trigger/test_trigger_input_adc.cpp \
 	tests/trigger/test_miata_na_tdc.cpp \
 	tests/trigger/test_cam_vvt_input.cpp \
 	tests/trigger/test_2jz_vvt.cpp \
@@ -19,17 +18,25 @@ TESTS_SRC_CPP = \
 	tests/trigger/test_real_nb2_cranking.cpp \
 	tests/trigger/test_real_gm_24x.cpp \
 	tests/trigger/test_real_k24a2.cpp \
+	tests/trigger/test_honda_k24z_cam.cpp \
+	tests/trigger/test_honda_j_cam.cpp \
 	tests/trigger/test_real_k20.cpp \
 	tests/trigger/test_toyota_3_tooth_cam.cpp \
 	tests/trigger/test_real_noisy_trigger.cpp \
+	tests/trigger/test_engine_invariants.cpp \
+	tests/trigger/test_trigger_error_recovery.cpp \
 	tests/trigger/test_map_cam.cpp \
 	tests/trigger/test_rpm_multiplier.cpp \
+	tests/trigger/test_instant_rpm_auto.cpp \
 	tests/trigger/test_quad_cam.cpp \
 	tests/trigger/test_nissan_vq_vvt.cpp \
 	tests/trigger/test_override_gaps.cpp \
 	tests/trigger/test_injection_scheduling.cpp \
-	tests/sent/test_sent.cpp \
 	tests/ignition_injection/injection_mode_transition.cpp \
+	tests/ignition_injection/test_injection_mode_transition_fueling.cpp \
+	tests/ignition_injection/test_first_motion_injection.cpp \
+	tests/ignition_injection/test_injection_outputs.cpp \
+	tests/ignition_injection/test_spark_outputs.cpp \
 	tests/ignition_injection/test_startOfCrankingPrimingPulse.cpp \
 	tests/ignition_injection/test_multispark.cpp \
 	tests/ignition_injection/test_ignition_scheduling.cpp \
@@ -37,7 +44,9 @@ TESTS_SRC_CPP = \
 	tests/ignition_injection/test_fuel_computer.cpp \
 	tests/ignition_injection/test_injector_model.cpp \
 	tests/ignition_injection/test_odd_firing_engine.cpp \
+	tests/ignition_injection/test_paired_wasted_spark.cpp \
 	tests/lua/test_lua_basic.cpp \
+	tests/lua/test_lua_stack_check.cpp \
 	tests/lua/test_lookup.cpp \
 	tests/lua/test_lua_e38.cpp \
 	tests/lua/test_lua_e65.cpp \
@@ -48,22 +57,28 @@ TESTS_SRC_CPP = \
 	tests/lua/test_lua_hooks.cpp \
 	tests/lua/test_lua_Leiderman_Khlystov.cpp \
 	tests/lua/test_can_filter.cpp \
-	tests/lua/test_lua_vin.cpp \
-	tests/test_change_engine_type.cpp \
+	tests/util/test_biquad.cpp \
 	tests/util/test_scaled_channel.cpp \
 	tests/util/test_timer.cpp \
 	tests/system/test_periodic_thread_controller.cpp \
 	tests/test_util.cpp \
 	tests/test_start_stop.cpp \
-	tests/test_hardware_reinit.cpp \
 	tests/test_engine_math.cpp \
 	tests/test_throttle_model.cpp \
 	tests/test_fasterEngineSpinningUp.cpp \
 	tests/test_dwell_corner_case_issue_796.cpp \
 	tests/test_idle_controller.cpp \
 	tests/test_launch.cpp \
+	tests/test_torque_reduction_controller.cpp \
+	tests/test_driver_torque_demand.cpp \
+	tests/test_torque_model.cpp \
+	tests/test_traction_control.cpp \
+	tests/test_airmass_dispatcher.cpp \
 	tests/test_fuel_map.cpp \
+	tests/test_clutch_state.cpp \
 	tests/test_gear_detector.cpp \
+	tests/test_config_change.cpp \
+	tests/test_config_sequence.cpp \
 	tests/ignition_injection/test_fuel_wall_wetting.cpp \
 	tests/test_one_cylinder_logic.cpp \
 	tests/test_tunerstudio.cpp \
@@ -76,10 +91,10 @@ TESTS_SRC_CPP = \
 	tests/test_gpiochip.cpp \
 	tests/test_deadband.cpp \
 	tests/test_knock.cpp \
+	tests/test_knock_spectrum.cpp \
 	tests/test_lambda_monitor.cpp \
 	tests/sensor/basic_sensor.cpp \
 	tests/sensor/func_sensor.cpp \
-	tests/sensor/function_pointer_sensor.cpp \
 	tests/sensor/mock_sensor.cpp \
 	tests/sensor/sensor_reader.cpp \
 	tests/sensor/lin_func.cpp \
@@ -88,14 +103,20 @@ TESTS_SRC_CPP = \
 	tests/sensor/func_chain.cpp \
 	tests/sensor/redundant.cpp \
 	tests/sensor/test_sensor_init.cpp \
+	tests/sensor/test_sensor_checker.cpp \
+	tests/sensor/test_sensor_cycles.cpp \
+	tests/sensor/test_fixed_baro.cpp \
+	tests/sensor/test_map_cylinder_balance.cpp \
+	tests/sensor/test_rate_sensor.cpp \
 	tests/sensor/table_func.cpp \
 	tests/util/test_closed_loop_controller.cpp \
+	tests/util/test_directory_walker.cpp \
 	tests/test_stft.cpp \
 	tests/test_hpfp.cpp \
 	tests/test_hpfp_integrated.cpp \
+	tests/test_trigger_scheduler.cpp \
 	tests/test_fuel_math.cpp \
 	tests/test_binary_log.cpp \
-	tests/test_dynoview.cpp \
 	tests/test_gpio.cpp \
 	tests/test_limp.cpp \
 	tests/test_can_rx.cpp \
@@ -105,11 +126,13 @@ TESTS_SRC_CPP = \
 	tests/sensor/test_frequency_sensor.cpp \
 	tests/sensor/test_turbocharger_speed_converter.cpp \
 	tests/sensor/test_vehicle_speed_converter.cpp \
+	tests/sensor/test_flex_sensor_converter.cpp \
 	tests/actuators/test_antilag.cpp \
 	tests/actuators/test_boost.cpp \
 	tests/actuators/test_dc_motor.cpp \
 	tests/actuators/test_etb.cpp \
 	tests/actuators/test_etb_integrated.cpp \
+	tests/actuators/test_ac_control.cpp \
 	tests/actuators/test_fan_control.cpp \
 	tests/actuators/test_fuel_pump.cpp \
 	tests/actuators/test_gppwm.cpp \
@@ -117,3 +140,5 @@ TESTS_SRC_CPP = \
 	tests/actuators/test_stepper.cpp \
 	tests/actuators/test_tacho.cpp \
 	tests/actuators/test_vvt.cpp \
+	tests/test_obd2.cpp \
+	tests/test_trip_odometer.cpp \

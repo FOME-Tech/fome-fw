@@ -11,14 +11,11 @@
 #include "trigger_central.h"
 #include "trigger_decoder.h"
 #include "main_trigger_callback.h"
-#include "listener_array.h"
-#include "logic_analyzer.h"
 
 #include "local_version_holder.h"
 #include "trigger_simulator.h"
 #include "trigger_emulator_algo.h"
 
-#include "map_averaging.h"
 #include "main_trigger_callback.h"
 #include "status_loop.h"
 #include "engine_sniffer.h"
@@ -32,47 +29,84 @@
 WaveChart waveChart;
 #endif /* EFI_ENGINE_SNIFFER */
 
-static scheduling_s debugToggleScheduling;
-#define DEBUG_PIN_DELAY US2NT(60)
-
 #define TRIGGER_WAVEFORM(x) getTriggerCentral()->triggerShape.x
 
 #if EFI_SHAFT_POSITION_INPUT
 
-TriggerCentral::TriggerCentral() :
-		vvtEventRiseCounter(),
-		vvtEventFallCounter(),
-		vvtPosition(),
-		triggerState("TRG")
-{
-	memset(&hwEventCounters, 0, sizeof(hwEventCounters));
+EngPhase TriggerCentral::toEngPhase(const TrgPhase& trgPhase) const {
+	// Adjust so currentPhase is in engine-space angle, not trigger-space angle
+	return {wrapAngleMethod(
+			trgPhase.angle - triggerShape.tdcPosition - engineConfiguration->globalTriggerAngleOffset +
+					triggerState.m_phaseAdjustment,
+			"currentEnginePhase",
+			ObdCode::CUSTOM_ERR_6555)};
+}
+
+TrgPhase TriggerCentral::toTrgPhase(const EngPhase& engPhase) const {
+	return {wrapAngleMethod(
+			engPhase.angle + triggerShape.tdcPosition + engineConfiguration->globalTriggerAngleOffset -
+					triggerState.m_phaseAdjustment,
+			"currentEnginePhase",
+			ObdCode::CUSTOM_ERR_6555)};
+}
+
+TriggerCentral::TriggerCentral()
+	: vvtPosition()
+	, triggerState("TRG") {
+	resetCounters();
 	triggerState.resetState();
 }
 
-int TriggerCentral::getHwEventCounter(int index) const {
-	return hwEventCounters[index];
+// A VVT measurement older than this is stale
+static constexpr float VVT_POSITION_TIMEOUT_SEC = 1;
+
+expected<angle_t> TriggerCentral::getVVTPosition(uint8_t bankIndex, uint8_t camIndex) {
+	if (bankIndex >= BANKS_COUNT || camIndex >= CAMS_PER_BANK) {
+		return unexpected;
+	}
+
+	auto& vvt = vvtPosition[bankIndex][camIndex];
+
+	if (vvt.t.hasElapsedSec(VVT_POSITION_TIMEOUT_SEC)) {
+		return unexpected;
+	} else {
+		return vvt.angle;
+	}
 }
 
-
-angle_t TriggerCentral::getVVTPosition(uint8_t bankIndex, uint8_t camIndex) {
-	if (bankIndex >= BANKS_COUNT || camIndex >= CAMS_PER_BANK) {
-		return NAN;
+void TriggerCentral::VvtPos::update(angle_t newAngle, efitick_t nowNt) {
+	// The cam is only measured once (or a few times) per engine cycle, so the rate is taken across
+	// a whole measurement interval rather than over a control loop tick.
+	float dt = t.getElapsedSeconds(nowNt);
+	if (dt > 0 && dt < VVT_POSITION_TIMEOUT_SEC) {
+		rate = (newAngle - angle) / dt;
+	} else {
+		// No recent previous measurement to compare against
+		rate = 0;
 	}
-	return vvtPosition[bankIndex][camIndex];
+
+	angle = newAngle;
+	t.reset(nowNt);
+}
+
+void TriggerCentral::VvtPos::invalidate() {
+	// Reset the timer to long ago to force-invalidate the VVT position
+	t.reset(INT64_MIN / 8);
+	rate = 0;
 }
 
 /**
  * @return angle since trigger synchronization point, NOT angle since TDC.
  */
-expected<float> TriggerCentral::getCurrentEnginePhase(efitick_t nowNt) const {
+expected<TrgPhase> TriggerCentral::getCurrentEnginePhase(efitick_t nowNt) const {
 	floatus_t oneDegreeUs = engine->rpmCalculator.oneDegreeUs;
 
-	if (cisnan(oneDegreeUs)) {
+	if (std::isnan(oneDegreeUs)) {
 		return unexpected;
 	}
 
 	float elapsed;
-	float toothPhase;
+	TrgPhase toothPhase;
 
 	{
 		// under lock to avoid mismatched tooth phase and time
@@ -90,70 +124,107 @@ expected<float> TriggerCentral::getCurrentEnginePhase(efitick_t nowNt) const {
  */
 int getCrankDivider(operation_mode_e operationMode) {
 	switch (operationMode) {
-	case FOUR_STROKE_CRANK_SENSOR:
-		return 2;
-	case FOUR_STROKE_SYMMETRICAL_CRANK_SENSOR:
-		return SYMMETRICAL_CRANK_SENSOR_DIVIDER;
-	case FOUR_STROKE_THREE_TIMES_CRANK_SENSOR:
-		return SYMMETRICAL_THREE_TIMES_CRANK_SENSOR_DIVIDER;
-	case FOUR_STROKE_TWELVE_TIMES_CRANK_SENSOR:
-		return SYMMETRICAL_TWELVE_TIMES_CRANK_SENSOR_DIVIDER;
-	case OM_NONE:
-	case FOUR_STROKE_CAM_SENSOR:
-	case TWO_STROKE:
-		// That's easy - trigger cycle matches engine cycle
-		return 1;
+		case FOUR_STROKE_CRANK_SENSOR:
+			return 2;
+		case FOUR_STROKE_SYMMETRICAL_CRANK_SENSOR:
+			return SYMMETRICAL_CRANK_SENSOR_DIVIDER;
+		case FOUR_STROKE_THREE_TIMES_CRANK_SENSOR:
+			return SYMMETRICAL_THREE_TIMES_CRANK_SENSOR_DIVIDER;
+		case FOUR_STROKE_FIVE_TIMES_CRANK_SENSOR:
+			return SYMMETRICAL_FIVE_TIMES_CRANK_SENSOR_DIVIDER;
+		case FOUR_STROKE_TWELVE_TIMES_CRANK_SENSOR:
+			return SYMMETRICAL_TWELVE_TIMES_CRANK_SENSOR_DIVIDER;
+		case OM_NONE:
+		case FOUR_STROKE_CAM_SENSOR:
+		case TWO_STROKE:
+			// That's easy - trigger cycle matches engine cycle
+			return 1;
 	}
 
-	firmwareError(ObdCode::OBD_PCM_Processor_Fault, "unexpected operationMode in getCrankDivider");
+	firmwareError("unexpected operationMode in getCrankDivider");
 
 	return 1;
-}
-
-static bool vvtWithRealDecoder(vvt_mode_e vvtMode) {
-	// todo: why does VVT_TOYOTA_3_TOOTH not use real decoder?
-	return vvtMode != VVT_INACTIVE
-			&& vvtMode != VVT_TOYOTA_3_TOOTH
-			&& vvtMode != VVT_HONDA_K_INTAKE
-			&& vvtMode != VVT_MAP_V_TWIN
-			&& vvtMode != VVT_SINGLE_TOOTH;
 }
 
 angle_t TriggerCentral::syncAndReport(int divider, int remainder) {
 	angle_t engineCycle = getEngineCycle(getEngineRotationState()->getOperationMode());
 
-	angle_t totalShift = triggerState.syncEnginePhase(divider, remainder, engineCycle);
-	if (totalShift != 0) {
-		// Reset instant RPM, since the engine phase has now changed, invalidating the tooth history buffer
-		// maybe TODO: could/should we rotate the buffer around to re-align it instead? Is that worth it?
-		instantRpm.resetInstantRpm();
-	}
-	return totalShift;
+	return triggerState.syncEnginePhase(divider, remainder, engineCycle);
 }
 
-static void turnOffAllDebugFields(void *arg) {
-	(void)arg;
-#if EFI_PROD_CODE
-	for (int index = 0;index<TRIGGER_INPUT_PIN_COUNT;index++) {
-		if (isBrainPinValid(engineConfiguration->triggerInputDebugPins[index])) {
-			writePad("trigger debug", engineConfiguration->triggerInputDebugPins[index], 0);
-		}
+/**
+ * Which crank revolution a cam sync event belongs to is decided by which crank revolution it arrives in,
+ * so the decision changes at every crank sync point. A cam tooth close to one of those can land on
+ * either side of it from one cycle to the next (belt flex, a cam phaser moving, or the order the two
+ * events are processed in), and engine phase is then wrong by a crank revolution.
+ * https://github.com/rusefi/rusefi/issues/3269
+ */
+static void checkCamSyncPosition(TrgPhase camPhase, int crankDivider, angle_t engineCycle) {
+	float boundarySpacing = engineCycle / crankDivider;
+
+	float sinceBoundary = std::fmod(camPhase.angle, boundarySpacing);
+	if (sinceBoundary < 0) {
+		sinceBoundary += boundarySpacing;
 	}
-	for (int index = 0;index<CAM_INPUTS_COUNT;index++) {
-		if (isBrainPinValid(engineConfiguration->camInputsDebug[index])) {
-			writePad("cam debug", engineConfiguration->camInputsDebug[index], 0);
-		}
+
+	float fromNearestBoundary = std::min(sinceBoundary, boundarySpacing - sinceBoundary);
+
+	if (fromNearestBoundary < 7) {
+		warning(ObdCode::CUSTOM_VVT_SYNC_POSITION, "VVT sync position too close to trigger sync");
 	}
-#endif /* EFI_PROD_CODE */
 }
 
-static angle_t adjustCrankPhase(int camIndex) {
-	float maxSyncThreshold = engineConfiguration->maxCamPhaseResolveRpm;
-	if (maxSyncThreshold != 0 && Sensor::getOrZero(SensorType::Rpm) > maxSyncThreshold) {
-		// The user has elected to stop trying to resolve crank phase after some RPM.
-		// Maybe their cam sensor only works at low RPM or something.
-		// Anyway, don't try to change crank phase at all, and return that we made no change.
-		return 0;
+// Which crank revolution (modulo the crank divider) the cam sync event is in, or -1 if this cam mode
+// doesn't give engine phase
+static int camSyncRemainder(vvt_mode_e vvtMode) {
+	switch (vvtMode) {
+		case VVT_MAP_V_TWIN:
+		case VVT_MITSUBISHI_4G63:
+		case VVT_MITSUBISHI_4G9x:
+			return 1;
+		case VVT_SINGLE_TOOTH:
+		case VVT_NISSAN_VQ:
+		case VVT_BOSCH_QUICK_START:
+		case VVT_MIATA_NB:
+		case VVT_MIATA_NA:
+		case VVT_TOYOTA_3_TOOTH:
+		case VVT_TOYOTA_4_1:
+		case VVT_FORD_ST170:
+		case VVT_BARRA_3_PLUS_1:
+		case VVT_NISSAN_MR:
+		case VVT_MAZDA_SKYACTIV:
+		case VVT_MAZDA_L:
+		case VVT_MITSUBISHI_3A92:
+		case VVT_MITSUBISHI_6G75:
+		case VVT_HONDA_K_EXHAUST:
+		case VVT_HONDA_K24Z_EXHAUST:
+		case VVT_HONDA_J_6_2:
+			return 0;
+		case VVT_HONDA_K_INTAKE:
+		case VVT_INACTIVE:
+			return -1;
+	}
+
+	return -1;
+}
+
+// camPhase is where the cam sync event happened, in trigger phase
+static void adjustCrankPhase(int camIndex, TrgPhase camPhase) {
+	{
+		float rpm = Sensor::getOrZero(SensorType::Rpm);
+
+		float minSyncThreshold = engineConfiguration->minCamPhaseResolveRpm;
+		bool isBelowMinSync = minSyncThreshold != 0 && rpm < minSyncThreshold;
+
+		float maxSyncThreshold = engineConfiguration->maxCamPhaseResolveRpm;
+		bool isAboveMaxSync = maxSyncThreshold != 0 && rpm > maxSyncThreshold;
+
+		if (isBelowMinSync || isAboveMaxSync) {
+			// The user has elected to stop trying to resolve crank phase above/below some RPM.
+			// Maybe their cam sensor only works at low RPM, high RPM, or something.
+			// Anyway, don't try to change crank phase at all.
+			return;
+		}
 	}
 
 	operation_mode_e operationMode = getEngineRotationState()->getOperationMode();
@@ -161,37 +232,17 @@ static angle_t adjustCrankPhase(int camIndex) {
 	auto crankDivider = getCrankDivider(operationMode);
 	if (crankDivider == 1) {
 		// Crank divider of 1 means there's no ambiguity, so don't try to resolve it
-		return 0;
+		return;
 	}
 
-	TriggerCentral *tc = getTriggerCentral();
-
-	vvt_mode_e vvtMode = engineConfiguration->vvtMode[camIndex];
-	switch (vvtMode) {
-	case VVT_MAP_V_TWIN:
-	case VVT_MITSUBISHI_4G63:
-	case VVT_MITSUBISHI_4G9x:
-		return tc->syncAndReport(crankDivider, 1);
-	case VVT_SINGLE_TOOTH:
-	case VVT_NISSAN_VQ:
-	case VVT_BOSCH_QUICK_START:
-	case VVT_MIATA_NB:
-	case VVT_TOYOTA_3_TOOTH:
-	case VVT_TOYOTA_4_1:
-	case VVT_FORD_ST170:
-	case VVT_BARRA_3_PLUS_1:
-	case VVT_NISSAN_MR:
-	case VVT_MAZDA_SKYACTIV:
-	case VVT_MITSUBISHI_3A92:
-	case VVT_MITSUBISHI_6G75:
-	case VVT_HONDA_K_EXHAUST:
-		return tc->syncAndReport(crankDivider, 0);
-	case VVT_HONDA_K_INTAKE:
-	case VVT_INACTIVE:
-		// do nothing
-		return 0;
+	int remainder = camSyncRemainder(engineConfiguration->vvtMode[camIndex]);
+	if (remainder < 0) {
+		return;
 	}
-	return 0;
+
+	checkCamSyncPosition(camPhase, crankDivider, getEngineCycle(operationMode));
+
+	getTriggerCentral()->syncAndReport(crankDivider, remainder);
 }
 
 /**
@@ -208,24 +259,35 @@ static angle_t wrapVvt(angle_t vvtPosition, int period) {
 	return vvtPosition;
 }
 
-static void logVvtFront(bool isImportantFront, bool isRising, efitick_t nowNt, int index) {
-	if (isImportantFront && isBrainPinValid(engineConfiguration->camInputsDebug[index])) {
-#if EFI_PROD_CODE
-		writePad("cam debug", engineConfiguration->camInputsDebug[index], 1);
-#endif /* EFI_PROD_CODE */
-		getExecutorInterface()->scheduleByTimestampNt("dbg_on", &debugToggleScheduling, nowNt + DEBUG_PIN_DELAY, &turnOffAllDebugFields);
+static angle_t wrapVvtForCamType(angle_t vvtPosition, vvt_mode_e mode) {
+	// this could be just an 'if' but let's have it expandable for future use :)
+	switch (mode) {
+		case VVT_HONDA_K_INTAKE:
+			// honda K has four tooth in VVT intake trigger
+			// so we just wrap each of those to 720 / 4
+		case VVT_TOYOTA_3_TOOTH:
+			// Toyota 3 tooth vvt angle comes pre-wrapped,
+			// so just ensure the crankOffset didn't break it
+			return wrapVvt(vvtPosition, 180);
+		default:
+			// "normal" cam patterns: wrap in to +-360 deg
+			return wrapVvt(vvtPosition, FOUR_STROKE_CYCLE_DURATION);
 	}
+}
 
+static void logVvtFront(bool isRising, efitick_t nowNt, int index) {
 	// If we care about both edges OR displayLogicLevel is set, log every front exactly as it is
-	addEngineSnifferVvtEvent(index, isRising);
+	addEngineSnifferVvtEvent(nowNt, index, isRising);
 
 #if EFI_TOOTH_LOGGER
-	LogTriggerTooth(isRising ? SHAFT_SECONDARY_RISING : SHAFT_SECONDARY_FALLING, nowNt);
+	LogCamTriggerTooth(nowNt, index, isRising);
 #endif /* EFI_TOOTH_LOGGER */
 }
 
 void hwHandleVvtCamSignal(bool isRising, efitick_t nowNt, int index) {
-	TriggerCentral *tc = getTriggerCentral();
+	ScopePerf perf(PE::VvtHandleShaftSignal);
+
+	TriggerCentral* tc = getTriggerCentral();
 	if (tc->directSelfStimulation || !tc->hwTriggerInputEnabled) {
 		// sensor noise + self-stim = loss of trigger sync
 		return;
@@ -234,140 +296,120 @@ void hwHandleVvtCamSignal(bool isRising, efitick_t nowNt, int index) {
 	// Invert if so configured
 	isRising ^= engineConfiguration->invertCamVVTSignal;
 
+	logVvtFront(isRising, nowNt, index);
+
 	int bankIndex = index / CAMS_PER_BANK;
 	int camIndex = index % CAMS_PER_BANK;
-	if (isRising) {
-		tc->vvtEventRiseCounter[index]++;
-	} else {
-		tc->vvtEventFallCounter[index]++;
-	}
+
 	if (engineConfiguration->vvtMode[camIndex] == VVT_INACTIVE) {
 		warning(ObdCode::CUSTOM_VVT_MODE_NOT_SELECTED, "VVT: event on %d but no mode", camIndex);
 	}
 
 	const auto& vvtShape = tc->vvtShape[camIndex];
 
-	bool isVvtWithRealDecoder = vvtWithRealDecoder(engineConfiguration->vvtMode[camIndex]);
+	bool isVvtWithRealDecoder = tc->vvtTriggerConfiguration[camIndex].needsTriggerDecoder();
 
 	// Non real decoders only use the rising edge
 	bool vvtUseOnlyRise = !isVvtWithRealDecoder || vvtShape.useOnlyRisingEdges;
-	bool isImportantFront = !vvtUseOnlyRise || isRising;
-
-	logVvtFront(isImportantFront, isRising, nowNt, index);
-
-	if (!isImportantFront) {
+	if (vvtUseOnlyRise && !isRising) {
 		// This edge is unimportant, ignore it.
-		return;
-	}
-
-	// If the main trigger is not synchronized, don't decode VVT yet
-	if (!tc->triggerState.getShaftSynchronized()) {
 		return;
 	}
 
 	TriggerDecoderBase& vvtDecoder = tc->vvtState[bankIndex][camIndex];
 
+	// The cam decoder doesn't need the crank, so feed it every edge, including while the crank is
+	// unsynchronized (cranking, or resyncing after a crank trigger error). If it missed edges it would
+	// lose its own sync, or worse, find a false sync point and give the crank the wrong phase.
 	if (isVvtWithRealDecoder) {
 		vvtDecoder.decodeTriggerEvent(
 				"vvt",
-			vvtShape,
-			nullptr,
-			tc->vvtTriggerConfiguration[camIndex],
-			isRising ? SHAFT_PRIMARY_RISING : SHAFT_PRIMARY_FALLING, nowNt);
-		// yes we log data from all VVT channels into same fields for now
-		tc->triggerState.vvtSyncGapRatio = vvtDecoder.triggerSyncGapRatio;
-		tc->triggerState.vvtStateIndex = vvtDecoder.currentCycle.current_index;
+				vvtShape,
+				nullptr,
+				tc->vvtTriggerConfiguration[camIndex],
+				isRising ? TriggerEvent::PrimaryRising : TriggerEvent::PrimaryFalling,
+				nowNt);
+	} else {
+		vvtDecoder.logEdgeCounters(isRising);
 	}
 
-	tc->vvtCamCounter++;
+	// Everything from here on compares the cam against crank position, which needs crank sync
+	if (!tc->triggerState.getShaftSynchronized()) {
+		return;
+	}
 
-	auto currentPhase = tc->getCurrentEnginePhase(nowNt);
-	if (!currentPhase) {
+	auto currentTrgPhase = tc->getCurrentEnginePhase(nowNt);
+	if (!currentTrgPhase) {
 		// If we couldn't resolve engine speed (yet primary trigger is sync'd), this
 		// probably means that we have partial crank sync, but not RPM information yet
 		return;
 	}
 
-	angle_t angleFromPrimarySyncPoint = currentPhase.Value;
 	// convert trigger cycle angle into engine cycle angle
-	angle_t currentPosition = angleFromPrimarySyncPoint - tdcPosition();
+	auto currentEnginePhase = tc->toEngPhase(currentTrgPhase.Value);
 	// https://github.com/rusefi/rusefi/issues/1713 currentPosition could be negative that's expected
 
 #if EFI_UNIT_TEST
-	tc->currentVVTEventPosition[bankIndex][camIndex] = currentPosition;
+	tc->currentVVTEventPosition[bankIndex][camIndex] = currentEnginePhase.angle;
 #endif // EFI_UNIT_TEST
 
-	if (isVvtWithRealDecoder && vvtDecoder.currentCycle.current_index != 0) {
-		// this is not sync tooth - exiting
+	if (isVvtWithRealDecoder && (!vvtDecoder.getShaftSynchronized() || vvtDecoder.currentCycle.current_index != 0)) {
+		// Not in sync or this is not sync tooth - exiting
 		return;
 	}
 
-	auto vvtPosition = engineConfiguration->vvtOffsets[bankIndex * CAMS_PER_BANK + camIndex] - currentPosition;
+	auto vvtPosition = engineConfiguration->vvtOffsets[bankIndex * CAMS_PER_BANK + camIndex] - currentEnginePhase.angle;
 
-	switch(engineConfiguration->vvtMode[camIndex]) {
-	case VVT_TOYOTA_3_TOOTH: {
-		// Only consider teeth with a sensible VVT angle - this is guaranteed to work so long
-		// as the range we check is < 120 deg
+	switch (engineConfiguration->vvtMode[camIndex]) {
+		case VVT_TOYOTA_3_TOOTH: {
+			// Only consider teeth with a sensible VVT angle - this is guaranteed to work so long
+			// as the range we check is < 120 deg
 
-		// Wrap to +-180 deg
-		vvtPosition = wrapVvt(vvtPosition, 360);
+			// Wrap to +-180 deg
+			vvtPosition = wrapVvt(vvtPosition, 360);
 
-		// Check whether the position is
-		// - within range (no resync, just report VVT position)
-		// - within range but 360 deg out (engine needs resync)
-		bool inRange = vvtPosition > -37 && vvtPosition < 80;
+			// The window reaches further in the direction the cam moves from rest: advance (positive)
+			// normally, retard (negative) for a cam whose control direction is inverted, like most
+			// exhaust cams.
+			bool movesNegative = (camIndex == 0) ? engineConfiguration->invertVvtControlIntake
+												 : engineConfiguration->invertVvtControlExhaust;
 
-		if (!inRange) {
-			return;
-		}
+			// Check whether the position is
+			// - within range (no resync, just report VVT position)
+			// - within range but 360 deg out (engine needs resync)
+			bool inRange =
+					movesNegative ? (vvtPosition > -80 && vvtPosition < 37) : (vvtPosition > -37 && vvtPosition < 80);
+
+			if (!inRange) {
+				return;
+			}
 
 		} break;
-	default:
-		// else, do nothing
-		break;
-	}
-
-	tc->triggerState.vvtCounter++;
-
-	// Only do engine sync using one cam, other cams just provide VVT position.
-	if (index == engineConfiguration->engineSyncCam) {
-		angle_t crankOffset = adjustCrankPhase(camIndex);
-		// vvtPosition was calculated against wrong crank zero position. Now that we have adjusted crank position we
-		// shall adjust vvt position as well
-		vvtPosition -= crankOffset;
-		vvtPosition = wrapVvt(vvtPosition, FOUR_STROKE_CYCLE_DURATION);
-
-		// this could be just an 'if' but let's have it expandable for future use :)
-		switch(engineConfiguration->vvtMode[camIndex]) {
-		case VVT_HONDA_K_INTAKE:
-			// honda K has four tooth in VVT intake trigger, so we just wrap each of those to 720 / 4
-		case VVT_TOYOTA_3_TOOTH:
-			// Toyota 3 tooth vvt angle comes pre-wrapped, so ensure the crankOffset doesn't break it
-			vvtPosition = wrapVvt(vvtPosition, 180);
-			break;
 		default:
 			// else, do nothing
 			break;
-		}
-
-		if (absF(angleFromPrimarySyncPoint) < 7) {
-			/**
-			 * we prefer not to have VVT sync right at trigger sync so that we do not have phase detection error if things happen a bit in
-			 * wrong order due to belt flex or else
-			 * https://github.com/rusefi/rusefi/issues/3269
-			 */
-			warning(ObdCode::CUSTOM_VVT_SYNC_POSITION, "VVT sync position too close to trigger sync");
-		}
-	} else {
-		// Not using this cam for engine sync, just wrap the value in to the reasonable range
-		vvtPosition = wrapVvt(vvtPosition, FOUR_STROKE_CYCLE_DURATION);
 	}
 
+	// Only do engine sync using one cam, other cams just provide VVT position.
+	if (index == engineConfiguration->engineSyncCam) {
+		angle_t phaseAdjustmentBefore = tc->triggerState.m_phaseAdjustment;
+		adjustCrankPhase(camIndex, currentTrgPhase.Value);
+		angle_t phaseAdjustmentAfter = tc->triggerState.m_phaseAdjustment;
+
+		// vvtPosition was measured against the engine phase from before this event. If this event changed
+		// it (the first sync, or a correction), measure against the new one instead.
+		vvtPosition -= phaseAdjustmentAfter - phaseAdjustmentBefore;
+	}
+
+	// Wrap the vvt position back in to the reasonable range
+	vvtPosition = wrapVvtForCamType(vvtPosition, engineConfiguration->vvtMode[camIndex]);
+
 	// Only record VVT position if we have full engine sync - may be bogus before that point
+	auto& vvtPos = tc->vvtPosition[bankIndex][camIndex];
 	if (tc->triggerState.hasSynchronizedPhase()) {
-		tc->vvtPosition[bankIndex][camIndex] = vvtPosition;
+		vvtPos.update(vvtPosition, nowNt);
 	} else {
-		tc->vvtPosition[bankIndex][camIndex] = 0;
+		vvtPos.invalidate();
 	}
 }
 
@@ -382,7 +424,7 @@ uint32_t triggerMaxDuration = 0;
  *  - Trigger replay from CSV (unit tests)
  */
 void hwHandleShaftSignal(int signalIndex, bool isRising, efitick_t timestamp) {
-	TriggerCentral *tc = getTriggerCentral();
+	TriggerCentral* tc = getTriggerCentral();
 	ScopePerf perf(PE::HandleShaftSignal);
 
 	if (tc->directSelfStimulation || !tc->hwTriggerInputEnabled) {
@@ -400,15 +442,17 @@ void handleShaftSignal(int signalIndex, bool isRising, efitick_t timestamp) {
 		return;
 	}
 
-	trigger_event_e signal;
+	TriggerEvent signal;
 	if (isRising) {
-		signal = isPrimary ?
-					(engineConfiguration->invertPrimaryTriggerSignal ? SHAFT_PRIMARY_FALLING : SHAFT_PRIMARY_RISING) :
-					(engineConfiguration->invertSecondaryTriggerSignal ? SHAFT_SECONDARY_FALLING : SHAFT_SECONDARY_RISING);
+		signal = isPrimary ? (engineConfiguration->invertPrimaryTriggerSignal ? TriggerEvent::PrimaryFalling
+																			  : TriggerEvent::PrimaryRising)
+						   : (engineConfiguration->invertSecondaryTriggerSignal ? TriggerEvent::SecondaryFalling
+																				: TriggerEvent::SecondaryRising);
 	} else {
-		signal = isPrimary ?
-					(engineConfiguration->invertPrimaryTriggerSignal ? SHAFT_PRIMARY_RISING : SHAFT_PRIMARY_FALLING) :
-					(engineConfiguration->invertSecondaryTriggerSignal ? SHAFT_SECONDARY_RISING : SHAFT_SECONDARY_FALLING);
+		signal = isPrimary ? (engineConfiguration->invertPrimaryTriggerSignal ? TriggerEvent::PrimaryRising
+																			  : TriggerEvent::PrimaryFalling)
+						   : (engineConfiguration->invertSecondaryTriggerSignal ? TriggerEvent::SecondaryRising
+																				: TriggerEvent::SecondaryFalling);
 	}
 
 	// Don't accept trigger input in case of some problems
@@ -421,7 +465,7 @@ void handleShaftSignal(int signalIndex, bool isRising, efitick_t timestamp) {
 	// We want to do this before anything else as we
 	// actually want to capture any noise/jitter that may be occurring
 
-	LogTriggerTooth(signal, timestamp);
+	LogPrimaryTriggerTooth(timestamp, isRising);
 #endif /* EFI_TOOTH_LOGGER */
 
 	if (!isUsefulSignal(signal, getTriggerCentral()->triggerShape)) {
@@ -429,58 +473,65 @@ void handleShaftSignal(int signalIndex, bool isRising, efitick_t timestamp) {
 		return;
 	}
 
-	if (engineConfiguration->triggerInputDebugPins[signalIndex] != Gpio::Unassigned) {
-#if EFI_PROD_CODE
-		writePad("trigger debug", engineConfiguration->triggerInputDebugPins[signalIndex], 1);
-#endif /* EFI_PROD_CODE */
-		getExecutorInterface()->scheduleByTimestampNt("dbg_off", &debugToggleScheduling, timestamp + DEBUG_PIN_DELAY, &turnOffAllDebugFields);
-	}
-
 	uint32_t triggerHandlerEntryTime = getTimeNowLowerNt();
-	if (triggerReentrant > maxTriggerReentrant)
+	if (triggerReentrant > maxTriggerReentrant) {
 		maxTriggerReentrant = triggerReentrant;
+	}
 	triggerReentrant++;
 
 	getTriggerCentral()->handleShaftSignal(signal, timestamp);
 
 	triggerReentrant--;
 	triggerDuration = getTimeNowLowerNt() - triggerHandlerEntryTime;
-	triggerMaxDuration = maxI(triggerMaxDuration, triggerDuration);
+	triggerMaxDuration = std::max(triggerMaxDuration, triggerDuration);
 }
 
 void TriggerCentral::resetCounters() {
-	memset(hwEventCounters, 0, sizeof(hwEventCounters));
+	triggerState.hasSignal = false;
+	triggerState.edgeCountRise = 0;
+	triggerState.edgeCountFall = 0;
+
+	for (int i = 0; i < 2; i++) {
+		for (int j = 0; j < 2; j++) {
+			vvtState[i][j].hasSignal = false;
+			vvtState[i][j].edgeCountRise = 0;
+			vvtState[i][j].edgeCountFall = 0;
+		}
+	}
 }
 
-static const bool isUpEvent[4] = { false, true, false, true };
-static const int wheelIndeces[4] = { 0, 0, 1, 1};
+static const int wheelIndeces[4] = {0, 0, 1, 1};
 
-static void reportEventToWaveChart(trigger_event_e ckpSignalType, int triggerEventIndex, bool addOppositeEvent) {
-	if (!getTriggerCentral()->isEngineSnifferEnabled) { // this is here just as a shortcut so that we avoid engine sniffer as soon as possible
+static void
+reportEventToWaveChart(efitick_t timestamp, TriggerEvent ckpSignalType, int triggerEventIndex, bool addOppositeEvent) {
+	if (!getTriggerCentral()->isEngineSnifferEnabled) { // this is here just as a shortcut so that we avoid engine
+														// sniffer as soon as possible
 		return; // engineSnifferRpmThreshold is accounted for inside getTriggerCentral()->isEngineSnifferEnabled
 	}
 
-	int wheelIndex = wheelIndeces[(int )ckpSignalType];
+	int wheelIndex = wheelIndeces[(int)ckpSignalType];
 
-	bool isUp = isUpEvent[(int) ckpSignalType];
+	bool isUp = isTriggerUpEvent(ckpSignalType);
 
-	addEngineSnifferCrankEvent(wheelIndex, triggerEventIndex, isUp);
+	addEngineSnifferCrankEvent(timestamp, wheelIndex, triggerEventIndex, isUp);
 	if (addOppositeEvent) {
 		// let's add the opposite event right away
-		addEngineSnifferCrankEvent(wheelIndex, triggerEventIndex, !isUp);
+		addEngineSnifferCrankEvent(timestamp, wheelIndex, triggerEventIndex, !isUp);
 	}
 }
 
-void TriggerCentral::decodeMapCam(efitick_t timestamp, float currentPhase) {
+void TriggerCentral::decodeMapCam(efitick_t timestamp, EngPhase currentPhase) {
 	if (engineConfiguration->vvtMode[0] == VVT_MAP_V_TWIN &&
-			Sensor::getOrZero(SensorType::Rpm) < engineConfiguration->cranking.rpm) {
-		// we are trying to figure out which 360 half of the total 720 degree cycle is which, so we compare those in 360 degree sense.
-		auto toothAngle360 = currentPhase;
+		Sensor::getOrZero(SensorType::Rpm) < engineConfiguration->cranking.rpm) {
+		// we are trying to figure out which 360 half of the total 720 degree cycle is which, so we compare those in 360
+		// degree sense.
+		auto toothAngle360 = currentPhase.angle;
 		while (toothAngle360 >= 360) {
 			toothAngle360 -= 360;
 		}
 
-		if (mapCamPrevToothAngle < engineConfiguration->mapCamDetectionAnglePosition && toothAngle360 > engineConfiguration->mapCamDetectionAnglePosition) {
+		if (mapCamPrevToothAngle < engineConfiguration->mapCamDetectionAnglePosition &&
+			toothAngle360 > engineConfiguration->mapCamDetectionAnglePosition) {
 			// we are somewhere close to 'mapCamDetectionAnglePosition'
 
 			// warning: hack hack hack
@@ -491,16 +542,12 @@ void TriggerCentral::decodeMapCam(efitick_t timestamp, float currentPhase) {
 			mapCamPrevCycleValue = map;
 
 			if (diff > 0) {
-				mapVvt_map_peak++;
-				int revolutionCounter = getTriggerCentral()->triggerState.getCrankSynchronizationCounter();
-				mapVvt_MAP_AT_CYCLE_COUNT = revolutionCounter - prevChangeAtCycle;
-				prevChangeAtCycle = revolutionCounter;
-
-				hwHandleVvtCamSignal(true,  timestamp, /*index*/0);
-				hwHandleVvtCamSignal(false, timestamp, /*index*/0);
+				hwHandleVvtCamSignal(true, timestamp, /*index*/ 0);
+				hwHandleVvtCamSignal(false, timestamp, /*index*/ 0);
 #if EFI_UNIT_TEST
 				// hack? feature? existing unit test relies on VVT phase available right away
-				// but current implementation which is based on periodicFastCallback would only make result available on NEXT tooth
+				// but current implementation which is based on periodicFastCallback would only make result available on
+				// NEXT tooth
 				getLimpManager()->onFastCallback();
 #endif // EFI_UNIT_TEST
 			}
@@ -546,18 +593,22 @@ bool TriggerCentral::isToothExpectedNow(efitick_t timestamp) {
 				//     #2 will be ignored
 				// We're not sure which edge was the "real" one, but they were close enough
 				// together that it doesn't really matter.
-				warning(ObdCode::CUSTOM_PRIMARY_DOUBLED_EDGE, "doubled trigger edge after %.2f deg at #%d", angleSinceLastTooth, triggerState.currentCycle.current_index);
+				warning(ObdCode::CUSTOM_PRIMARY_DOUBLED_EDGE,
+						"doubled trigger edge after %.2f deg at #%lu",
+						angleSinceLastTooth,
+						triggerState.currentCycle.current_index);
 
 				return false;
 			}
 
 			// Absolute error from last tooth
-			float absError = absF(angleError);
-			float isRpmEnough = Sensor::getOrZero(SensorType::Rpm) > 1000;
-			// TODO: configurable threshold
-			if (isRpmEnough && absError > 10 && absError < 180) {
+			float absError = std::abs(angleError);
+			if (absError > 10 && absError < 180) {
 				// This tooth came at a very unexpected time, ignore it
-				warning(ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING, "tooth #%d error of %.1f", triggerState.currentCycle.current_index, angleError);
+				warning(ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING,
+						"tooth #%lu error of %.1f",
+						triggerState.currentCycle.current_index,
+						angleError);
 
 				// TODO: this causes issues with some real engine logs, should it?
 				// return false;
@@ -574,12 +625,10 @@ bool TriggerCentral::isToothExpectedNow(efitick_t timestamp) {
 /**
  * This method is NOT invoked for VR falls.
  */
-void TriggerCentral::handleShaftSignal(trigger_event_e signal, efitick_t timestamp) {
+void TriggerCentral::handleShaftSignal(TriggerEvent signal, efitick_t timestamp) {
 	if (triggerShape.shapeDefinitionError) {
 		// trigger is broken, we cannot do anything here
 		warning(ObdCode::CUSTOM_ERR_UNEXPECTED_SHAFT_EVENT, "Shaft event while trigger is mis-configured");
-		// magic value to indicate a problem
-		hwEventCounters[0] = 155;
 		return;
 	}
 
@@ -590,211 +639,200 @@ void TriggerCentral::handleShaftSignal(trigger_event_e signal, efitick_t timesta
 
 	isSpinningJustForWatchdog = true;
 
+	// If we've gone a long time without a tooth, reset the tooth skip counter
+	if (m_lastEventTimer.hasElapsedSec(1)) {
+		m_skipTeethCount = 0;
+	}
+
 	m_lastEventTimer.reset(timestamp);
 
-	int eventIndex = (int) signal;
-	efiAssertVoid(ObdCode::CUSTOM_TRIGGER_EVENT_TYPE, eventIndex >= 0 && eventIndex < HW_EVENT_TYPES, "signal type");
-	hwEventCounters[eventIndex]++;
+	// If we haven't skipped enough teeth yet, skip this one
+	if (m_skipTeethCount < engineConfiguration->triggerSkipPulses) {
+		m_skipTeethCount++;
+		return;
+	}
 
 	// Decode the trigger!
 	auto decodeResult = triggerState.decodeTriggerEvent(
-			"trigger",
-			triggerShape,
-			engine,
-			primaryTriggerConfiguration,
-			signal, timestamp);
+			"trigger", triggerShape, engine, primaryTriggerConfiguration, signal, timestamp);
 
 	// Don't propagate state if we don't know where we are
-	if (decodeResult) {
-		ScopePerf perf(PE::ShaftPositionListeners);
-
-		/**
-		 * If we only have a crank position sensor with four stroke, here we are extending crank revolutions with a 360 degree
-		 * cycle into a four stroke, 720 degrees cycle.
-		 */
-		int crankDivider = getCrankDivider(triggerShape.getWheelOperationMode());
-		int crankInternalIndex = triggerState.getCrankSynchronizationCounter() % crankDivider;
-		int triggerIndexForListeners = decodeResult.Value.CurrentIndex + (crankInternalIndex * triggerShape.getSize());
-
-		reportEventToWaveChart(signal, triggerIndexForListeners, triggerShape.useOnlyRisingEdges);
-
-		// Look up this tooth's angle from the sync point. If this tooth is the sync point, we'll get 0 here.
-		auto currentPhaseFromSyncPoint = getTriggerCentral()->triggerFormDetails.eventAngles[triggerIndexForListeners];
-
-		// Adjust so currentPhase is in engine-space angle, not trigger-space angle
-		currentEngineDecodedPhase = wrapAngleMethod(currentPhaseFromSyncPoint - tdcPosition(), "currentEnginePhase", ObdCode::CUSTOM_ERR_6555);
-
-		// Record precise time and phase of the engine. This is used for VVT decode, and to check that the
-		// trigger pattern selected matches reality (ie, we check the next tooth is where we think it should be)
-		{
-			// under lock to avoid mismatched tooth phase and time
-			chibios_rt::CriticalSectionLocker csl;
-
-			m_lastToothTimer.reset(timestamp);
-			m_lastToothPhaseFromSyncPoint = currentPhaseFromSyncPoint;
-		}
-
-#if TRIGGER_EXTREME_LOGGING
-	efiPrintf("trigger %d %d %d", triggerIndexForListeners, getRevolutionCounter(), (int)getTimeNowUs());
-#endif /* TRIGGER_EXTREME_LOGGING */
-
-		// Update engine RPM
-		rpmShaftPositionCallback(signal, triggerIndexForListeners, timestamp);
-
-		// Schedule the TDC mark
-		tdcMarkCallback(triggerIndexForListeners, timestamp);
-
-#if !EFI_UNIT_TEST
-#if EFI_MAP_AVERAGING
-		mapAveragingTriggerCallback(triggerIndexForListeners, timestamp);
-#endif /* EFI_MAP_AVERAGING */
-#endif /* EFI_UNIT_TEST */
-
-#if EFI_LOGIC_ANALYZER
-		waTriggerEventListener(signal, triggerIndexForListeners, timestamp);
-#endif
-
-		// TODO: is this logic to compute next trigger tooth angle correct?
-		auto nextToothIndex = triggerIndexForListeners;
-		angle_t nextPhase = 0;
-
-		do {
-			// I don't love this.
-			nextToothIndex = (nextToothIndex + 1) % engineCycleEventCount;
-			nextPhase = getTriggerCentral()->triggerFormDetails.eventAngles[nextToothIndex] - tdcPosition();
-			wrapAngle(nextPhase, "nextEnginePhase", ObdCode::CUSTOM_ERR_6555);
-		} while (nextPhase == currentEngineDecodedPhase);
-
-		float expectNextPhase = nextPhase + tdcPosition();
-		wrapAngle(expectNextPhase, "nextEnginePhase", ObdCode::CUSTOM_ERR_6555);
-		expectedNextPhase = expectNextPhase;
-
-		if (engine->rpmCalculator.getCachedRpm() > 0 && triggerIndexForListeners == 0) {
-			engine->tpsAccelEnrichment.onEngineCycleTps();
-		}
-
-		// Handle ignition and injection
-		mainTriggerCallback(triggerIndexForListeners, timestamp, currentEngineDecodedPhase, nextPhase);
-
-		// Decode the MAP based "cam" sensor
-		decodeMapCam(timestamp, currentEngineDecodedPhase);
-	} else {
+	if (!decodeResult) {
 		// We don't have sync, but report to the wave chart anyway as index 0.
-		reportEventToWaveChart(signal, 0, triggerShape.useOnlyRisingEdges);
+		reportEventToWaveChart(timestamp, signal, 0, triggerShape.useOnlyRisingEdges);
 
 		expectedNextPhase = unexpected;
+
+		return;
 	}
+
+	ScopePerf perf(PE::ShaftPositionListeners);
+
+	/**
+	 * If we only have a crank position sensor with four stroke, here we are extending crank revolutions with a 360
+	 * degree cycle into a four stroke, 720 degrees cycle.
+	 */
+	int crankDivider = getCrankDivider(triggerShape.getWheelOperationMode());
+	int crankInternalIndex = triggerState.getCrankSynchronizationCounter() % crankDivider;
+	int triggerIndexForListeners = decodeResult.Value.CurrentIndex + (crankInternalIndex * triggerShape.getSize());
+
+	reportEventToWaveChart(timestamp, signal, triggerIndexForListeners, triggerShape.useOnlyRisingEdges);
+
+	// Look up this tooth's angle from the sync point. If this tooth is the sync point, we'll get 0 here.
+	TrgPhase currentTrgPhase{getTriggerCentral()->triggerFormDetails.eventAngles[triggerIndexForListeners]};
+
+	// Record precise time and phase of the engine. This is used for VVT decode, and to check that the
+	// trigger pattern selected matches reality (ie, we check the next tooth is where we think it should be)
+	{
+		// under lock to avoid mismatched tooth phase and time
+		chibios_rt::CriticalSectionLocker csl;
+
+		m_lastToothTimer.reset(timestamp);
+		m_lastToothPhaseFromSyncPoint = currentTrgPhase;
+	}
+
+	EngPhase currentEnginePhase = toEngPhase(currentTrgPhase);
+	currentEngineDecodedPhase = currentEnginePhase.angle;
+
+	// TODO: is this logic to compute next trigger tooth angle correct?
+	auto nextToothIndex = triggerIndexForListeners;
+	TrgPhase nextPhase;
+
+	do {
+		// I don't love this.
+		nextToothIndex = (nextToothIndex + 1) % engineCycleEventCount;
+		nextPhase = {getTriggerCentral()->triggerFormDetails.eventAngles[nextToothIndex]};
+		wrapAngle(nextPhase.angle, "nextEnginePhase", ObdCode::CUSTOM_ERR_6555);
+	} while (nextPhase == currentTrgPhase);
+
+	expectedNextPhase = nextPhase;
+
+	if (engine->rpmCalculator.getCachedRpm() > 0 && triggerIndexForListeners == 0) {
+		engine->module<TpsAccelEnrichment>()->onEngineCycleTps();
+	}
+
+	const EnginePhaseInfo phaseInfo{
+			.timestamp = timestamp,
+
+			.currentTrgPhase = currentTrgPhase,
+			.nextTrgPhase = nextPhase,
+
+			.currentEngPhase = currentEnginePhase,
+			.nextEngPhase = toEngPhase(nextPhase),
+	};
+
+	// Update engine RPM
+	rpmShaftPositionCallback(triggerIndexForListeners, phaseInfo);
+
+	// Schedule the TDC mark
+	tdcMarkCallback(triggerIndexForListeners, timestamp);
+
+	// Handle ignition and injection
+	mainTriggerCallback(triggerIndexForListeners, phaseInfo);
+
+	// Decode the MAP based "cam" sensor
+	decodeMapCam(timestamp, currentEnginePhase);
 }
 
 static void triggerShapeInfo() {
-#if EFI_PROD_CODE || EFI_SIMULATOR
-	TriggerWaveform *shape = &getTriggerCentral()->triggerShape;
-	TriggerFormDetails *triggerFormDetails = &getTriggerCentral()->triggerFormDetails;
+	TriggerWaveform& shape = getTriggerCentral()->triggerShape;
+	TriggerFormDetails& triggerFormDetails = getTriggerCentral()->triggerFormDetails;
 	efiPrintf("syncEdge=%s", getSyncEdge(TRIGGER_WAVEFORM(m_syncEdge)));
-	efiPrintf("gap from %.2f to %.2f", TRIGGER_WAVEFORM(syncronizationRatioFrom[0]), TRIGGER_WAVEFORM(syncronizationRatioTo[0]));
+	efiPrintf(
+			"gap from %.2f to %.2f",
+			TRIGGER_WAVEFORM(syncronizationRatioFrom[0]),
+			TRIGGER_WAVEFORM(syncronizationRatioTo[0]));
 
-	for (size_t i = 0; i < shape->getSize(); i++) {
-		efiPrintf("event %d %.2f", i, triggerFormDetails->eventAngles[i]);
+	for (size_t i = 0; i < shape.getSize(); i++) {
+		efiPrintf("event %d %.2f", i, triggerFormDetails.eventAngles[i]);
 	}
-#endif
 }
 
-#if EFI_PROD_CODE
-extern PwmConfig triggerSignal;
-#endif /* #if EFI_PROD_CODE */
-
-void triggerInfo(void) {
+void triggerInfo() {
 #if EFI_PROD_CODE || EFI_SIMULATOR
+	TriggerCentral* tc = getTriggerCentral();
+	TriggerWaveform& ts = tc->triggerShape;
 
-	TriggerCentral *tc = getTriggerCentral();
-	TriggerWaveform *ts = &tc->triggerShape;
-
-
-#if (HAL_TRIGGER_USE_PAL == TRUE) && (PAL_USE_CALLBACKS == TRUE)
-		efiPrintf("trigger PAL mode %d", tc->hwTriggerInputEnabled);
-#else
-
-#endif /* HAL_TRIGGER_USE_PAL */
-
-	efiPrintf("Template %s (%d) trigger %s (%d) syncEdge=%s tdcOffset=%.2f",
-			getEngine_type_e(engineConfiguration->engineType), engineConfiguration->engineType,
-			getTrigger_type_e(engineConfiguration->trigger.type), engineConfiguration->trigger.type,
-			getSyncEdge(TRIGGER_WAVEFORM(m_syncEdge)), TRIGGER_WAVEFORM(tdcPosition));
+	efiPrintf(
+			"Template %s (%d) trigger %s (%d) syncEdge=%s tdcOffset=%.2f",
+			getEngine_type_e(engineConfiguration->engineType),
+			(int)engineConfiguration->engineType,
+			getTrigger_type_e(engineConfiguration->trigger.type),
+			(int)engineConfiguration->trigger.type,
+			getSyncEdge(TRIGGER_WAVEFORM(m_syncEdge)),
+			TRIGGER_WAVEFORM(tdcPosition));
 
 	if (engineConfiguration->trigger.type == trigger_type_e::TT_TOOTHED_WHEEL) {
-		efiPrintf("total %d/skipped %d", engineConfiguration->trigger.customTotalToothCount,
+		efiPrintf(
+				"total %d/skipped %d",
+				engineConfiguration->trigger.customTotalToothCount,
 				engineConfiguration->trigger.customSkippedToothCount);
 	}
 
-
-	efiPrintf("trigger#1 event counters up=%d/down=%d", tc->getHwEventCounter(0),
-			tc->getHwEventCounter(1));
-
-	if (ts->needSecondTriggerInput) {
-		efiPrintf("trigger#2 event counters up=%d/down=%d", tc->getHwEventCounter(2),
-				tc->getHwEventCounter(3));
-	}
-	efiPrintf("expected cycle events %d/%d",
+	efiPrintf(
+			"expected cycle events %d/%d",
 			TRIGGER_WAVEFORM(getExpectedEventCount(TriggerWheel::T_PRIMARY)),
 			TRIGGER_WAVEFORM(getExpectedEventCount(TriggerWheel::T_SECONDARY)));
 
-	efiPrintf("trigger type=%d/need2ndChannel=%s", engineConfiguration->trigger.type,
+	efiPrintf(
+			"trigger type=%d/need2ndChannel=%s",
+			(int)engineConfiguration->trigger.type,
 			boolToString(TRIGGER_WAVEFORM(needSecondTriggerInput)));
 
-
-	efiPrintf("synchronizationNeeded=%s/isError=%s/total errors=%d ord_err=%d/total revolutions=%d/self=%s",
-			boolToString(ts->isSynchronizationNeeded),
+	efiPrintf(
+			"synchronizationNeeded=%s/isError=%s/total errors=%d ord_err=%lu/total revolutions=%d/self=%s",
+			boolToString(ts.isSynchronizationNeeded),
 			boolToString(tc->isTriggerDecoderError()),
-			tc->triggerState.totalTriggerErrorCounter,
+			tc->triggerState.triggerErrorCounter,
 			tc->triggerState.orderingErrorCounter,
 			tc->triggerState.getCrankSynchronizationCounter(),
 			boolToString(tc->directSelfStimulation));
 
 	if (TRIGGER_WAVEFORM(isSynchronizationNeeded)) {
-		efiPrintf("gap from %.2f to %.2f", TRIGGER_WAVEFORM(syncronizationRatioFrom[0]), TRIGGER_WAVEFORM(syncronizationRatioTo[0]));
+		efiPrintf(
+				"gap from %.2f to %.2f",
+				TRIGGER_WAVEFORM(syncronizationRatioFrom[0]),
+				TRIGGER_WAVEFORM(syncronizationRatioTo[0]));
 	}
 
 #endif /* EFI_PROD_CODE || EFI_SIMULATOR */
 
 #if EFI_PROD_CODE
-
 	efiPrintf("primary trigger input: %s", hwPortname(engineConfiguration->triggerInputPins[0]));
-	efiPrintf("primary trigger simulator: %s freq=%d",
+	efiPrintf(
+			"primary trigger simulator: %s freq=%d",
 			hwPortname(engineConfiguration->triggerSimulatorPins[0]),
 			engineConfiguration->triggerSimulatorRpm);
 
-	if (ts->needSecondTriggerInput) {
+	if (ts.needSecondTriggerInput) {
 		efiPrintf("secondary trigger input: %s", hwPortname(engineConfiguration->triggerInputPins[1]));
 #if EFI_EMULATE_POSITION_SENSORS
-		efiPrintf("secondary trigger simulator: %s phase=%d",
-				hwPortname(engineConfiguration->triggerSimulatorPins[1]), triggerSignal.safe.phaseIndex);
+		extern PwmConfig triggerSignal;
+
+		efiPrintf(
+				"secondary trigger simulator: %s phase=%d",
+				hwPortname(engineConfiguration->triggerSimulatorPins[1]),
+				triggerSignal.safe.phaseIndex);
 #endif /* EFI_EMULATE_POSITION_SENSORS */
 	}
 
-
-	for (int camInputIndex = 0; camInputIndex<CAM_INPUTS_COUNT;camInputIndex++) {
+	for (int camInputIndex = 0; camInputIndex < CAM_INPUTS_COUNT; camInputIndex++) {
 		if (isBrainPinValid(engineConfiguration->camInputs[camInputIndex])) {
 			int camLogicalIndex = camInputIndex % CAMS_PER_BANK;
-			efiPrintf("VVT input: %s mode %s", hwPortname(engineConfiguration->camInputs[camInputIndex]),
+			efiPrintf(
+					"VVT input: %s mode %s",
+					hwPortname(engineConfiguration->camInputs[camInputIndex]),
 					getVvt_mode_e(engineConfiguration->vvtMode[camLogicalIndex]));
-			efiPrintf("VVT %d event counters: %d/%d",
-					camInputIndex,
-					tc->vvtEventRiseCounter[camInputIndex], tc->vvtEventFallCounter[camInputIndex]);
 		}
 	}
 
-	efiPrintf("primary logic input: %s", hwPortname(engineConfiguration->logicAnalyzerPins[0]));
-	efiPrintf("secondary logic input: %s", hwPortname(engineConfiguration->logicAnalyzerPins[1]));
-
-
-	efiPrintf("totalTriggerHandlerMaxTime=%d", triggerMaxDuration);
+	efiPrintf("totalTriggerHandlerMaxTime=%lu", triggerMaxDuration);
 
 #endif /* EFI_PROD_CODE */
 
 #if EFI_ENGINE_SNIFFER
 	efiPrintf("engine sniffer current size=%d", waveChart.getSize());
 #endif /* EFI_ENGINE_SNIFFER */
-
 }
 
 static void resetRunningTriggerCounters() {
@@ -804,82 +842,29 @@ static void resetRunningTriggerCounters() {
 #endif
 }
 
-void onConfigurationChangeTriggerCallback() {
-	static_assert(std::extent<decltype(engine_configuration_s::camInputs)>::value == std::extent<decltype(engine_configuration_s::vvtOffsets)>::value);
-
-	bool changed = false;
-
-	for (size_t camIndex = 0; camIndex < efi::size(engineConfiguration->camInputs); camIndex++) {
-		changed |= isConfigurationChanged(camInputs[camIndex]);
-		changed |= isConfigurationChanged(vvtOffsets[camIndex]);
-	}
-
-	for (size_t i = 0; i < efi::size(engineConfiguration->triggerGapOverrideFrom); i++) {
-		changed |= isConfigurationChanged(triggerGapOverrideFrom[i]);
-		changed |= isConfigurationChanged(triggerGapOverrideTo[i]);
-	}
-
-	for (size_t i = 0; i < efi::size(engineConfiguration->triggerInputPins); i++) {
-		changed |= isConfigurationChanged(triggerInputPins[i]);
-	}
-
-	for (size_t i = 0; i < efi::size(engineConfiguration->vvtMode); i++) {
-		changed |= isConfigurationChanged(vvtMode[i]);
-	}
-
-	changed |= isConfigurationChanged(trigger.type);
-	changed |= isConfigurationChanged(skippedWheelOnCam);
-	changed |= isConfigurationChanged(twoStroke);
-	changed |= isConfigurationChanged(globalTriggerAngleOffset);
-	changed |= isConfigurationChanged(trigger.customTotalToothCount);
-	changed |= isConfigurationChanged(trigger.customSkippedToothCount);
-	changed |= isConfigurationChanged(overrideTriggerGaps);
-
-	if (changed) {
-	#if EFI_ENGINE_CONTROL
-		engine->updateTriggerWaveform();
-	#endif
-	}
-#if EFI_DEFAILED_LOGGING
-	efiPrintf("isTriggerConfigChanged=%d", triggerConfigChanged);
-#endif /* EFI_DEFAILED_LOGGING */
-
-	// we do not want to miss two updates in a row
-	getTriggerCentral()->triggerConfigChangedOnLastConfigurationChange = getTriggerCentral()->triggerConfigChangedOnLastConfigurationChange || changed;
-}
-
-static void initVvtShape(TriggerWaveform& shape, const TriggerConfiguration& triggerConfig, TriggerDecoderBase &initState) {
+static void
+initVvtShape(TriggerWaveform& shape, const TriggerConfiguration& triggerConfig, TriggerDecoderBase& initState) {
 	shape.initializeTriggerWaveform(FOUR_STROKE_CAM_SENSOR, triggerConfig);
 	shape.initializeSyncPoint(initState, triggerConfig);
 }
 
-void TriggerCentral::validateCamVvtCounters() {
-	// micro-optimized 'crankSynchronizationCounter % 256'
-	int camVvtValidationIndex = triggerState.getCrankSynchronizationCounter() & 0xFF;
-	if (camVvtValidationIndex == 0) {
-		vvtCamCounter = 0;
-	} else if (camVvtValidationIndex == 0xFE && vvtCamCounter < 60) {
-		// magic logic: we expect at least 60 CAM/VVT events for each 256 trigger cycles, otherwise throw a code
-		warning(ObdCode::OBD_Camshaft_Position_Sensor_Circuit_Range_Performance, "No Camshaft Position Sensor signals");
-	}
-}
 /**
  * Calculate 'shape.triggerShapeSynchPointIndex' value using 'TriggerDecoderBase *state'
  */
 static void calculateTriggerSynchPoint(
-		const PrimaryTriggerConfiguration &primaryTriggerConfiguration,
+		const PrimaryTriggerConfiguration& primaryTriggerConfiguration,
 		TriggerWaveform& shape,
 		TriggerDecoderBase& initState) {
 
-#if EFI_PROD_CODE
-	efiAssertVoid(ObdCode::CUSTOM_TRIGGER_STACK, getCurrentRemainingStack() > EXPECTED_REMAINING_STACK, "calc s");
-#endif
-
 	shape.initializeSyncPoint(initState, primaryTriggerConfiguration);
 
-	if (shape.getSize() >= PWM_PHASE_MAX_COUNT) {
-		// todo: by the time we are here we had already modified a lot of RAM out of bounds!
-		firmwareError(ObdCode::CUSTOM_ERR_TRIGGER_WAVEFORM_TOO_LONG, "Trigger length above maximum: %d", shape.getSize());
+	// TriggerWaveform::addEvent has already checked the shape fits its capacity for one revolution, but
+	// the per-cycle arrays are indexed across the whole engine cycle
+	if (shape.getLength() > TRIGGER_CYCLE_MAX_EVENTS) {
+		firmwareError(
+				ObdCode::CUSTOM_ERR_TRIGGER_WAVEFORM_TOO_LONG,
+				"Trigger cycle length above maximum: %d",
+				shape.getLength());
 		shape.setShapeDefinitionError(true);
 		return;
 	}
@@ -894,7 +879,7 @@ TriggerDecoderBase initState("init");
 void TriggerCentral::updateWaveform() {
 	// Re-read config in case it's changed
 	primaryTriggerConfiguration.update();
-	for (int camIndex = 0;camIndex < CAMS_PER_BANK;camIndex++) {
+	for (int camIndex = 0; camIndex < CAMS_PER_BANK; camIndex++) {
 		vvtTriggerConfiguration[camIndex].update();
 	}
 
@@ -911,7 +896,7 @@ void TriggerCentral::updateWaveform() {
 		for (; gapIndex < engineConfiguration->gapTrackingLengthOverride; gapIndex++) {
 			float gapOverrideFrom = engineConfiguration->triggerGapOverrideFrom[gapIndex];
 			float gapOverrideTo = engineConfiguration->triggerGapOverrideTo[gapIndex];
-			TRIGGER_WAVEFORM(setTriggerSynchronizationGap3(/*gapIndex*/gapIndex, gapOverrideFrom, gapOverrideTo));
+			TRIGGER_WAVEFORM(setTriggerSynchronizationGap3(/*gapIndex*/ gapIndex, gapOverrideFrom, gapOverrideTo));
 		}
 
 		// fill the remainder with the default gaps
@@ -930,28 +915,38 @@ void TriggerCentral::updateWaveform() {
 		triggerErrorDetection.clear();
 
 		/**
-	 	 * 'initState' instance of TriggerDecoderBase is used only to initialize 'this' TriggerWaveform instance
-	 	 * #192 BUG real hardware trigger events could be coming even while we are initializing trigger
-	 	 */
-		calculateTriggerSynchPoint(primaryTriggerConfiguration,
-				triggerShape,
-				initState);
+		 * 'initState' instance of TriggerDecoderBase is used only to initialize 'this' TriggerWaveform instance
+		 * #192 BUG real hardware trigger events could be coming even while we are initializing trigger
+		 */
+		calculateTriggerSynchPoint(primaryTriggerConfiguration, triggerShape, initState);
 	}
 
+	bool primaryNeedsDisambiguation = engine->triggerCentral.triggerShape.needsDisambiguation();
+
+	// If we already don't need disambiguation, we can expect it (immediately)
+	bool expectDisambiguation = !primaryNeedsDisambiguation;
+
 	for (int camIndex = 0; camIndex < CAMS_PER_BANK; camIndex++) {
-		// todo: should 'vvtWithRealDecoder' be used here?
-		if (engineConfiguration->vvtMode[camIndex] != VVT_INACTIVE) {
-			initVvtShape(
-				vvtShape[camIndex],
-				vvtTriggerConfiguration[camIndex],
-				initState
-			);
+		auto& cfg = vvtTriggerConfiguration[camIndex];
+		if (cfg.getVvtMode() != VVT_INACTIVE) {
+			if (cfg.needsTriggerDecoder()) {
+				initVvtShape(vvtShape[camIndex], cfg, initState);
+			}
+
+			for (int bankIndex = 0; bankIndex < BANKS_COUNT; bankIndex++) {
+				int inputIndex = bankIndex * CAMS_PER_BANK + camIndex;
+
+				// If we have cam inputs, we can expect trigger disambiguation later.
+				// If no cam inputs are set, we can run in crank-only mode
+				if (isBrainPinValid(engineConfiguration->camInputs[inputIndex])) {
+					expectDisambiguation = true;
+				}
+			}
 		}
 	}
 
 	// This is not the right place for this, but further refactoring has to happen before it can get moved.
-	triggerState.setNeedsDisambiguation(engine->triggerCentral.triggerShape.needsDisambiguation());
-
+	triggerState.setNeedsDisambiguation(primaryNeedsDisambiguation, expectDisambiguation);
 }
 
 /**
@@ -959,8 +954,10 @@ void TriggerCentral::updateWaveform() {
  */
 bool TriggerCentral::checkIfTriggerConfigChanged() {
 	// we want to make sure that configuration has changed AND that change has changed trigger specifically
-	bool result = triggerVersion.isOld(engine->getGlobalConfigurationVersion()) && triggerConfigChangedOnLastConfigurationChange;
-	triggerConfigChangedOnLastConfigurationChange = false; // whoever has called the method is supposed to react to changes
+	bool result = triggerVersion.isOld(engine->getGlobalConfigurationVersion()) &&
+				  triggerConfigChangedOnLastConfigurationChange;
+	triggerConfigChangedOnLastConfigurationChange =
+			false; // whoever has called the method is supposed to react to changes
 	return result;
 }
 
@@ -971,12 +968,13 @@ bool TriggerCentral::isTriggerConfigChanged() {
 #endif // EFI_UNIT_TEST
 
 void validateTriggerInputs() {
-	if (!isBrainPinValid(engineConfiguration->triggerInputPins[0]) && isBrainPinValid(engineConfiguration->triggerInputPins[1])) {
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "First trigger channel is missing");
+	if (!isBrainPinValid(engineConfiguration->triggerInputPins[0]) &&
+		isBrainPinValid(engineConfiguration->triggerInputPins[1])) {
+		firmwareError("First trigger channel is missing");
 	}
 
 	if (!isBrainPinValid(engineConfiguration->camInputs[0]) && isBrainPinValid(engineConfiguration->camInputs[2])) {
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "First bank cam input is required if second bank specified");
+		firmwareError("First bank cam input is required if second bank specified");
 	}
 }
 
@@ -991,7 +989,6 @@ void initTriggerCentral() {
 	addConsoleAction("trigger_shape_info", triggerShapeInfo);
 	addConsoleAction("reset_trigger", resetRunningTriggerCounters);
 #endif // EFI_PROD_CODE || EFI_SIMULATOR
-
 }
 
 /**

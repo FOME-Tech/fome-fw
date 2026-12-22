@@ -33,7 +33,7 @@ floatms_t TpsAccelEnrichment::getTpsEnrichment() {
 		// If disabled, return 0.
 		return 0;
 	}
-	int rpm = Sensor::getOrZero(SensorType::Rpm);
+	float rpm = Sensor::getOrZero(SensorType::Rpm);
 	if (rpm == 0) {
 		return 0;
 	}
@@ -49,20 +49,22 @@ floatms_t TpsAccelEnrichment::getTpsEnrichment() {
 
 	// Fractional enrichment (fuel portions are accumulated and split between several engine cycles.
 	// This is a crude imitation of carburetor's acceleration pump.
-	isFractionalEnrichment = engineConfiguration->tpsAccelFractionPeriod > 1 || engineConfiguration->tpsAccelFractionDivisor > 1.0f;
+	isFractionalEnrichment =
+			engineConfiguration->tpsAccelFractionPeriod > 1 || engineConfiguration->tpsAccelFractionDivisor > 1.0f;
 	if (isFractionalEnrichment) {
 		// make sure both values are non-zero
-		float periodF = (float)maxI(engineConfiguration->tpsAccelFractionPeriod, 1);
-		float divisor = maxF(engineConfiguration->tpsAccelFractionDivisor, 1.0f);
+		float periodF = std::max<int>(engineConfiguration->tpsAccelFractionPeriod, 1);
+		float divisor = std::max(engineConfiguration->tpsAccelFractionDivisor, 1.0f);
 
-		// if current extra fuel portion is not "strong" enough, then we keep up the "pump pressure" with the accumulated portion
-		floatms_t maxExtraFuel = maxF(extraFuel, accumulatedValue);
+		// if current extra fuel portion is not "strong" enough, then we keep up the "pump pressure" with the
+		// accumulated portion
+		floatms_t maxExtraFuel = std::max(extraFuel, accumulatedValue);
 		// use only a fixed fraction of the accumulated portion
 		fractionalInjFuel = maxExtraFuel / divisor;
 
 		// update max counters
-		maxExtraPerCycle = maxF(extraFuel, maxExtraPerCycle);
-		maxInjectedPerPeriod = maxF(fractionalInjFuel, maxInjectedPerPeriod);
+		maxExtraPerCycle = std::max(extraFuel, maxExtraPerCycle);
+		maxInjectedPerPeriod = std::max(fractionalInjFuel, maxInjectedPerPeriod);
 
 		// evenly split it between several engine cycles
 		extraFuel = fractionalInjFuel / periodF;
@@ -70,21 +72,7 @@ floatms_t TpsAccelEnrichment::getTpsEnrichment() {
 		resetFractionValues();
 	}
 
-#if EFI_TUNER_STUDIO
-	if (engineConfiguration->debugMode == DBG_TPS_ACCEL) {
-		engine->outputChannels.debugFloatField1 = tpsFrom;
-		engine->outputChannels.debugFloatField2 = tpsTo;
-		engine->outputChannels.debugFloatField3 = valueFromTable;
-		engine->outputChannels.debugFloatField4 = extraFuel;
-		engine->outputChannels.debugFloatField5 = accumulatedValue;
-		engine->outputChannels.debugFloatField6 = maxExtraPerPeriod;
-		engine->outputChannels.debugFloatField7 = maxInjectedPerPeriod;
-		engine->outputChannels.debugIntField1 = cycleCnt;
-	}
-#endif /* EFI_TUNER_STUDIO */
-
-	float mult = interpolate2d(rpm, config->tpsTspCorrValuesBins,
-						config->tpsTspCorrValues);
+	float mult = interpolate2d(rpm, config->tpsTspCorrValuesBins, config->tpsTspCorrValues);
 	if (mult != 0 && (mult < 0.01 || mult > 100)) {
 		mult = 1;
 	}
@@ -99,7 +87,7 @@ void TpsAccelEnrichment::onEngineCycleTps() {
 
 	// we used some extra fuel during the current cycle, so we "charge" our "acceleration pump" with it
 	accumulatedValue -= maxExtraPerPeriod;
-	maxExtraPerPeriod = maxF(maxExtraPerCycle, maxExtraPerPeriod);
+	maxExtraPerPeriod = std::max(maxExtraPerCycle, maxExtraPerPeriod);
 	maxExtraPerCycle = 0;
 	accumulatedValue += maxExtraPerPeriod;
 
@@ -126,10 +114,11 @@ void TpsAccelEnrichment::onEngineCycleTps() {
 }
 
 int TpsAccelEnrichment::getMaxDeltaIndex() {
-	int len = minI(cb.getSize(), cb.getCount());
+	int len = std::min(cb.getSize(), cb.getCount());
 	tooShort = len < 2;
-	if (tooShort)
+	if (tooShort) {
 		return 0;
+	}
 	int ci = cb.currentIndex - 1;
 	float maxValue = cb.get(ci) - cb.get(ci - 1);
 	int resultIndex = ci;
@@ -137,7 +126,7 @@ int TpsAccelEnrichment::getMaxDeltaIndex() {
 	// todo: 'get' method is maybe a bit heavy because of the branching
 	// todo: this could be optimized with some careful magic
 
-	for (int i = 1; i<len - 1;i++) {
+	for (int i = 1; i < len - 1; i++) {
 		float v = cb.get(ci - i) - cb.get(ci - i - 1);
 		if (v > maxValue) {
 			maxValue = v;
@@ -193,42 +182,17 @@ TpsAccelEnrichment::TpsAccelEnrichment() {
 	cb.setSize(4);
 }
 
-#if ! EFI_UNIT_TEST
-
-void setTpsAccelThr(float value) {
-	engineConfiguration->tpsAccelEnrichmentThreshold = value;
-}
-
-void setTpsDecelThr(float value) {
-	engineConfiguration->tpsDecelEnleanmentThreshold = value;
-}
-
-void setTpsDecelMult(float value) {
-	engineConfiguration->tpsDecelEnleanmentMultiplier = value;
-}
-
-void setTpsAccelLen(int length) {
-	if (length < 1) {
-		efiPrintf("Length should be positive");
-		return;
-	}
-	engine->tpsAccelEnrichment.setLength(length);
-}
-
-void updateAccelParameters() {
+void TpsAccelEnrichment::onConfigurationChange() {
 	constexpr float slowCallbackPeriodSecond = SLOW_CALLBACK_PERIOD_MS / 1000.0f;
-	setTpsAccelLen(engineConfiguration->tpsAccelLookback / slowCallbackPeriodSecond);
+	int length = engineConfiguration->tpsAccelLookback / slowCallbackPeriodSecond;
+
+	if (length < 1) {
+		length = 1;
+	}
+
+	setLength(length);
 }
-
-#endif /* ! EFI_UNIT_TEST */
-
 
 void initAccelEnrichment() {
 	tpsTpsMap.init(config->tpsTpsAccelTable, config->tpsTpsAccelFromRpmBins, config->tpsTpsAccelToRpmBins);
-
-#if ! EFI_UNIT_TEST
-
-	updateAccelParameters();
-#endif /* ! EFI_UNIT_TEST */
 }
-

@@ -7,7 +7,6 @@
 #include "global.h"
 #include "efi_gpio.h"
 #include "scheduler.h"
-#include "fl_stack.h"
 #include "trigger_structure.h"
 #include "wall_fuel.h"
 
@@ -15,12 +14,10 @@
 
 class InjectionEvent {
 public:
-	InjectionEvent();
-
 	bool update();
 
 	// Call this every decoded trigger tooth.  It will schedule any relevant events for this injector.
-	void onTriggerTooth(efitick_t nowNt, float currentPhase, float nextPhase);
+	void onTriggerTooth(const EnginePhaseInfo& phase);
 
 	WallFuel& getWallFuel();
 
@@ -28,33 +25,58 @@ public:
 		ownIndex = index;
 	}
 
+	uint16_t calculateInjectorOutputMask() const;
+	bool shouldFireInjectorAtIndex(size_t otherIndex) const;
+
+	// Work out the start angle from scratch at the next update
+	void forgetStartAngle() {
+		m_hasStartAngle = false;
+	}
+
 private:
 	// Update the injection start angle
-	bool updateInjectionAngle();
+	bool updateInjectionAngle(injection_mode_e mode);
 
-	// Compute the injection start angle, compensating for injection duration and injection phase settings.
-	expected<float> computeInjectionAngle() const;
+	// Whether injectionStartAngle has been worked out since the schedule was last invalidated
+	bool m_hasStartAngle = false;
 
-	/**
-	 * This is a performance optimization for IM_SIMULTANEOUS fuel strategy.
-	 * It's more efficient to handle all injectors together if that's the case
-	 */
-	bool isSimultaneous = false;
 	uint8_t ownIndex = 0;
 	uint8_t cylinderNumber = 0;
+	injection_mode_e m_injectionMode = IM_SEQUENTIAL;
 
 	WallFuel wallFuel;
 
 public:
 	// TODO: this should be private
-	InjectorOutputPin *outputs[MAX_WIRES_COUNT];
-	InjectorOutputPin *outputsStage2[MAX_WIRES_COUNT];
 	float injectionStartAngle = 0;
-	efitick_t splitInjectionDuration = 0;
 };
 
-void turnInjectionPinHigh(uintptr_t arg);
+union InjectorContext {
+	constexpr InjectorContext() {
+		// First, initialize all bits to a preditable state
+		_pad = nullptr;
 
+		// Then initialize real values
+		outputsMask = 0;
+		eventIndex = 0xF;
+		splitDurationUs = 0;
+		stage2Active = false;
+	}
+
+	struct {
+		uint16_t outputsMask : 12;
+		uint8_t eventIndex : 4;
+		uint16_t splitDurationUs : 15;
+		bool stage2Active : 1;
+	};
+	void* _pad;
+};
+
+static_assert(sizeof(InjectorContext) <= sizeof(void*));
+
+void startInjection(InjectorContext ctx);
+void endInjection(InjectorContext ctx);
+void endInjectionStage2(InjectorContext ctx);
 
 /**
  * This class knows about when to inject fuel
@@ -67,12 +89,10 @@ public:
 	void invalidate();
 
 	// Call this every trigger tooth.  It will schedule all required injector events.
-	void onTriggerTooth(efitick_t nowNt, float currentPhase, float nextPhase);
+	void onTriggerTooth(const EnginePhaseInfo& phase);
 
 	// Calculate injector opening angle, pins, and mode for all injectors
 	void addFuelEvents();
-
-	void resetOverlapping();
 
 	/**
 	 * injection events, per cylinder
@@ -81,4 +101,4 @@ public:
 	bool isReady = false;
 };
 
-FuelSchedule * getFuelSchedule();
+FuelSchedule* getFuelSchedule();

@@ -24,19 +24,17 @@
 
 static bool isCanEnabled = false;
 
-class CanRead final : protected ThreadController<UTILITY_THREAD_STACK_SIZE> {
+class CanRead final : protected ThreadController<768> {
 public:
 	CanRead(CanBusIndex index)
 		: ThreadController("CAN RX", PRIO_CAN_RX)
-		, m_index(index)
-	{
-	}
+		, m_index(index) {}
 
-	void tryStart(CANDriver *device) {
+	void tryStart(CANDriver* device) {
 		m_device = device;
 
 		if (device) {
-			ThreadController::start();
+			ThreadController::startThread();
 		}
 	}
 
@@ -64,7 +62,8 @@ private:
 
 CCM_OPTIONAL static CanRead canRead1(CanBusIndex::Bus0);
 CCM_OPTIONAL static CanRead canRead2(CanBusIndex::Bus1);
-static CanWrite canWrite CCM_OPTIONAL;
+CCM_OPTIONAL static CanWrite canWrite0(CanBusIndex::Bus0);
+CCM_OPTIONAL static CanWrite canWrite1(CanBusIndex::Bus1);
 
 static void canInfo() {
 	if (!isCanEnabled) {
@@ -72,17 +71,27 @@ static void canInfo() {
 		return;
 	}
 
-	efiPrintf("CAN1 TX %s %s", hwPortname(engineConfiguration->canTxPin), getCan_baudrate_e(engineConfiguration->canBaudRate));
+	efiPrintf(
+			"CAN1 TX %s %s",
+			hwPortname(engineConfiguration->canTxPin),
+			getCan_baudrate_e(engineConfiguration->canBaudRate));
 	efiPrintf("CAN1 RX %s", hwPortname(engineConfiguration->canRxPin));
 
-	efiPrintf("CAN2 TX %s %s", hwPortname(engineConfiguration->can2TxPin), getCan_baudrate_e(engineConfiguration->can2BaudRate));
+	efiPrintf(
+			"CAN2 TX %s %s",
+			hwPortname(engineConfiguration->can2TxPin),
+			getCan_baudrate_e(engineConfiguration->can2BaudRate));
 	efiPrintf("CAN2 RX %s", hwPortname(engineConfiguration->can2RxPin));
 
-	efiPrintf("type=%d canReadEnabled=%s canWriteEnabled=%s period=%d", engineConfiguration->canNbcType,
-			boolToString(engineConfiguration->canReadEnabled), boolToString(engineConfiguration->canWriteEnabled),
+	efiPrintf(
+			"type=%d canReadEnabled=%s canWriteEnabled=%s period=%d",
+			engineConfiguration->canNbcType,
+			boolToString(engineConfiguration->canReadEnabled),
+			boolToString(engineConfiguration->canWriteEnabled),
 			engineConfiguration->canSleepPeriodMs);
 
-	efiPrintf("CAN rx_cnt=%d/tx_ok=%d/tx_not_ok=%d",
+	efiPrintf(
+			"CAN rx_cnt=%d/tx_ok=%d/tx_not_ok=%d",
 			engine->outputChannels.canReadCounter,
 			engine->outputChannels.canWriteOk,
 			engine->outputChannels.canWriteNotOk);
@@ -93,59 +102,96 @@ void setCanType(int type) {
 	canInfo();
 }
 
-#if EFI_TUNER_STUDIO
-void postCanState() {
-	if (!isCanEnabled) {
-		engine->outputChannels.canReadCounter = -1;
-		engine->outputChannels.canWriteOk = -1;
-		engine->outputChannels.canWriteNotOk = -1;
-	}
-}
-#endif /* EFI_TUNER_STUDIO */
-
-void stopCanPins() {
-	efiSetPadUnusedIfConfigurationChanged(canTxPin);
-	efiSetPadUnusedIfConfigurationChanged(canRxPin);
-	efiSetPadUnusedIfConfigurationChanged(can2TxPin);
-	efiSetPadUnusedIfConfigurationChanged(can2RxPin);
-}
-
-// at the moment we support only very limited runtime configuration change, still not supporting online CAN toggle
-void startCanPins() {
-	// nothing to do if we aren't enabled...
-	if (!isCanEnabled) {
-		return;
-	}
-
+static void startCanPins() {
 	// Validate pins
 	if (!isValidCanTxPin(engineConfiguration->canTxPin)) {
 		if (!isBrainPinValid(engineConfiguration->canTxPin)) {
-			// todo: smarter online change of settings, kill isCanEnabled with fire
 			return;
 		}
+
 		firmwareError(ObdCode::CUSTOM_OBD_70, "invalid CAN TX %s", hwPortname(engineConfiguration->canTxPin));
 		return;
 	}
 
 	if (!isValidCanRxPin(engineConfiguration->canRxPin)) {
 		if (!isBrainPinValid(engineConfiguration->canRxPin)) {
-			// todo: smarter online change of settings, kill isCanEnabled with fire
 			return;
 		}
+
 		firmwareError(ObdCode::CUSTOM_OBD_70, "invalid CAN RX %s", hwPortname(engineConfiguration->canRxPin));
 		return;
 	}
 
 #if EFI_PROD_CODE
-	efiSetPadModeIfConfigurationChanged("CAN TX", canTxPin, PAL_MODE_ALTERNATE(EFI_CAN_TX_AF));
-	efiSetPadModeIfConfigurationChanged("CAN RX", canRxPin, PAL_MODE_ALTERNATE(EFI_CAN_RX_AF));
+	efiSetPadMode("CAN TX", engineConfiguration->canTxPin, PAL_MODE_ALTERNATE(EFI_CAN_TX_AF));
+	efiSetPadMode("CAN RX", engineConfiguration->canRxPin, PAL_MODE_ALTERNATE(EFI_CAN_RX_AF));
 
-	efiSetPadModeIfConfigurationChanged("CAN2 TX", can2TxPin, PAL_MODE_ALTERNATE(EFI_CAN_TX_AF));
-	efiSetPadModeIfConfigurationChanged("CAN2 RX", can2RxPin, PAL_MODE_ALTERNATE(EFI_CAN_RX_AF));
+	efiSetPadMode("CAN2 TX", engineConfiguration->can2TxPin, PAL_MODE_ALTERNATE(EFI_CAN_TX_AF));
+	efiSetPadMode("CAN2 RX", engineConfiguration->can2RxPin, PAL_MODE_ALTERNATE(EFI_CAN_RX_AF));
 #endif // EFI_PROD_CODE
 }
 
-void initCan() {
+// One CAN peripheral's settings, as far as starting it goes
+struct CanBusStartedConfig {
+	Gpio txPin;
+	Gpio rxPin;
+	can_baudrate_e baudRate;
+
+	// detectCanDevice() needs both pins to pick a peripheral
+	bool isUsed() const {
+		return isBrainPinValid(txPin) && isBrainPinValid(rxPin);
+	}
+
+	bool startsDifferently(const CanBusStartedConfig& other) const {
+		// Unused before and after: its baud rate doesn't matter
+		if (!isUsed() && !other.isUsed()) {
+			return false;
+		}
+
+		return txPin != other.txPin || rxPin != other.rxPin || baudRate != other.baudRate;
+	}
+};
+
+// What the CAN peripherals and threads were started with, see canNeedsReboot()
+struct CanStartedConfig {
+	bool readEnabled;
+	bool writeEnabled;
+	CanBusStartedConfig bus1;
+	CanBusStartedConfig bus2;
+
+	static CanStartedConfig current() {
+		return {
+				engineConfiguration->canReadEnabled,
+				engineConfiguration->canWriteEnabled,
+				{engineConfiguration->canTxPin, engineConfiguration->canRxPin, engineConfiguration->canBaudRate},
+				{engineConfiguration->can2TxPin, engineConfiguration->can2RxPin, engineConfiguration->can2BaudRate},
+		};
+	}
+
+	bool isEnabled() const {
+		return readEnabled || writeEnabled;
+	}
+
+	bool startsDifferently(const CanStartedConfig& other) const {
+		// Off before and after: nothing was started, so the rest doesn't matter
+		if (!isEnabled() && !other.isEnabled()) {
+			return false;
+		}
+
+		return readEnabled != other.readEnabled || writeEnabled != other.writeEnabled ||
+			   bus1.startsDifferently(other.bus1) || bus2.startsDifferently(other.bus2);
+	}
+};
+
+static CanStartedConfig canStartedConfig;
+
+bool canNeedsReboot() {
+	return canStartedConfig.startsDifferently(CanStartedConfig::current());
+}
+
+void startCan(bool /*isStartup*/) {
+	canStartedConfig = CanStartedConfig::current();
+
 	addConsoleAction("caninfo", canInfo);
 
 	isCanEnabled = false;
@@ -166,7 +212,7 @@ void initCan() {
 
 	// Devices can't be the same!
 	if (device1 == device2) {
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "CAN pins must be set to different devices");
+		firmwareError("CAN pins must be set to different devices");
 		return;
 	}
 
@@ -188,7 +234,12 @@ void initCan() {
 
 	// fire up threads, as necessary
 	if (engineConfiguration->canWriteEnabled) {
-		canWrite.start();
+		if (device1) {
+			canWrite0.startThread();
+		}
+		if (device2) {
+			canWrite1.startThread();
+		}
 	}
 
 	if (engineConfiguration->canReadEnabled) {
@@ -197,9 +248,11 @@ void initCan() {
 	}
 
 	isCanEnabled = true;
+
+	startCanPins();
 }
 
-bool getIsCanEnabled(void) {
+bool getIsCanEnabled() {
 	return isCanEnabled;
 }
 

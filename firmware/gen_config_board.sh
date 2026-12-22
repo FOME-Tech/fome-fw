@@ -7,7 +7,7 @@
 
 set -euo pipefail
 
-echo "This script reads rusefi_config.txt and produces firmware persistent configuration headers"
+echo "This script reads fome_config.txt and produces firmware persistent configuration headers"
 echo "the storage section of rusefiXXX.ini is updated as well"
 
 if [ -z "$1" ]; then
@@ -17,11 +17,10 @@ fi
 
 BOARD_DIR=$1
 SHORT_BOARDNAME=$2
+STAMP_FILE=${3:-}
 INI="fome_${SHORT_BOARDNAME}.ini"
 
 echo "BOARD_DIR=${BOARD_DIR} SHORT_BOARDNAME=${SHORT_BOARDNAME}"
-
-bash gen_signature.sh ${SHORT_BOARDNAME}
 
 PREPEND_FILE=${BOARD_DIR}/prepend.txt
 
@@ -36,44 +35,45 @@ if [ "" = "$BOARD_SPECIFIC_URL" ]; then
 fi
 echo "BOARD_SPECIFIC_URL=[$BOARD_SPECIFIC_URL]"
 
+# The first part of the TunerStudio signature: a release build's name (the workflow's "Release Build Name"),
+# else the branch, else the commit when HEAD is detached, as it is when CI checks out a tag or a PR
+BUILD_NAME=${FOME_BUILD_NAME:-$(git branch --show-current 2>/dev/null || true)}
+BUILD_NAME=${BUILD_NAME:-$(git rev-parse --short HEAD 2>/dev/null || true)}
+# It ends up in a quoted string in the ini and the C headers
+BUILD_NAME=$(printf '%s' "$BUILD_NAME" | tr -c 'A-Za-z0-9_-' '_')
+echo "BUILD_NAME=[$BUILD_NAME]"
+
 # work in progress: migrating to fome_${BUNDLE_NAME}.txt
 java \
 	-DSystemOut.name=logs/gen_config_${SHORT_BOARDNAME} \
 	-jar ../java_tools/ConfigDefinition.jar \
 	-readfile OUTPUTS_SECTION_FROM_FILE generated/output_channels.ini \
 	-readfile DATALOG_SECTION_FROM_FILE generated/data_logs.ini \
-	-readfile LIVE_DATA_MENU_FROM_FILE generated/fancy_menu.ini \
-	-readfile LIVE_DATA_PANELS_FROM_FILE generated/fancy_content.ini \
 	-triggerInputFolder ../unit_tests \
-	-with_c_defines false \
 	-field_lookup_file generated/value_lookup_generated.cpp generated/value_lookup_generated.md \
-	-java_destination ../java_console/models/src/main/java/com/rusefi/config/generated/Fields.java \
+	-java_destination ../java_console/generated/src/main/java/com/rusefi/config/generated/Fields.java \
 	-initialize_to_zero false \
-	-signature tunerstudio/generated/signature_${SHORT_BOARDNAME}.txt \
-	-signature_destination generated/signature_${SHORT_BOARDNAME}.h \
+	-branch "$BUILD_NAME" \
 	-ts_template ./tunerstudio/tunerstudio.template.ini \
 	-ts_output_name ./tunerstudio/generated/${INI} \
 	-board ${BOARD_DIR} \
+	-boardName ${SHORT_BOARDNAME} \
 	-prepend generated/total_live_data_generated.h \
-	-prepend integration/rusefi_config_shared.txt \
+	-prepend integration/fome_config_shared.txt \
 	-prepend ${BOARD_DIR}/prepend.txt \
-	-definition integration/rusefi_config.txt \
+	-definition integration/fome_config.txt \
 	-enumInputFile controllers/algo/engine_types.h \
 	-enumInputFile controllers/algo/rusefi_enums.h \
 	-enumInputFile controllers/algo/rusefi_hw_enums.h \
 	-c_defines        generated/rusefi_generated.h \
-	-c_destination    generated/engine_configuration_generated_structures.h
+	-c_destination    generated/engine_configuration_generated_structures.h \
+	-makefileDep      .dep/fome_generated.d \
+	${STAMP_FILE:+-stampFile "$STAMP_FILE"}
+
 
 [ $? -eq 0 ] || { echo "ERROR generating TunerStudio config for ${BOARD_DIR}"; exit 1; }
 
-# we generate both versions of the header but only one would be actually included due to conditional compilation see EFI_USE_COMPRESSED_INI_MSD
-# todo: make things consistent by
-# 0) having generated content not in the same folder with the tool generating content?
-# 1) using unique file name for each configuration?
-# 2) leverage consistent caching mechanism so that image is generated only in case of fresh .ini. Laziest approach would be to return exit code from java process above
-#
-hw_layer/mass_storage/create_ini_image.sh            ./tunerstudio/generated/${INI} ./hw_layer/mass_storage/ramdisk_image.h             128 ${SHORT_BOARDNAME} ${BOARD_SPECIFIC_URL}
-hw_layer/mass_storage/create_ini_image_compressed.sh ./tunerstudio/generated/${INI} ./hw_layer/mass_storage/ramdisk_image_compressed.h 1088 ${SHORT_BOARDNAME} ${BOARD_SPECIFIC_URL}
+hw_layer/mass_storage/create_ini_image.sh ./tunerstudio/generated/${INI} ./generated/ramdisk_image.h 1088 ${SHORT_BOARDNAME} ${BOARD_SPECIFIC_URL}
 
 echo "Happy ${SHORT_BOARDNAME}!"
 exit 0

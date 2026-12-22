@@ -15,21 +15,35 @@
 #define TEST_VIRTUAL
 #endif
 
+#if EFI_UNIT_TEST
+#include <functional>
+
+class OutputPin;
+
+// If set, called on every OutputPin::setValue (before the new value is stored), so tests can record
+// output activity without each output type needing its own hook.
+extern std::function<void(OutputPin& pin, bool logicValue)> unitTestOutputPinObserver;
+#endif
+
 /**
  * @brief   Single output pin reference and state
  */
 class OutputPin {
 public:
 	// initializes pin & registers it in pin repository
-	void initPin(const char *msg, brain_pin_e brainPin, pin_output_mode_e outputMode, bool forceInitWithFatalError = false);
+	void
+	initPin(const char* msg, brain_pin_e brainPin, pin_output_mode_e outputMode, bool forceInitWithFatalError = false);
 
 	// same as above, with OM_DEFAULT mode
-	void initPin(const char *msg, brain_pin_e brainPin);
+	void initPin(const char* msg, brain_pin_e brainPin);
 
 	// dissociates pin from this output and un-registers it in pin repository
 	void deInit();
 
 	bool isInitialized() const;
+
+	// Whether this output already drives brainPin in outputMode, or, for an unassigned brainPin, drives nothing
+	bool isConfiguredAs(brain_pin_e brainPin, pin_output_mode_e outputMode) const;
 
 	bool getAndSet(int logicValue);
 	TEST_VIRTUAL void setValue(int logicValue);
@@ -38,10 +52,8 @@ public:
 
 	brain_pin_diag_e getDiag() const;
 
-#if EFI_GPIO_HARDWARE
 	ioportid_t m_port = 0;
 	uint8_t m_pin = 0;
-#endif /* EFI_GPIO_HARDWARE */
 
 #if EFI_UNIT_TEST
 	int unitTestTurnedOnCounter = 0;
@@ -49,20 +61,20 @@ public:
 
 	brain_pin_e m_brainPin = Gpio::Unassigned;
 
-#if (EFI_GPIO_HARDWARE && (BOARD_EXT_GPIOCHIPS > 0))
+#if (BOARD_EXT_GPIOCHIPS > 0)
 	/* used for external pins */
 	bool ext = false;
-#endif /* EFI_GPIO_HARDWARE */
+#endif /* BOARD_EXT_GPIOCHIPS */
 
 	int8_t m_currentLogicValue = INITIAL_PIN_STATE;
 	/**
 	 * we track current pin status so that we do not touch the actual hardware if we want to write new pin bit
-	 * which is same as current pin value. This maybe helps in case of status leds, but maybe it's a total over-engineering
+	 * which is same as current pin value. This maybe helps in case of status leds, but maybe it's a total
+	 * over-engineering
 	 */
 private:
 	// todo: inline this method?
 	void setDefaultPinState(pin_output_mode_e mode);
-	void setOnchipValue(int electricalValue);
 
 	pin_output_mode_e m_mode = OM_DEFAULT;
 };
@@ -73,12 +85,13 @@ private:
 class NamedOutputPin : public virtual OutputPin {
 public:
 	NamedOutputPin();
-	explicit NamedOutputPin(const char *name);
+	explicit NamedOutputPin(const char* name);
+	explicit NamedOutputPin(const char* name, const char* shortName);
 	virtual void setHigh();
 	virtual void setLow();
-	const char *getName() const;
+	const char* getName() const;
 	void setName(const char*);
-	const char *getShortName() const;
+	const char* getShortName() const;
 	/**
 	 * @return true if pin was stopped
 	 */

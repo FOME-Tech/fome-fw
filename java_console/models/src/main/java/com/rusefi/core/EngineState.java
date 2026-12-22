@@ -19,9 +19,6 @@ import static com.devexperts.logging.Logging.getLogging;
  */
 public class EngineState {
     private static final Logging log = getLogging(EngineState.class);
-
-    public static final String PACKING_DELIMITER = ":";
-    public static final Class<EngineState> ENGINE_STATE_CLASS = EngineState.class;
     private final Object lock = new Object();
 
     public void replaceStringValueAction(String key, Consumer<String> callback) {
@@ -57,27 +54,25 @@ public class EngineState {
                 int i = response.indexOf(Logger.END_OF_TIMESTAND_TAG);
                 if (i != -1)
                     response = response.substring(i + Logger.END_OF_TIMESTAND_TAG.length());
-                String copy = response;
                 listener.beforeLine(response);
-                while (!response.isEmpty())
-                    response = handleResponse(response, listener);
-                listener.afterLine(copy);
+                while (!response.isEmpty()) {
+                    response = handleResponse(response);
+                }
             }
         });
 
-        registerStringValueAction(Fields.PROTOCOL_MSG, value -> MessagesCentral.getInstance().postMessage(ENGINE_STATE_CLASS, value));
+        registerStringValueAction(Fields.PROTOCOL_MSG, value -> MessagesCentral.getInstance().postMessage(EngineState.class, value));
     }
 
     /**
      * @param response input string
-     * @param listener obviously
      * @return unused part of the response
      */
-    private String handleResponse(String response, EngineStateListener listener) {
+    private String handleResponse(String response) {
         String originalResponse = response;
         synchronized (lock) {
             for (StringActionPair pair : actions)
-                response = handleStringActionPair(response, pair, listener);
+                response = handleStringActionPair(response, pair);
         }
         if (originalResponse.length() == response.length()) {
             log.info("EngineState.unknown: " + response);
@@ -100,16 +95,7 @@ public class EngineState {
         return response;
     }
 
-    public static String skipToken(String string) {
-        int keyEnd = string.indexOf(Fields.LOG_DELIMITER);
-        if (keyEnd == -1) {
-            // discarding invalid line
-            return "";
-        }
-        return string.substring(keyEnd + Fields.LOG_DELIMITER.length());
-    }
-
-    public static String handleStringActionPair(String response, StringActionPair pair, EngineStateListener listener) {
+    public static String handleStringActionPair(String response, StringActionPair pair) {
         if (startWithIgnoreCase(response, pair.prefix)) {
             String key = pair.first;
             int beginIndex = key.length() + 1;
@@ -119,8 +105,6 @@ public class EngineState {
 
             String strValue = response.substring(beginIndex, endIndex);
             pair.second.accept(strValue);
-            if (listener != null)
-                listener.onKeyValue(key, strValue);
 
             response = response.substring(endIndex);
             if (!response.isEmpty())
@@ -190,21 +174,10 @@ public class EngineState {
 
     public interface EngineStateListener {
         void beforeLine(String fullLine);
-
-        void onKeyValue(String key, String value);
-
-        void afterLine(String fullLine);
     }
 
     public static class EngineStateListenerImpl implements EngineStateListener {
         public void beforeLine(String fullLine) {
-        }
-
-        @Override
-        public void onKeyValue(String key, String value) {
-        }
-
-        public void afterLine(String fullLine) {
         }
     }
 }

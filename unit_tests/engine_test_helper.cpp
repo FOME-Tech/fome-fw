@@ -11,32 +11,27 @@
 #include "speed_density.h"
 #include "fuel_math.h"
 #include "accel_enrichment.h"
-#include "advance_map.h"
 #include "logicdata.h"
 #include "hardware.h"
+#include "config_steps.h"
+#include "init.h"
 
 #if EFI_ENGINE_SNIFFER
 #include "engine_sniffer.h"
 extern WaveChart waveChart;
 #endif /* EFI_ENGINE_SNIFFER */
 
-
-extern int timeNowUs;
 extern WarningCodeState unitTestWarningCodeState;
-extern engine_configuration_s & activeConfiguration;
 extern bool printTriggerDebug;
 extern bool printTriggerTrace;
 extern bool printFuelDebug;
-extern int minCrankingRpm;
 
-EngineTestHelperBase::EngineTestHelperBase(Engine * eng, engine_configuration_s * econfig, persistent_config_s * pers) {
+EngineTestHelperBase::EngineTestHelperBase(Engine* eng, engine_configuration_s* econfig, persistent_config_s* pers) {
 	// todo: make this not a global variable, we need currentTimeProvider interface on engine
-	timeNowUs = 0; 
-	minCrankingRpm = 0;
+	setTimeNowUs(0);
 	EnableToothLogger();
 	if (engine || engineConfiguration || config) {
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault,
-			      "Engine configuration not cleaned up by previous test");
+		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "Engine configuration not cleaned up by previous test");
 	}
 	engine = eng;
 	engineConfiguration = econfig;
@@ -50,18 +45,15 @@ EngineTestHelperBase::~EngineTestHelperBase() {
 }
 
 EngineTestHelper::EngineTestHelper(engine_type_e engineType)
-	: EngineTestHelper(engineType, &emptyCallbackWithConfiguration) {
-}
+	: EngineTestHelper(engineType, &emptyCallbackWithConfiguration) {}
 
 EngineTestHelper::EngineTestHelper(engine_type_e engineType, configuration_callback_t configurationCallback)
-	: EngineTestHelper(engineType, configurationCallback, {}) {
-}
+	: EngineTestHelper(engineType, configurationCallback, {}) {}
 
 EngineTestHelper::EngineTestHelper(engine_type_e engineType, const std::unordered_map<SensorType, float>& sensorValues)
-	: EngineTestHelper(engineType, &emptyCallbackWithConfiguration, sensorValues) {
-}
+	: EngineTestHelper(engineType, &emptyCallbackWithConfiguration, sensorValues) {}
 
-warningBuffer_t *EngineTestHelper::recentWarnings() {
+warningBuffer_t* EngineTestHelper::recentWarnings() {
 	return &unitTestWarningCodeState.recentWarnings;
 }
 
@@ -69,9 +61,11 @@ int EngineTestHelper::getWarningCounter() {
 	return unitTestWarningCodeState.warningCounter;
 }
 
-EngineTestHelper::EngineTestHelper(engine_type_e engineType, configuration_callback_t configurationCallback, const std::unordered_map<SensorType, float>& sensorValues) :
-	EngineTestHelperBase(&engine, &persistentConfig.engineConfiguration, &persistentConfig)
-{
+EngineTestHelper::EngineTestHelper(
+		engine_type_e engineType,
+		configuration_callback_t configurationCallback,
+		const std::unordered_map<SensorType, float>& sensorValues)
+	: EngineTestHelperBase(&engine, &persistentConfig.engineConfiguration, &persistentConfig) {
 	efi::clear(persistentConfig);
 
 	Sensor::setMockValue(SensorType::Clt, 70);
@@ -83,9 +77,11 @@ EngineTestHelper::EngineTestHelper(engine_type_e engineType, configuration_callb
 
 	unitTestWarningCodeState.clear();
 
-	efi::clear(activeConfiguration);
+	// Start from nothing, like the firmware does: no burn applies until startup has finished
+	configStepsReset();
 
 	enginePins.reset();
+	// In case the previous test's teardown didn't run (persistentConfig is empty here, so this releases every pin)
 	enginePins.unregisterPins();
 
 	waveChart.init();
@@ -106,15 +102,20 @@ EngineTestHelper::EngineTestHelper(engine_type_e engineType, configuration_callb
 	initDataStructures();
 
 	resetConfigurationExt(configurationCallback, engineType);
+	engineConfiguration->isMapAveragingEnabled = false;
 
-	validateConfig();
+	memset(mockPinStates, 0, sizeof(mockPinStates));
 
-	enginePins.startPins();
-
+	// Like the firmware: hardware (output pins, ...) first, then engine control, unless the configuration is
+	// obviously broken, in which case startup stops short
+	initHardware();
+	if (!validateConfig()) {
+		return;
+	}
 	commonInitEngineController();
 
 	// this is needed to have valid CLT and IAT.
-//todo: reuse 	initPeriodicEvents() method
+	// todo: reuse 	initPeriodicEvents() method
 	engine.periodicSlowCallback();
 
 	extern bool hasInitGtest;
@@ -124,31 +125,38 @@ EngineTestHelper::EngineTestHelper(engine_type_e engineType, configuration_callb
 
 		mockAirmass = std::make_unique<::testing::NiceMock<MockAirmass>>();
 		engine.mockAirmassModel = mockAirmass.get();
+
+		EXPECT_CALL(*mockAirmass, getAirmass(::testing::_, ::testing::_)).WillRepeatedly(Return(AirmassResult{}));
 	}
 
-	memset(mockPinStates, 0, sizeof(mockPinStates));
-
-	initHardware();
-	rememberCurrentConfiguration();
+	configStepsStartupFinished();
 }
 
 EngineTestHelper::~EngineTestHelper() {
 	// Write history to file
 	extern bool hasInitGtest;
 	if (hasInitGtest) {
-    	std::stringstream filePath;
-    	filePath << "unittest_" << ::testing::UnitTest::GetInstance()->current_test_info()->name() << ".logicdata";
-	    writeEvents(filePath.str().c_str());
+		// Parameterized tests are named "name/index", which isn't a usable file name
+		std::string testName = ::testing::UnitTest::GetInstance()->current_test_info()->name();
+		std::replace(testName.begin(), testName.end(), '/', '_');
+
+		std::stringstream filePath;
+		filePath << "unittest_" << testName << ".logicdata";
+		writeEvents(filePath.str().c_str());
 	}
 
-	// Cleanup
+	// Cleanup: unconfigure everything like a burn to an empty configuration, which also resets the steps' own
+	// records (which pins are held, ADC subscriptions, ...)
 	enginePins.reset();
-	enginePins.unregisterPins();
 	Sensor::resetRegistry();
+
+	efi::clear(persistentConfig);
+	configStepsBeginChange();
+
 	memset(mockPinStates, 0, sizeof(mockPinStates));
 }
 
-void EngineTestHelper::writeEvents(const char *fileName) {
+void EngineTestHelper::writeEvents(const char* fileName) {
 	const auto& events = getCompositeEvents();
 	if (events.size() < 2) {
 		printf("Not enough data for %s\n", fileName);
@@ -187,18 +195,18 @@ void EngineTestHelper::smartFireFall(float delayMs) {
  */
 void EngineTestHelper::firePrimaryTriggerRise() {
 	efitick_t nowNt = getTimeNowNt();
-	LogTriggerTooth(SHAFT_PRIMARY_RISING, nowNt);
+	LogPrimaryTriggerTooth(nowNt, true);
 	handleShaftSignal(0, true, nowNt);
 }
 
 void EngineTestHelper::firePrimaryTriggerFall() {
 	efitick_t nowNt = getTimeNowNt();
-	LogTriggerTooth(SHAFT_PRIMARY_FALLING, nowNt);
+	LogPrimaryTriggerTooth(nowNt, true);
 	handleShaftSignal(0, false, nowNt);
 }
 
 void EngineTestHelper::fireTriggerEventsWithDuration(float durationMs) {
-	fireTriggerEvents2(/*count*/1, durationMs);
+	fireTriggerEvents2(/*count*/ 1, durationMs);
 }
 
 /**
@@ -221,12 +229,12 @@ void EngineTestHelper::smartFireTriggerEvents2(int count, float durationMs) {
 }
 
 void EngineTestHelper::clearQueue() {
-	engine.executor.executeAll(99999999); // this is needed to clear 'isScheduled' flag
-	ASSERT_EQ( 0,  engine.executor.size()) << "Failed to clearQueue";
+	engine.scheduler.executeAll(99999999); // this is needed to clear 'isScheduled' flag
+	ASSERT_EQ(0, engine.scheduler.size()) << "Failed to clearQueue";
 }
 
 int EngineTestHelper::executeActions() {
-	return engine.executor.executeAll(timeNowUs);
+	return engine.scheduler.executeAll(getTimeNowUs());
 }
 
 void EngineTestHelper::moveTimeForwardMs(float deltaTimeMs) {
@@ -241,7 +249,7 @@ void EngineTestHelper::moveTimeForwardUs(int deltaTimeUs) {
 	if (printTriggerDebug || printFuelDebug) {
 		printf("moveTimeForwardUs %.1fms\r\n", deltaTimeUs / 1000.0);
 	}
-	timeNowUs += deltaTimeUs;
+	advanceTimeUs(deltaTimeUs);
 }
 
 void EngineTestHelper::moveTimeForwardAndInvokeEventsSec(int deltaTimeSeconds) {
@@ -255,12 +263,12 @@ void EngineTestHelper::moveTimeForwardAndInvokeEventsUs(int deltaTimeUs) {
 	if (printTriggerDebug || printFuelDebug) {
 		printf("moveTimeForwardAndInvokeEventsUs %.1fms\r\n", deltaTimeUs / 1000.0);
 	}
-	setTimeAndInvokeEventsUs(timeNowUs + deltaTimeUs);
+	setTimeAndInvokeEventsUs(getTimeNowUs() + deltaTimeUs);
 }
 
 void EngineTestHelper::setTimeAndInvokeEventsUs(int targetTime) {
 	while (true) {
-		scheduling_s* nextScheduledEvent = engine.executor.getHead();
+		scheduling_s* nextScheduledEvent = engine.scheduler.getHead();
 		if (nextScheduledEvent == nullptr) {
 			// nothing pending - we are done here
 			break;
@@ -270,69 +278,45 @@ void EngineTestHelper::setTimeAndInvokeEventsUs(int targetTime) {
 			// next event is too far in the future
 			break;
 		}
-		timeNowUs = nextEventTime;
-		engine.executor.executeAll(timeNowUs);
+		setTimeNowUs(nextEventTime);
+		engine.scheduler.executeAll(getTimeNowUs());
 	}
 
-	timeNowUs = targetTime;
-}
-
-efitimeus_t EngineTestHelper::getTimeNowUs() {
-	return timeNowUs;
+	setTimeNowUs(targetTime);
 }
 
 void EngineTestHelper::fireTriggerEvents(int count) {
 	fireTriggerEvents2(count, 5); // 5ms
 }
 
-void EngineTestHelper::assertInjectorUpEvent(const char *msg, int eventIndex, efitimeus_t momentX, long injectorIndex) {
-	InjectionEvent *event = &engine.injectionEvents.elements[injectorIndex];
-	assertEvent(msg, eventIndex, (void*)turnInjectionPinHigh, momentX, event);
-}
-
-void EngineTestHelper::assertInjectorDownEvent(const char *msg, int eventIndex, efitimeus_t momentX, long injectorIndex) {
-	InjectionEvent *event = &engine.injectionEvents.elements[injectorIndex];
-	assertEvent(msg, eventIndex, (void*)turnInjectionPinLow, momentX, event);
-}
-
-scheduling_s * EngineTestHelper::assertEvent5(const char *msg, int index, void *callback, efitimeus_t expectedTimestamp) {
-	TestExecutor *executor = &engine.executor;
+scheduling_s*
+EngineTestHelper::assertEvent5(const char* msg, int index, void* callback, efitimeus_t expectedTimestamp) {
+	TestExecutor* executor = &engine.scheduler;
 	EXPECT_TRUE(executor->size() > index) << msg << " valid index";
-	scheduling_s *event = executor->getForUnitTest(index);
-	assertEqualsM4(msg, " callback up/down", (void*)event->action.getCallback() == (void*) callback, 1);
+	scheduling_s* event = executor->getForUnitTest(index);
+	EXPECT_NEAR_M4((void*)event->action.getCallback() == (void*)callback, 1) << msg << " callback up/down";
 	efitimeus_t start = getTimeNowUs();
-	assertEqualsM4(msg, " timestamp", expectedTimestamp, event->momentX - start);
+	EXPECT_NEAR_M4(expectedTimestamp, event->momentX - start) << msg << " timestamp";
 	return event;
 }
 
-const AngleBasedEvent * EngineTestHelper::assertTriggerEvent(const char *msg,
-		int index, AngleBasedEvent *expected,
-		void *callback,
-		angle_t enginePhase) {
+const AngleBasedEvent* EngineTestHelper::assertTriggerEvent(
+		const char* msg, int index, AngleBasedEvent* expected, void* callback, angle_t enginePhase) {
 	auto event = engine.module<TriggerScheduler>()->getElementAtIndexForUnitTest(index);
 
 	if (callback) {
-		assertEqualsM4(msg, " callback up/down", (void*)event->action.getCallback() == (void*) callback, 1);
+		EXPECT_NEAR_M4((void*)event->action.getCallback() == (void*)callback, 1) << msg << " callback up/down";
 	}
 
-	assertEqualsM4(msg, " angle", enginePhase, event->enginePhase);
+	EXPECT_NEAR_M4(enginePhase, event->eventPhase.angle) << msg << " angle";
 	return event;
 }
 
-scheduling_s * EngineTestHelper::assertScheduling(const char *msg, int index, scheduling_s *expected, void *callback, efitimeus_t expectedTimestamp) {
-	scheduling_s * actual = assertEvent5(msg, index, callback, expectedTimestamp);
+scheduling_s* EngineTestHelper::assertScheduling(
+		const char* msg, int index, scheduling_s* expected, void* callback, efitimeus_t expectedTimestamp) {
+	scheduling_s* actual = assertEvent5(msg, index, callback, expectedTimestamp);
 	return actual;
 }
-
-void EngineTestHelper::assertEvent(const char *msg, int index, void *callback, efitimeus_t momentX, InjectionEvent *expectedEvent) {
-	scheduling_s *event = assertEvent5(msg, index, callback, momentX);
-
-	InjectionEvent *actualEvent = (InjectionEvent *)event->action.getArgument();
-
-	assertEqualsLM(msg, (uintptr_t)expectedEvent->outputs[0], (uintptr_t)actualEvent->outputs[0]);
-// but this would not work	assertEqualsLM(msg, expectedPair, (long)eventPair);
-}
-
 
 void EngineTestHelper::applyTriggerWaveform() {
 	engine.updateTriggerWaveform();
@@ -340,15 +324,53 @@ void EngineTestHelper::applyTriggerWaveform() {
 	incrementGlobalConfigurationVersion();
 }
 
-// todo: open question if this is worth a helper method or should be inlined?
-void EngineTestHelper::assertRpm(int expectedRpm, const char *msg) {
-	EXPECT_EQ(expectedRpm, Sensor::getOrZero(SensorType::Rpm)) << msg;
+void setCylinderCount(int cylinderCount) {
+	// There is no cylinder count config field - the firmware derives it from the firing order.
+	// Pick a canonical firing order of the requested length so both stay consistent, then refresh
+	// the cached count directly (tests don't necessarily run a full prepareOutputSignals() cycle).
+	firing_order_e firingOrder;
+	switch (cylinderCount) {
+		case 1:
+			firingOrder = FO_1;
+			break;
+		case 2:
+			firingOrder = FO_1_2;
+			break;
+		case 3:
+			firingOrder = FO_1_2_3;
+			break;
+		case 4:
+			firingOrder = FO_1_3_4_2;
+			break;
+		case 5:
+			firingOrder = FO_1_2_4_5_3;
+			break;
+		case 6:
+			firingOrder = FO_1_5_3_6_2_4;
+			break;
+		case 8:
+			firingOrder = FO_1_8_4_3_6_5_7_2;
+			break;
+		case 9:
+			firingOrder = FO_1_2_3_4_5_6_7_8_9;
+			break;
+		case 10:
+			firingOrder = FO_1_10_9_4_3_6_5_8_7_2;
+			break;
+		case 12:
+			firingOrder = FO_1_7_5_11_3_9_6_12_2_8_4_10;
+			break;
+		default:
+			throw std::logic_error("setCylinderCount: no canonical firing order for that count");
+	}
+
+	engineConfiguration->firingOrder = firingOrder;
+	engine->engineState.cylinderCount = cylinderCount;
 }
 
-void setupSimpleTestEngineWithMaf(EngineTestHelper *eth, injection_mode_e injectionMode,
-		trigger_type_e trigger) {
+void setupSimpleTestEngineWithMaf(EngineTestHelper* eth, injection_mode_e injectionMode, trigger_type_e trigger) {
 	engineConfiguration->isIgnitionEnabled = false; // let's focus on injection
-	engineConfiguration->cylindersCount = 4;
+	setCylinderCount(4);
 	// a bit of flexibility - the mode may be changed by some tests
 	engineConfiguration->injectionMode = injectionMode;
 	// set cranking mode (it's used by getCurrentInjectionMode())
@@ -359,28 +381,18 @@ void setupSimpleTestEngineWithMaf(EngineTestHelper *eth, injection_mode_e inject
 	// this is needed to update injectorLag
 	engine->updateSlowSensors();
 
-	ASSERT_EQ( 0,  engine->triggerCentral.isTriggerConfigChanged()) << "trigger #1";
+	ASSERT_EQ(0, engine->triggerCentral.isTriggerConfigChanged()) << "trigger #1";
 	eth->setTriggerType(trigger);
 }
 
 void EngineTestHelper::setTriggerType(trigger_type_e trigger) {
 	engineConfiguration->trigger.type = trigger;
 	incrementGlobalConfigurationVersion();
-	ASSERT_EQ( 1, engine.triggerCentral.isTriggerConfigChanged()) << "trigger #2";
+	ASSERT_EQ(1, engine.triggerCentral.isTriggerConfigChanged()) << "trigger #2";
 	applyTriggerWaveform();
 }
 
-void EngineTestHelper::executeUntil(int timeUs) {
-	scheduling_s *head;
-	while ((head = engine.executor.getHead()) != nullptr) {
-		if (head->momentX > timeUs) {
-			break;
-		}
-		setTimeAndInvokeEventsUs(head->momentX);
-	}
-}
-
-void setupSimpleTestEngineWithMafAndTT_ONE_trigger(EngineTestHelper *eth, injection_mode_e injectionMode) {
+void setupSimpleTestEngineWithMafAndTT_ONE_trigger(EngineTestHelper* eth, injection_mode_e injectionMode) {
 	setCamOperationMode();
 	setupSimpleTestEngineWithMaf(eth, injectionMode, trigger_type_e::TT_ONE);
 }

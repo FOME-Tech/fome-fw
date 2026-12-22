@@ -10,13 +10,11 @@
 
 #include "scheduler.h"
 #include "stored_value_sensor.h"
-#include "timer.h"
+#include "efi_timer.h"
 #include "rpm_calculator_api.h"
 #include "trigger_decoder.h"
 
-// we use this value in case of noise on trigger input lines
-#define NOISY_RPM -1
-#define UNREALISTIC_RPM 30000
+#define MAX_ALLOWED_RPM 30000
 
 typedef enum {
 	/**
@@ -76,7 +74,7 @@ public:
 	/**
 	 * Should be called on every trigger event when the engine is just starting to spin up.
 	 */
-	void setSpinningUp(efitick_t nowNt );
+	void setSpinningUp(efitick_t nowNt);
 	/**
 	 * Called if the synchronization is lost due to a trigger timeout.
 	 */
@@ -92,19 +90,20 @@ public:
 	 * This method is invoked once per engine cycle right after we calculate new RPM value
 	 */
 	void onNewEngineCycle();
-	uint32_t getRevolutionCounterM(void) const;
+	uint32_t getRevolutionCounterM() const;
 	void setRpmValue(float value);
 	/**
 	 * The same as setRpmValue() but without state change.
 	 * We need this to be public because of calling rpmState->assignRpmValue() from rpmShaftPositionCallback()
 	 */
 	void assignRpmValue(float value);
-	uint32_t getRevolutionCounterSinceStart(void) const;
-	/**
-	 * RPM rate of change between current RPM and RPM measured during previous engine cycle
-	 * see also SC_RPM_ACCEL
-	 */
-	float getRpmAcceleration() const;
+	uint32_t getRevolutionCounterSinceStart() const;
+
+	void storeInstantRpm(bool useInstantRpm, float rpm, efitick_t timestamp);
+
+	SensorResult getRate() const override {
+		return rpmRate;
+	}
 
 	// Get elapsed time since the engine transitioned to the running state.
 	float getSecondsSinceEngineStart(efitick_t nowNt) const;
@@ -139,12 +138,7 @@ private:
 	 * At this point all this is performance optimization?
 	 * Open question is when do we need it for performance reasons.
 	 */
-	 float cachedRpmValue = 0;
-
-	/**
-	 * Should be called once we've realized engine is not spinning any more.
-	 */
-	void setStopped();
+	float cachedRpmValue = 0;
 
 	/**
 	 * This counter is incremented with each revolution of one of the shafts. Could be
@@ -165,18 +159,24 @@ private:
 	bool isSpinning = false;
 
 	Timer engineStartTimer;
+
+	// Last RPM for purposes of calculating rpmRate while in "always instant RPM" mode
+	float m_lastRpm = 0;
+
+	Timer m_instantRpmDeltaTimer;
+
+	float m_instantRpm = 0;
+	efitick_t m_lastInstantRpmTime;
 };
 
-#define isValidRpm(rpm) ((rpm) > 0 && (rpm) < UNREALISTIC_RPM)
+void rpmShaftPositionCallback(uint32_t trgEventIndex, const EnginePhaseInfo& phaseInfo);
 
-void rpmShaftPositionCallback(trigger_event_e ckpSignalType, uint32_t trgEventIndex, efitick_t edgeTimestamp);
-
-void tdcMarkCallback(
-		uint32_t trgEventIndex, efitick_t edgeTimestamp);
+void tdcMarkCallback(uint32_t trgEventIndex, efitick_t edgeTimestamp);
 
 operation_mode_e lookupOperationMode();
 
 #define getRevolutionCounter() (engine->rpmCalculator.getRevolutionCounterM())
 
-efitick_t scheduleByAngle(scheduling_s *timer, efitick_t edgeTimestamp, angle_t angle, action_s action);
-
+// When the engine will have turned this far past edgeTimestamp, at the current speed
+efitick_t getTimeAfterAngle(efitick_t edgeTimestamp, angle_t angle);
+efitick_t scheduleByAngle(scheduling_s* timer, efitick_t edgeTimestamp, angle_t angle, action_s action);

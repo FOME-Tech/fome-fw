@@ -13,6 +13,7 @@ public:
 	MOCK_METHOD(float, getSmallPulseFlowRate, (), (const, override));
 	MOCK_METHOD(float, getSmallPulseBreakPoint, (), (const, override));
 	MOCK_METHOD(InjectorNonlinearMode, getNonlinearMode, (), (const, override));
+	MOCK_METHOD(float, getMinimumPulse, (), (const, override));
 };
 
 TEST(InjectorModel, Prepare) {
@@ -29,16 +30,19 @@ TEST(InjectorModel, Prepare) {
 TEST(InjectorModel, getInjectionDuration) {
 	StrictMock<MockInjectorModel> dut;
 
-	EXPECT_CALL(dut, getDeadtime())
-		.WillOnce(Return(2.0f));
-	EXPECT_CALL(dut, getInjectorFlowRatio())
-		.WillOnce(Return(1.0f));
-	EXPECT_CALL(dut, getBaseFlowRate())
-		.WillOnce(Return(4.8f)); // 400cc/min
-	EXPECT_CALL(dut, getNonlinearMode())
-		.WillRepeatedly(Return(INJ_None));
+	EXPECT_CALL(dut, getDeadtime()).WillOnce(Return(2.0f));
+	EXPECT_CALL(dut, getInjectorFlowRatio()).WillOnce(Return(1.0f));
+	EXPECT_CALL(dut, getBaseFlowRate()).WillOnce(Return(4.8f)); // 400cc/min
+	EXPECT_CALL(dut, getNonlinearMode()).WillRepeatedly(Return(INJ_None));
+	EXPECT_CALL(dut, getMinimumPulse()).WillRepeatedly(Return(1.0f));
 
 	dut.prepare();
+
+	// Zero mass -> zero pulse
+	EXPECT_EQ(dut.getInjectionDuration(0), 0);
+
+	// Less than threshold -> increased to minimum pulse + deadtime
+	EXPECT_NEAR(dut.getInjectionDuration(0.001f), 1.0f + 2.0f, EPS4D);
 
 	EXPECT_NEAR(dut.getInjectionDuration(0.01f), 10 / 4.8f + 2.0f, EPS4D);
 	EXPECT_NEAR(dut.getInjectionDuration(0.02f), 20 / 4.8f + 2.0f, EPS4D);
@@ -47,14 +51,11 @@ TEST(InjectorModel, getInjectionDuration) {
 TEST(InjectorModel, getInjectionDurationWithFlowRatio) {
 	StrictMock<MockInjectorModel> dut;
 
-	EXPECT_CALL(dut, getDeadtime())
-		.WillOnce(Return(2.0f));
-	EXPECT_CALL(dut, getInjectorFlowRatio())
-		.WillOnce(Return(1.1f));
-	EXPECT_CALL(dut, getBaseFlowRate())
-		.WillOnce(Return(4.8f)); // 400cc/min
-	EXPECT_CALL(dut, getNonlinearMode())
-		.WillRepeatedly(Return(INJ_None));
+	EXPECT_CALL(dut, getDeadtime()).WillOnce(Return(2.0f));
+	EXPECT_CALL(dut, getInjectorFlowRatio()).WillOnce(Return(1.1f));
+	EXPECT_CALL(dut, getBaseFlowRate()).WillOnce(Return(4.8f)); // 400cc/min
+	EXPECT_CALL(dut, getNonlinearMode()).WillRepeatedly(Return(INJ_None));
+	EXPECT_CALL(dut, getMinimumPulse()).WillRepeatedly(Return(0));
 
 	dut.prepare();
 
@@ -65,20 +66,14 @@ TEST(InjectorModel, getInjectionDurationWithFlowRatio) {
 TEST(InjectorModel, nonLinearFordMode) {
 	StrictMock<MockInjectorModel> dut;
 
-	EXPECT_CALL(dut, getDeadtime())
-		.WillOnce(Return(0));
-	EXPECT_CALL(dut, getInjectorFlowRatio())
-		.WillOnce(Return(1.0f));
+	EXPECT_CALL(dut, getDeadtime()).WillOnce(Return(0));
+	EXPECT_CALL(dut, getInjectorFlowRatio()).WillOnce(Return(1.0f));
 
 	// 2005 F150 injectors
-	EXPECT_CALL(dut, getBaseFlowRate())
-		.WillRepeatedly(Return(2.979f));
-	EXPECT_CALL(dut, getSmallPulseFlowRate())
-		.WillRepeatedly(Return(3.562f));
-	EXPECT_CALL(dut, getSmallPulseBreakPoint())
-		.WillRepeatedly(Return(0.00627f));
-	EXPECT_CALL(dut, getNonlinearMode())
-		.WillRepeatedly(Return(INJ_FordModel));
+	EXPECT_CALL(dut, getBaseFlowRate()).WillRepeatedly(Return(2.979f));
+	EXPECT_CALL(dut, getSmallPulseFlowRate()).WillRepeatedly(Return(3.562f));
+	EXPECT_CALL(dut, getSmallPulseBreakPoint()).WillRepeatedly(Return(0.00627f));
+	EXPECT_CALL(dut, getNonlinearMode()).WillRepeatedly(Return(INJ_FordModel));
 
 	dut.prepare();
 
@@ -117,12 +112,12 @@ TEST(InjectorModel, nonlinearPolynomial) {
 
 	// expect return of the original value, plus polynomial f(x)
 	EXPECT_NEAR(dut.correctInjectionPolynomial(-3), -3 + -13532, EPS4D);
-	EXPECT_NEAR(dut.correctInjectionPolynomial(-2), -2 +   -711, EPS4D);
-	EXPECT_NEAR(dut.correctInjectionPolynomial(-1), -1 +     -4, EPS4D);
-	EXPECT_NEAR(dut.correctInjectionPolynomial(0),   0 +      1, EPS4D);
-	EXPECT_NEAR(dut.correctInjectionPolynomial(1),   1 +     36, EPS4D);
-	EXPECT_NEAR(dut.correctInjectionPolynomial(2),   2 +   1793, EPS4D);
-	EXPECT_NEAR(dut.correctInjectionPolynomial(3),   3 +  24604, EPS4D);
+	EXPECT_NEAR(dut.correctInjectionPolynomial(-2), -2 + -711, EPS4D);
+	EXPECT_NEAR(dut.correctInjectionPolynomial(-1), -1 + -4, EPS4D);
+	EXPECT_NEAR(dut.correctInjectionPolynomial(0), 0 + 1, EPS4D);
+	EXPECT_NEAR(dut.correctInjectionPolynomial(1), 1 + 36, EPS4D);
+	EXPECT_NEAR(dut.correctInjectionPolynomial(2), 2 + 1793, EPS4D);
+	EXPECT_NEAR(dut.correctInjectionPolynomial(3), 3 + 24604, EPS4D);
 
 	// Check that the disable threshold works
 	EXPECT_NE(dut.correctInjectionPolynomial(9.9f), 9.9f);
@@ -155,14 +150,9 @@ struct TesterGetRailPressure : public InjectorModelPrimary {
 	MOCK_METHOD(expected<float>, getFuelDifferentialPressure, (), (const, override));
 };
 
-class FlowRateFixture : public ::testing::TestWithParam<float> {
-};
+class FlowRateFixture : public ::testing::TestWithParam<float> {};
 
-INSTANTIATE_TEST_SUITE_P(
-	InjectorModel,
-	FlowRateFixture,
-	::testing::Values(0.1f, 0.5f, 1.0f, 2.0f, 10.0f)
-);
+INSTANTIATE_TEST_SUITE_P(InjectorModel, FlowRateFixture, ::testing::Values(0.1f, 0.5f, 1.0f, 2.0f, 10.0f));
 
 TEST_P(FlowRateFixture, PressureRatio) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
@@ -298,12 +288,12 @@ TEST(InjectorModel, FailedPressureSensor) {
 	// Reference pressure is 350kpa
 	engineConfiguration->injectorCompensationMode = ICM_SensedRailPressure;
 
-	// Sensor is broken!
-	// We have to register a broken sensor because the fuel pressure comp system
-	// has different logic for missing sensor
-	MockSensor ms(SensorType::FuelPressureInjector);
-	ms.invalidate();
-	ms.Register();
+	// Sensor is broken! Present but failed, which the fuel pressure comp system handles
+	// differently from a missing sensor. Injector pressure is a proxy for the low pressure
+	// sensor (injectorPressureType), so that's the one that fails.
+	ASSERT_EQ(IPT_Low, engineConfiguration->injectorPressureType);
+	Sensor::setInvalidMockValue(SensorType::FuelPressureLow);
+	ASSERT_TRUE(Sensor::hasSensor(SensorType::FuelPressureInjector));
 
 	EXPECT_EQ(1.0f, dut.getInjectorFlowRatio());
 }

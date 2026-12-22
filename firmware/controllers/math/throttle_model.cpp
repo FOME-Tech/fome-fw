@@ -2,10 +2,15 @@
 
 #include "throttle_model.h"
 
-#include "fuel_math.h"
+#include "speed_density_base.h"
 
-static const float pressureRatioCorrectionBins[] =   { 0.53125, 0.546875, 0.5625, 0.578125, 0.59375, 0.609375, 0.625, 0.640625, 0.65625, 0.671875, 0.6875, 0.703125, 0.71875, 0.734375, 0.750, 0.765625, 0.78125, 0.796875, 0.8125, 0.828125, 0.84375, 0.859375, 0.875, 0.890625, 0.90625, 0.921875, 0.9375, 0.953125 };
-static const float pressureRatioCorrectionValues[] = {       1,   0.9993, 0.998,  0.995,    0.991,   0.986,    0.979, 0.972,    0.963,   0.953,    0.942,  0.930,    0.916,   0.901,    0.884, 0.866,    0.845,   0.824,    0.800,  0.774,    0.745,   0.714,    0.679, 0.642,    0.600,   0.553,    0.449,  0.449    };
+static const float pressureRatioCorrectionBins[] = {
+		0.53125, 0.546875, 0.5625,	0.578125, 0.59375, 0.609375, 0.625,	  0.640625, 0.65625, 0.671875,
+		0.6875,	 0.703125, 0.71875, 0.734375, 0.750,   0.765625, 0.78125, 0.796875, 0.8125,	 0.828125,
+		0.84375, 0.859375, 0.875,	0.890625, 0.90625, 0.921875, 0.9375,  0.953125};
+static const float pressureRatioCorrectionValues[] = {
+		1,	   0.9993, 0.998, 0.995, 0.991, 0.986, 0.979, 0.972, 0.963, 0.953, 0.942, 0.930, 0.916, 0.901,
+		0.884, 0.866,  0.845, 0.824, 0.800, 0.774, 0.745, 0.714, 0.679, 0.642, 0.600, 0.553, 0.449, 0.449};
 static float pressureRatioFlowCorrection(float pr) {
 	if (pr < 0.531) {
 		return 1.0;
@@ -48,9 +53,7 @@ public:
 	InverseFlowSolver(const ThrottleModelBase* model, float target, float pressureRatio, float p_up, float iat)
 		: m_model(*model)
 		, m_flowCorrection(flowCorrections(pressureRatio, p_up, iat))
-		, m_target(target)
-	{
-	}
+		, m_target(target) {}
 
 private:
 	const ThrottleModelBase& m_model;
@@ -87,20 +90,30 @@ float ThrottleModelBase::throttlePositionForFlow(float flow, float pressureRatio
 	return solver.solve(50, 0.1).value_or(0);
 }
 
-float ThrottleModelBase::estimateThrottleFlow(float tip, float tps, float map, float iat) {
+// Pressure ratio at which the throttle effectively stops being the flow restriction - matches the
+// clamp in pressureRatioFlowCorrection above. Beyond it the engine, not the throttle, limits flow.
+static constexpr float crossoverPr = 0.95f;
+
+float ThrottleModelBase::crossoverAngle(float tip, float iat) const {
 	// How much flow would the engine pull at 0.95 PR?
 	// The throttle won't flow much more than this in any scenario, even if the throttle could move more flow.
-	constexpr float crossoverPr = 0.95f;
 	float p95Flow = maxEngineFlow(tip * crossoverPr);
 
-	// What throttle position gives us that flow at 0.95 PR?
-	float throttleAngle95Pr = throttlePositionForFlow(p95Flow, crossoverPr, tip, iat);
-	throttleModelCrossoverAngle = throttleAngle95Pr;
+	// What throttle position gives us that flow at 0.95 PR? Above it the engine is the restriction.
+	return throttlePositionForFlow(p95Flow, crossoverPr, tip, iat);
+}
+
+float ThrottleModelBase::estimateThrottleFlow(float tip, float tps, float map, float iat) {
+	float throttleAngle95Pr = crossoverAngle(tip, iat);
+	m_crossoverAngle = throttleAngle95Pr;
 
 	bool useWotModel = tps > throttleAngle95Pr;
-	throttleUseWotModel = useWotModel;
+	m_useWotModel = useWotModel;
 
 	if (useWotModel) {
+		// Engine flow at the crossover (0.95 PR) point - the throttle-flow-limited end of the blend.
+		float p95Flow = maxEngineFlow(tip * crossoverPr);
+
 		// Maximum flow if the throttle was removed
 		float maximumPossibleFlow = maxEngineFlow(tip);
 
@@ -120,10 +133,9 @@ expected<float> ThrottleModelBase::estimateThrottleFlow(float map, float tps) {
 	// Use TIP sensor
 	// or use Baro sensor if no TIP
 	// or use 101.325kPa (std atmosphere) if no Baro
-	// TODO: have a real TIP sensor
-	auto tip = 	Sensor::hasSensor(SensorType::ThrottleInletPressure) ? Sensor::get(SensorType::ThrottleInletPressure) :
-				Sensor::hasSensor(SensorType::BarometricPressure) ? Sensor::get(SensorType::BarometricPressure) :
-				SensorResult(101.325f);
+	auto tip = Sensor::hasSensor(SensorType::ThrottleInletPressure) ? Sensor::get(SensorType::ThrottleInletPressure)
+			 : Sensor::hasSensor(SensorType::BarometricPressure)	? Sensor::get(SensorType::BarometricPressure)
+																	: SensorResult(101.325f);
 
 	if (!tip || !iat) {
 		return unexpected;
@@ -133,7 +145,8 @@ expected<float> ThrottleModelBase::estimateThrottleFlow(float map, float tps) {
 }
 
 void ThrottleModelBase::onSlowCallback() {
-	throttleEstimatedFlow = estimateThrottleFlow(Sensor::getOrZero(SensorType::Map), Sensor::getOrZero(SensorType::Tps1)).value_or(0);
+	m_flowEstimate =
+			estimateThrottleFlow(Sensor::getOrZero(SensorType::Map), Sensor::getOrZero(SensorType::Tps1)).value_or(0);
 }
 
 float ThrottleModel::effectiveArea(float tps) const {
@@ -141,5 +154,22 @@ float ThrottleModel::effectiveArea(float tps) const {
 }
 
 float ThrottleModel::maxEngineFlow(float map) const {
-	return getMaxAirflowAtMap(map);
+	float rpm = Sensor::getOrZero(SensorType::Rpm);
+
+	float tChargeK = engine->engineState.sd.tChargeK;
+	if (std::isnan(tChargeK)) {
+		// No charge temperature yet (e.g. before first CLT reading)
+		return 0;
+	}
+
+	// The throttle model only needs a ceiling on how much air the engine could pump
+	// if the throttle weren't restricting. Assume 100% VE rather than reading the VE
+	// table, which may be untuned (e.g. in MAF fuel mode) and isn't trustworthy here.
+	mass_t cycleAir = idealGasLaw(engineConfiguration->displacement, map, tChargeK);
+
+	// 4-stroke engines only induct on half of crank revolutions
+	float massPerCycle = engineConfiguration->twoStroke ? cycleAir : cycleAir / 2;
+
+	// g/cycle -> g/s
+	return massPerCycle * rpm / 60;
 }

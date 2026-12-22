@@ -10,23 +10,23 @@
 #include "scheduler.h"
 #include "event_queue.h"
 
-class TestExecutor : public ExecutorInterface {
+class TestExecutor : public Scheduler {
 public:
 	~TestExecutor();
 
-	void scheduleByTimestamp(const char *msg, scheduling_s *scheduling, efitimeus_t timeUs, action_s action) override;
-	void scheduleByTimestampNt(const char *msg, scheduling_s *scheduling, efitick_t timeNt, action_s action) override;
-	void scheduleForLater(const char *msg, scheduling_s *scheduling, int delayUs, action_s action) override;
+	bool schedule(const char* msg, scheduling_s* scheduling, efitick_t timeNt, action_s action) override;
+	bool scheduleTogether(const char* msg, const TimedAction* actions, size_t count) override;
 	void cancel(scheduling_s* scheduling) override;
 
 	void clear();
 	int executeAll(efitick_t now);
 	int size();
-	scheduling_s * getHead();
-	scheduling_s * getForUnitTest(int index);
+	scheduling_s* getHead();
+	scheduling_s* getForUnitTest(int index);
 
-	void setMockExecutor(ExecutorInterface* exec);
+	void setMockExecutor(Scheduler* exec);
+
 private:
 	EventQueue schedulingQueue;
-	ExecutorInterface* m_mockExecutor = nullptr;
+	Scheduler* m_mockExecutor = nullptr;
 };

@@ -22,18 +22,56 @@ public:
 	virtual float getValue(float xColumn, float yRow) const = 0;
 };
 
+/**
+ * A prepared location in a 3D table, for sampling multiple tables which share axes.
+ *
+ * This uses the same bin lookup and interpolation operation order as interpolate3d.
+ * Keep it local to one calculation so live axis changes are picked up on the next one.
+ */
+template <unsigned TRowCount, unsigned TColumnCount>
+class PreparedTable3DInterpolation {
+public:
+	template <typename TRow, typename TColumn>
+	PreparedTable3DInterpolation(
+			const TRow (&rowBins)[TRowCount],
+			float rowValue,
+			const TColumn (&columnBins)[TColumnCount],
+			float columnValue)
+		: m_row(priv::getBin(rowValue, rowBins))
+		, m_column(priv::getBin(columnValue, columnBins)) {}
+
+	template <typename TValue>
+	float getValue(const TValue (&table)[TRowCount][TColumnCount]) const {
+		float lowerLeft = table[m_row.Idx][m_column.Idx];
+		float upperLeft = table[m_row.Idx + 1][m_column.Idx];
+		float lowerRight = table[m_row.Idx][m_column.Idx + 1];
+		float upperRight = table[m_row.Idx + 1][m_column.Idx + 1];
+
+		float left = priv::linterp(lowerLeft, upperLeft, m_row.Frac);
+		float right = priv::linterp(lowerRight, upperRight, m_row.Frac);
+
+		return priv::linterp(left, right, m_column.Frac);
+	}
+
+private:
+	priv::BinResult m_row;
+	priv::BinResult m_column;
+};
 
 /**
  * this helper class brings together 3D table with two 2D axis curves
  */
-template<int TColNum, int TRowNum, typename TValue, typename TColumn, typename TRow>
+template <int TColNum, int TRowNum, typename TValue, typename TColumn, typename TRow>
 class Map3D : public ValueProvider3D {
 public:
 	template <typename TValueInit, typename TRowInit, typename TColumnInit>
-	void init(TValueInit (&table)[TRowNum][TColNum],
-				  const TRowInit (&rowBins)[TRowNum], const TColumnInit (&columnBins)[TColNum]) {
-		// This splits out here so that we don't need one overload of init per possible combination of table/rows/columns types/dimensions
-		// Overload resolution figures out the correct versions of the functions below to call, some of which have assertions about what's allowed
+	void
+	init(TValueInit (&table)[TRowNum][TColNum],
+		 const TRowInit (&rowBins)[TRowNum],
+		 const TColumnInit (&columnBins)[TColNum]) {
+		// This splits out here so that we don't need one overload of init per possible combination of
+		// table/rows/columns types/dimensions Overload resolution figures out the correct versions of the functions
+		// below to call, some of which have assertions about what's allowed
 		initValues(table);
 		initRows(rowBins);
 		initCols(columnBins);
@@ -45,10 +83,7 @@ public:
 			return 0;
 		}
 
-		return interpolate3d(*m_values,
-								*m_rowBins, yRow * m_rowMult,
-								*m_columnBins, xColumn * m_colMult) *
-			m_valueMult;
+		return interpolate3d(*m_values, *m_rowBins, yRow * m_rowMult, *m_columnBins, xColumn * m_colMult) * m_valueMult;
 	}
 
 	void setAll(TValue value) {
@@ -64,7 +99,7 @@ public:
 private:
 	template <int TMult, int TDiv>
 	void initValues(scaled_channel<TValue, TMult, TDiv> (&table)[TRowNum][TColNum]) {
-		m_values = reinterpret_cast<TValue (*)[TRowNum][TColNum]>(&table);
+		m_values = reinterpret_cast<TValue(*)[TRowNum][TColNum]>(&table);
 		m_valueMult = 1 / efi::ratio<TMult, TDiv>::asFloat();
 	}
 
@@ -75,7 +110,7 @@ private:
 
 	template <int TRowMult, int TRowDiv>
 	void initRows(const scaled_channel<TRow, TRowMult, TRowDiv> (&rowBins)[TRowNum]) {
-		m_rowBins = reinterpret_cast<const TRow (*)[TRowNum]>(&rowBins);
+		m_rowBins = reinterpret_cast<const TRow(*)[TRowNum]>(&rowBins);
 		m_rowMult = efi::ratio<TRowMult, TRowDiv>::asFloat();
 	}
 
@@ -86,7 +121,7 @@ private:
 
 	template <int TColMult, int TColDiv>
 	void initCols(const scaled_channel<TColumn, TColMult, TColDiv> (&columnBins)[TColNum]) {
-		m_columnBins = reinterpret_cast<const TColumn (*)[TColNum]>(&columnBins);
+		m_columnBins = reinterpret_cast<const TColumn(*)[TColNum]>(&columnBins);
 		m_colMult = efi::ratio<TColMult, TColDiv>::asFloat();
 	}
 
@@ -118,22 +153,16 @@ private:
 	float m_valueMult = 1;
 };
 
-typedef Map3D<FUEL_RPM_COUNT, FUEL_LOAD_COUNT, uint8_t, uint16_t, uint16_t> lambda_Map3D_t;
-typedef Map3D<FUEL_RPM_COUNT, FUEL_LOAD_COUNT, uint16_t, uint16_t, uint16_t> fuel_Map3D_t;
-typedef Map3D<BARO_CORR_SIZE, BARO_CORR_SIZE, float, float, float> baroCorr_Map3D_t;
 typedef Map3D<PEDAL_TO_TPS_SIZE, PEDAL_TO_TPS_SIZE, uint8_t, uint8_t, uint8_t> pedal2tps_t;
-typedef Map3D<BOOST_RPM_COUNT, BOOST_LOAD_COUNT, uint8_t, uint8_t, uint8_t> boostOpenLoop_Map3D_t;
-typedef Map3D<BOOST_RPM_COUNT, BOOST_LOAD_COUNT, uint8_t, uint8_t, uint8_t> boostClosedLoop_Map3D_t;
-typedef Map3D<GPPWM_RPM_COUNT, GPPWM_LOAD_COUNT, uint8_t, int16_t, int16_t> gppwm_Map3D_t;
 typedef Map3D<FUEL_RPM_COUNT, FUEL_LOAD_COUNT, uint16_t, uint16_t, uint16_t> mapEstimate_Map3D_t;
 
 /**
  * @param precision for example '0.1' for one digit fractional part. Default to 0.01, two digits.
  */
-template<typename TValue, int TSize>
+template <typename TValue, int TSize>
 void setLinearCurve(TValue (&array)[TSize], float from, float to, float precision = 0.01f) {
 	for (int i = 0; i < TSize; i++) {
-		float value = interpolateMsg("setLinearCurve", 0, from, TSize - 1, to, i);
+		float value = interpolateClamped(0, from, TSize - 1, to, i);
 
 		/**
 		 * rounded values look nicer, also we want to avoid precision mismatch with Tuner Studio
@@ -142,7 +171,7 @@ void setLinearCurve(TValue (&array)[TSize], float from, float to, float precisio
 	}
 }
 
-template<typename TValue, int TSize>
+template <typename TValue, int TSize>
 void setArrayValues(TValue (&array)[TSize], float value) {
 	for (int i = 0; i < TSize; i++) {
 		array[i] = value;
@@ -178,19 +207,20 @@ constexpr void copyTable(TDest (&dest)[N][M], const TDest (&source)[N][M]) {
 	memcpy(dest, source, N * M * sizeof(TDest));
 }
 
-template<typename kType>
+template <typename kType>
 void setRpmBin(kType array[], int size, float idleRpm, float topRpm) {
 	array[0] = idleRpm - 150;
 	int rpmStep = (int)(efiRound((topRpm - idleRpm) / (size - 2), 50) - 150);
-	for (int i = 1; i < size - 1;i++)
+	for (int i = 1; i < size - 1; i++) {
 		array[i] = idleRpm + rpmStep * (i - 1);
+	}
 	array[size - 1] = topRpm;
 }
 
 /**
  * initialize RPM table axis using default RPM range
  */
-template<typename TValue, int TSize>
+template <typename TValue, int TSize>
 void setRpmTableBin(TValue (&array)[TSize]) {
 	setRpmBin(array, TSize, 800, 7000);
 }

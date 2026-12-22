@@ -14,13 +14,13 @@ struct antilag_system_state_s {
 	// offset 0 bit 5
 	bool ALSMaxThrottleIntentCondition : 1 {};
 	// offset 0 bit 6
-	bool isALSSwitchActivated : 1 {};
-	// offset 0 bit 7
 	bool ALSActivatePinState : 1 {};
-	// offset 0 bit 8
+	// offset 0 bit 7
 	bool ALSSwitchCondition : 1 {};
+	// offset 0 bit 8
+	bool unusedBit_0_8 : 1 {};
 	// offset 0 bit 9
-	bool ALSTimerCondition : 1 {};
+	bool unusedBit_0_9 : 1 {};
 	// offset 0 bit 10
 	bool unusedBit_0_10 : 1 {};
 	// offset 0 bit 11
@@ -76,4 +76,3 @@ struct antilag_system_state_s {
 static_assert(sizeof(antilag_system_state_s) == 12);
 static_assert(offsetof(antilag_system_state_s, fuelALSCorrection) == 4);
 static_assert(offsetof(antilag_system_state_s, timingALSCorrection) == 8);
-

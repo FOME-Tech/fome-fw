@@ -13,30 +13,28 @@
 #include "accel_enrichment.h"
 
 TEST(fuel, testTpsAccelEnrichmentMath) {
-	printf("====================================================================================== testAccelEnrichment\r\n");
-
 	EngineTestHelper eth(engine_type_e::FORD_ASPIRE_1996);
 
 	engine->rpmCalculator.setRpmValue(600);
 	engine->periodicFastCallback();
 
-	engine->tpsAccelEnrichment.setLength(4);
+	engine->module<TpsAccelEnrichment>()->setLength(4);
 
-	engine->tpsAccelEnrichment.onNewValue(0);
-	ASSERT_EQ( 0,  engine->tpsAccelEnrichment.getMaxDelta()) << "maxDelta";
-	engine->tpsAccelEnrichment.onNewValue(10);
-	ASSERT_EQ( 10,  engine->tpsAccelEnrichment.getMaxDelta()) << "maxDelta#1";
-	engine->tpsAccelEnrichment.onNewValue(30);
-	ASSERT_EQ( 20,  engine->tpsAccelEnrichment.getMaxDelta()) << "maxDelta#2";
+	engine->module<TpsAccelEnrichment>()->onNewValue(0);
+	ASSERT_EQ(0, engine->module<TpsAccelEnrichment>()->getMaxDelta()) << "maxDelta";
+	engine->module<TpsAccelEnrichment>()->onNewValue(10);
+	ASSERT_EQ(10, engine->module<TpsAccelEnrichment>()->getMaxDelta()) << "maxDelta#1";
+	engine->module<TpsAccelEnrichment>()->onNewValue(30);
+	ASSERT_EQ(20, engine->module<TpsAccelEnrichment>()->getMaxDelta()) << "maxDelta#2";
 
-	engine->tpsAccelEnrichment.onNewValue(0);
-	ASSERT_EQ( 20,  engine->tpsAccelEnrichment.getMaxDelta()) << "maxDelta#3";
-	engine->tpsAccelEnrichment.onNewValue(0);
-	ASSERT_EQ( 20,  engine->tpsAccelEnrichment.getMaxDelta()) << "maxDelta#4";
-	engine->tpsAccelEnrichment.onNewValue(0);
-	ASSERT_EQ( 0,  engine->tpsAccelEnrichment.getMaxDelta()) << "maxDelta#5";
-	engine->tpsAccelEnrichment.onNewValue(0);
-	ASSERT_EQ( 0,  engine->tpsAccelEnrichment.getMaxDelta()) << "maxDelta";
+	engine->module<TpsAccelEnrichment>()->onNewValue(0);
+	ASSERT_EQ(20, engine->module<TpsAccelEnrichment>()->getMaxDelta()) << "maxDelta#3";
+	engine->module<TpsAccelEnrichment>()->onNewValue(0);
+	ASSERT_EQ(20, engine->module<TpsAccelEnrichment>()->getMaxDelta()) << "maxDelta#4";
+	engine->module<TpsAccelEnrichment>()->onNewValue(0);
+	ASSERT_EQ(0, engine->module<TpsAccelEnrichment>()->getMaxDelta()) << "maxDelta#5";
+	engine->module<TpsAccelEnrichment>()->onNewValue(0);
+	ASSERT_EQ(0, engine->module<TpsAccelEnrichment>()->getMaxDelta()) << "maxDelta";
 }
 
 TEST(fuel, testTpsAccelEnrichmentScheduling) {
@@ -49,54 +47,51 @@ TEST(fuel, testTpsAccelEnrichmentScheduling) {
 
 	eth.setTriggerType(trigger_type_e::TT_ONE);
 
-
 	Sensor::setMockValue(SensorType::Tps1, 0);
 	engine->periodicSlowCallback();
 	Sensor::setMockValue(SensorType::Tps1, 7);
 	engine->periodicSlowCallback();
 
 	eth.fireTriggerEvents2(/* count */ 4, 25 /* ms */);
-	ASSERT_EQ( 1200,  Sensor::getOrZero(SensorType::Rpm)) << "RPM";
+	ASSERT_EQ(1200, Sensor::getOrZero(SensorType::Rpm)) << "RPM";
 	int expectedInvocationCounter = 1;
-	ASSERT_EQ(expectedInvocationCounter, engine->tpsAccelEnrichment.onUpdateInvocationCounter);
+	ASSERT_EQ(expectedInvocationCounter, engine->module<TpsAccelEnrichment>()->onUpdateInvocationCounter);
 
 	Sensor::setMockValue(SensorType::Tps1, 70);
 	eth.fireTriggerEvents2(/* count */ 1, 25 /* ms */);
 
 	float expectedAEValue = 1.4;
 	// it does not matter how many times we invoke 'getTpsEnrichment' - state does not change
-	for (int i = 0; i <20;i++) {
-		ASSERT_NEAR(expectedAEValue, engine->tpsAccelEnrichment.getTpsEnrichment(), EPS4D);
+	for (int i = 0; i < 20; i++) {
+		ASSERT_NEAR(expectedAEValue, engine->module<TpsAccelEnrichment>()->getTpsEnrichment(), EPS4D);
 	}
 
 	expectedInvocationCounter++;
-	ASSERT_EQ(expectedInvocationCounter, engine->tpsAccelEnrichment.onUpdateInvocationCounter);
+	ASSERT_EQ(expectedInvocationCounter, engine->module<TpsAccelEnrichment>()->onUpdateInvocationCounter);
 
 	eth.engine.periodicFastCallback();
 	eth.engine.periodicFastCallback();
 	eth.engine.periodicFastCallback();
 
-	ASSERT_EQ(expectedInvocationCounter, engine->tpsAccelEnrichment.onUpdateInvocationCounter);
+	ASSERT_EQ(expectedInvocationCounter, engine->module<TpsAccelEnrichment>()->onUpdateInvocationCounter);
 }
 
-static void doFractionalTpsIteration(int period, int divisor, int numCycles, std::vector<floatms_t> &tpsEnrich) {
+static void doFractionalTpsIteration(int period, int divisor, int numCycles, std::vector<floatms_t>& tpsEnrich) {
 	// every cycle
 	engineConfiguration->tpsAccelFractionPeriod = period;
 	// split into 2 portions
 	engineConfiguration->tpsAccelFractionDivisor = divisor;
 
-	engine->tpsAccelEnrichment.resetAE();
-	engine->tpsAccelEnrichment.onNewValue(0);
+	engine->module<TpsAccelEnrichment>()->resetAE();
+	engine->module<TpsAccelEnrichment>()->onNewValue(0);
 	for (int i = 0; i < numCycles; i++) {
-		engine->tpsAccelEnrichment.onNewValue(10);
-		engine->tpsAccelEnrichment.onEngineCycleTps();
-		tpsEnrich[i] = engine->tpsAccelEnrichment.getTpsEnrichment();
+		engine->module<TpsAccelEnrichment>()->onNewValue(10);
+		engine->module<TpsAccelEnrichment>()->onEngineCycleTps();
+		tpsEnrich[i] = engine->module<TpsAccelEnrichment>()->getTpsEnrichment();
 	}
 }
 
 TEST(fuel, testAccelEnrichmentFractionalTps) {
-	printf("====================================================================================== testAccelEnrichmentFractionalTps\r\n");
-
 	EngineTestHelper eth(engine_type_e::FORD_ASPIRE_1996);
 
 	// setup
@@ -116,8 +111,7 @@ TEST(fuel, testAccelEnrichmentFractionalTps) {
 	engine->rpmCalculator.setRpmValue(600);
 	engine->periodicFastCallback();
 
-	engine->tpsAccelEnrichment.setLength(2);
-
+	engine->module<TpsAccelEnrichment>()->setLength(2);
 
 	const int numCycles = 4;
 	std::vector<floatms_t> tpsEnrich(numCycles);
@@ -136,11 +130,11 @@ TEST(fuel, testAccelEnrichmentFractionalTps) {
 	doFractionalTpsIteration(3, 1, numCycles, tpsEnrich);
 	// we have 1/3rd-portion for the first three cycles
 	const float th = (1.0f / 3.0f);
-	EXPECT_THAT(tpsEnrich, testing::ElementsAre(testing::FloatEq(th), testing::FloatEq(th), testing::FloatEq(th), 0.0f)) << "fractionalTps#3";
+	EXPECT_THAT(tpsEnrich, testing::ElementsAre(testing::FloatEq(th), testing::FloatEq(th), testing::FloatEq(th), 0.0f))
+			<< "fractionalTps#3";
 
 	// split every divided portion into 2 sub-portions (so the whole enrichment takes longer)
 	doFractionalTpsIteration(2, 2, numCycles, tpsEnrich);
 	// we have half-portion for the first two cycles, and 1/4-th portion for the next 2 cycles, and so on...
 	EXPECT_THAT(tpsEnrich, testing::ElementsAre(0.25f, 0.25f, 0.125f, 0.125f)) << "fractionalTps#4";
-
 }

@@ -13,20 +13,31 @@ static FunctionalSensor lambdaSensor2(SensorType::Lambda2, MS2NT(50));
 #include "AemXSeriesLambda.h"
 
 #if EFI_CAN_SUPPORT
-static AemXSeriesWideband aem1(0, SensorType::Lambda1);
-static AemXSeriesWideband aem2(1, SensorType::Lambda2);
+static AemXSeriesWideband canWidebands[] = {
+		{0, SensorType::Lambda1},
+		{1, SensorType::Lambda2},
+		{2, SensorType::Lambda3},
+		{3, SensorType::Lambda4},
+};
 #endif
 
 template <>
 const wideband_state_s* getLiveData(size_t idx) {
 #if EFI_CAN_SUPPORT
-	switch (idx) {
-		case 0: return &aem1;
-		case 1: return &aem2;
+	if (idx < efi::size(canWidebands)) {
+		return &canWidebands[idx];
 	}
 #endif
 
 	return nullptr;
+}
+
+void updateWidebandAliveTimers() {
+#if EFI_CAN_SUPPORT
+	for (size_t i = 0; i < efi::size(canWidebands); i++) {
+		canWidebands[i].updateTimeSinceLastFrame();
+	}
+#endif
 }
 
 static void initLambdaSensor(FunctionalSensor& sensor, adc_channel_e channel) {
@@ -41,14 +52,15 @@ static void initLambdaSensor(FunctionalSensor& sensor, adc_channel_e channel) {
 void initLambda() {
 
 #if EFI_CAN_SUPPORT
-	if (engineConfiguration->enableAemXSeries) {
+	if (engineConfiguration->widebandMode != WidebandMode::Analog) {
 		if (!engineConfiguration->canWriteEnabled || !engineConfiguration->canReadEnabled) {
-			firmwareError(ObdCode::OBD_PCM_Processor_Fault, "CAN read and write are required to use CAN wideband.");
+			firmwareError("CAN read and write are required to use CAN wideband.");
 			return;
 		}
 
-		registerCanSensor(aem1);
-		registerCanSensor(aem2);
+		for (size_t i = 0; i < efi::size(canWidebands); i++) {
+			registerCanSensor(canWidebands[i]);
+		}
 
 		return;
 	}

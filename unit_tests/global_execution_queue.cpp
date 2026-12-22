@@ -8,24 +8,11 @@
 #include "pch.h"
 #include "global_execution_queue.h"
 
-bool_t debugSignalExecutor = false;
+bool debugSignalExecutor = false;
 
 TestExecutor::~TestExecutor() {
 	// Flush the queue and reset all scheduling_s at the end of a test's execution
 	clear();
-}
-
-void TestExecutor::scheduleForLater(const char *msg, scheduling_s *scheduling, int delayUs, action_s action) {
-	if (debugSignalExecutor) {
-		printf("scheduleTask %d\r\n", delayUs);
-	}
-
-	if (m_mockExecutor) {
-		m_mockExecutor->scheduleForLater(msg, scheduling, delayUs, action);
-		return;
-	}
-
-	scheduleByTimestamp(msg, scheduling, getTimeNowUs() + delayUs, action);
 }
 
 int TestExecutor::executeAll(efitick_t now) {
@@ -48,26 +35,27 @@ scheduling_s* TestExecutor::getForUnitTest(int index) {
 	return schedulingQueue.getElementAtIndexForUnitText(index);
 }
 
-void TestExecutor::scheduleByTimestamp(const char *msg, scheduling_s *scheduling, efitimeus_t timeUs, action_s action) {
-	if (debugSignalExecutor) {
-		printf("scheduleByTime %d\r\n", timeUs);
-	}
-
+bool TestExecutor::schedule(const char* msg, scheduling_s* scheduling, efitick_t timeNt, action_s action) {
 	if (m_mockExecutor) {
-		m_mockExecutor->scheduleByTimestamp(msg, scheduling, timeUs, action);
-		return;
+		return m_mockExecutor->schedule(msg, scheduling, timeNt, action);
 	}
 
-	schedulingQueue.insertTask(scheduling, timeUs, action);
+	return schedulingQueue.insertTask(scheduling, NT2US(timeNt), action) != EventQueue::InsertResult::Failed;
 }
 
-void TestExecutor::scheduleByTimestampNt(const char *msg, scheduling_s* scheduling, efitick_t timeNt, action_s action) {
+bool TestExecutor::scheduleTogether(const char* msg, const TimedAction* actions, size_t count) {
 	if (m_mockExecutor) {
-		m_mockExecutor->scheduleByTimestampNt(msg, scheduling, timeNt, action);
-		return;
+		// One at a time, so that tests can expect each one
+		return Scheduler::scheduleTogether(msg, actions, count);
 	}
 
-	scheduleByTimestamp(msg, scheduling, NT2US(timeNt), action);
+	// This queue keeps time in microseconds
+	std::vector<TimedAction> converted(actions, actions + count);
+	for (auto& action : converted) {
+		action.time = NT2US(action.time);
+	}
+
+	return schedulingQueue.insertTogether(converted.data(), count) != EventQueue::InsertResult::Failed;
 }
 
 void TestExecutor::cancel(scheduling_s* s) {
@@ -79,6 +67,6 @@ void TestExecutor::cancel(scheduling_s* s) {
 	schedulingQueue.remove(s);
 }
 
-void TestExecutor::setMockExecutor(ExecutorInterface* exec) {
+void TestExecutor::setMockExecutor(Scheduler* exec) {
 	m_mockExecutor = exec;
 }

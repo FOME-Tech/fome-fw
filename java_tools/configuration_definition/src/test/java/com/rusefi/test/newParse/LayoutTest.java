@@ -5,6 +5,8 @@ import org.junit.Test;
 
 import java.io.IOException;
 
+import static com.rusefi.test.newParse.NewParseHelper.parse;
+import static com.rusefi.test.newParse.NewParseHelper.parseToC;
 import static com.rusefi.test.newParse.NewParseHelper.parseToOutputChannels;
 import static com.rusefi.test.newParse.NewParseHelper.parseToTs;
 import static org.junit.Assert.assertEquals;
@@ -153,7 +155,84 @@ public class LayoutTest {
     }
 
     @Test
+    public void autotempScalar() throws IOException {
+        String input = "struct_no_prefix myStruct\n" +
+                "int32_t autotemp fanOnTemperature;my comment;\"deg C\", 1, 0, 0, 150, 0\n" +
+                "end_struct";
+
+        Assert.assertEquals(
+                "pageSize            = 4\n" +
+                        "page = 1\n" +
+                        "#if USE_FAHRENHEIT\n" +
+                        "fanOnTemperature = scalar, S32, 0, \"F\", 1.8, 17.77777777777778, 32, 302, 0\n" +
+                        "#else\n" +
+                        "fanOnTemperature = scalar, S32, 0, \"deg C\", 1, 0, 0, 150, 0\n" +
+                        "#endif\n" +
+                        "; total TS size = 4\n" +
+                        "[SettingContextHelp]\n" +
+                        "\tfanOnTemperature = \"my comment\"\n", parseToTs(input));
+    }
+
+    @Test
+    public void autotempArray() throws IOException {
+        String input = "struct_no_prefix myStruct\n" +
+                "int8_t[4] autotemp cltBins;bins;\"C\", 1, 0, -40, 120, 0\n" +
+                "end_struct";
+
+        Assert.assertEquals(
+                "pageSize            = 4\n" +
+                        "page = 1\n" +
+                        "#if USE_FAHRENHEIT\n" +
+                        "cltBins = array, S08, 0, [4], \"F\", 1.8, 17.77777777777778, -40, 248, 0\n" +
+                        "#else\n" +
+                        "cltBins = array, S08, 0, [4], \"C\", 1, 0, -40, 120, 0\n" +
+                        "#endif\n" +
+                        "; total TS size = 4\n" +
+                        "[SettingContextHelp]\n" +
+                        "\tcltBins = \"bins\"\n", parseToTs(input));
+    }
+
+    @Test
+    public void autotempEitherKeywordOrder() throws IOException {
+        // autoscale and autotemp may appear in either order
+        String scaleFirst = "struct_no_prefix myStruct\n" +
+                "int autoscale autotemp t;;\"C\", 0.01, 0, -40, 200, 1\n" +
+                "end_struct";
+        String tempFirst = "struct_no_prefix myStruct\n" +
+                "int autotemp autoscale t;;\"C\", 0.01, 0, -40, 200, 1\n" +
+                "end_struct";
+
+        Assert.assertEquals(parseToTs(scaleFirst), parseToTs(tempFirst));
+    }
+
+    @Test
+    public void noLogDoesNotChangeLayout() throws IOException {
+        // nolog only affects the datalogs, and may sit anywhere among the other modifiers
+        String plain = "struct_no_prefix myStruct\n" +
+                "int16_t autoscale autotemp t;;\"C\", 0.01, 0, -40, 200, 1\n" +
+                "int16_t[4] autoscale arr;;\"C\", 0.01, 0, -40, 200, 1\n" +
+                "bit b\n" +
+                "end_struct";
+        String noLog = "struct_no_prefix myStruct\n" +
+                "int16_t autoscale nolog autotemp t;;\"C\", 0.01, 0, -40, 200, 1\n" +
+                "int16_t[4] nolog autoscale arr;;\"C\", 0.01, 0, -40, 200, 1\n" +
+                "bit nolog b\n" +
+                "end_struct";
+
+        Assert.assertEquals(parseToTs(plain), parseToTs(noLog));
+        Assert.assertEquals(parseToC(plain), parseToC(noLog));
+    }
+
+    @Test(expected = IllegalStateException.class)
+    public void duplicateModifierRejected() {
+        parse("struct_no_prefix myStruct\n" +
+                "int16_t nolog nolog t;;\"C\", 1, 0, -40, 200, 1\n" +
+                "end_struct");
+    }
+
+    @Test
     public void singleFieldMultiDimArray() throws IOException {
+        // 10 rows of 5 in C (abc[10][5]). TunerStudio's shape is [columns x rows].
         String ts = parseToTs("struct_no_prefix myStruct\n" +
                 "int8_t[10 x 5] abc;;\"\", 1, 2, 3, 4, 5\n" +
                 "end_struct");
@@ -161,7 +240,7 @@ public class LayoutTest {
         Assert.assertEquals(
                 "pageSize            = 52\n" +
                         "page = 1\n" +
-                        "abc = array, S08, 0, [10x5], \"\", 1, 2, 3, 4, 5\n" +
+                        "abc = array, S08, 0, [5x10], \"\", 1, 2, 3, 4, 5\n" +
                         "; unused 2 bytes at offset 50\n" +
                         "; total TS size = 52\n" +
                         "[SettingContextHelp]\n", ts);
@@ -232,32 +311,53 @@ public class LayoutTest {
 
     @Test
     public void arrayOfStructsIterate() throws IOException {
-        String ts = parseToTs(
+        String input =
                 "struct s1\n" +
                 "uint8_t var1\n" +
                 "uint16_t var2\n" +
                 "end_struct\n" +
                 "struct_no_prefix rootStruct\n" +
+                "int spacer\n" +
+                "s1 non_arr\n" +
                 "s1[4 iterate] arr\n" +
-                "end_struct");
+                "end_struct";
 
         Assert.assertEquals(
-                "pageSize            = 16\n" +
+                "pageSize            = 24\n" +
                         "page = 1\n" +
-                        "arr1_var1 = scalar, U08, 0, \"\", 1, 0, 0, 0, 0\n" +
-                        "; unused 1 bytes at offset 1\n" +
-                        "arr1_var2 = scalar, U16, 2, \"\", 1, 0, 0, 0, 0\n" +
-                        "arr2_var1 = scalar, U08, 4, \"\", 1, 0, 0, 0, 0\n" +
+                        "spacer = scalar, S32, 0, \"\", 1, 0, 0, 0, 0\n" +
+                        "non_arr_var1 = scalar, U08, 4, \"\", 1, 0, 0, 0, 0\n" +
                         "; unused 1 bytes at offset 5\n" +
-                        "arr2_var2 = scalar, U16, 6, \"\", 1, 0, 0, 0, 0\n" +
-                        "arr3_var1 = scalar, U08, 8, \"\", 1, 0, 0, 0, 0\n" +
+                        "non_arr_var2 = scalar, U16, 6, \"\", 1, 0, 0, 0, 0\n" +
+                        "arr1_var1 = scalar, U08, 8, \"\", 1, 0, 0, 0, 0\n" +
                         "; unused 1 bytes at offset 9\n" +
-                        "arr3_var2 = scalar, U16, 10, \"\", 1, 0, 0, 0, 0\n" +
-                        "arr4_var1 = scalar, U08, 12, \"\", 1, 0, 0, 0, 0\n" +
+                        "arr1_var2 = scalar, U16, 10, \"\", 1, 0, 0, 0, 0\n" +
+                        "arr2_var1 = scalar, U08, 12, \"\", 1, 0, 0, 0, 0\n" +
                         "; unused 1 bytes at offset 13\n" +
-                        "arr4_var2 = scalar, U16, 14, \"\", 1, 0, 0, 0, 0\n" +
-                        "; total TS size = 16\n" +
-                        "[SettingContextHelp]\n", ts);
+                        "arr2_var2 = scalar, U16, 14, \"\", 1, 0, 0, 0, 0\n" +
+                        "arr3_var1 = scalar, U08, 16, \"\", 1, 0, 0, 0, 0\n" +
+                        "; unused 1 bytes at offset 17\n" +
+                        "arr3_var2 = scalar, U16, 18, \"\", 1, 0, 0, 0, 0\n" +
+                        "arr4_var1 = scalar, U08, 20, \"\", 1, 0, 0, 0, 0\n" +
+                        "; unused 1 bytes at offset 21\n" +
+                        "arr4_var2 = scalar, U16, 22, \"\", 1, 0, 0, 0, 0\n" +
+                        "; total TS size = 24\n" +
+                        "[SettingContextHelp]\n", parseToTs(input));
+
+        Assert.assertEquals(
+                "spacer = scalar, S32, 0, \"\", 1, 0\n" +
+                "non_arr_var1 = scalar, U08, 4, \"\", 1, 0\n" +
+                "non_arr_var2 = scalar, U16, 6, \"\", 1, 0\n" +
+                "arr1_var1 = scalar, U08, 8, \"\", 1, 0\n" +
+                "arr1_var2 = scalar, U16, 10, \"\", 1, 0\n" +
+                "arr2_var1 = scalar, U08, 12, \"\", 1, 0\n" +
+                "arr2_var2 = scalar, U16, 14, \"\", 1, 0\n" +
+                "arr3_var1 = scalar, U08, 16, \"\", 1, 0\n" +
+                "arr3_var2 = scalar, U16, 18, \"\", 1, 0\n" +
+                "arr4_var1 = scalar, U08, 20, \"\", 1, 0\n" +
+                "arr4_var2 = scalar, U16, 22, \"\", 1, 0\n" +
+                "; total TS size = 24\n",
+                    parseToOutputChannels(input));
     }
 
     @Test
@@ -283,6 +383,72 @@ public class LayoutTest {
                         "withOpt = bits, U32, 0, [2:2]\n" +
                         "; total TS size = 4\n"
                 , parseToOutputChannels(input));
+    }
+
+    @Test
+    public void denseEnum() throws IOException {
+        String input = "#define my_enum \"one\", \"two\", \"three\"\n" +
+                "custom my_e 1 bits, U08, @OFFSET@, [0:1], @@my_enum@@\n" +
+                "struct_no_prefix myStruct\n" +
+                "my_e myField;\n" +
+                "end_struct";
+
+        Assert.assertEquals(
+                "#define ENUM_my_e = \"one\", \"two\", \"three\"\n" +
+                        "\n" +
+                        "pageSize            = 4\n" +
+                        "page = 1\n" +
+                        "myField = bits, U08, 0, [0:1], $ENUM_my_e\n" +
+                        "; unused 3 bytes at offset 1\n" +
+                        "; total TS size = 4\n" +
+                        "[SettingContextHelp]\n", parseToTs(input));
+    }
+
+    @Test
+    public void enumNameContainingComma() throws IOException {
+        // Plenty of pin names have a comma in them, so the split has to respect quoting
+        String input = "#define my_enum \"NONE\",\"INVALID\",\"Digital 3, or maybe 4\"\n" +
+                "custom my_e 2 bits, U16, @OFFSET@, [0:7], @@my_enum@@\n" +
+                "struct_no_prefix myStruct\n" +
+                "my_e myField;\n" +
+                "end_struct";
+
+        Assert.assertEquals(
+                "#define ENUM_my_e = \"NONE\", \"INVALID\", \"Digital 3, or maybe 4\"\n" +
+                        "\n" +
+                        "pageSize            = 4\n" +
+                        "page = 1\n" +
+                        "myField = bits, U16, 0, [0:7], $ENUM_my_e\n" +
+                        "; unused 2 bytes at offset 2\n" +
+                        "; total TS size = 4\n" +
+                        "[SettingContextHelp]\n", parseToTs(input));
+    }
+
+    @Test
+    public void enumSharedByMultipleFields() throws IOException {
+        // The whole point of hoisting enums to a #define: the list is written once no matter how
+        // many fields use it.
+        String input = "#define my_enum \"one\", \"two\"\n" +
+                "custom my_e 1 bits, U08, @OFFSET@, [0:0], @@my_enum@@\n" +
+                "custom other_e 1 bits, U08, @OFFSET@, [0:0], \"yes\", \"no\"\n" +
+                "struct_no_prefix myStruct\n" +
+                "my_e first;\n" +
+                "my_e second;\n" +
+                "other_e third;\n" +
+                "end_struct";
+
+        Assert.assertEquals(
+                "#define ENUM_my_e = \"one\", \"two\"\n" +
+                        "#define ENUM_other_e = \"yes\", \"no\"\n" +
+                        "\n" +
+                        "pageSize            = 4\n" +
+                        "page = 1\n" +
+                        "first = bits, U08, 0, [0:0], $ENUM_my_e\n" +
+                        "second = bits, U08, 1, [0:0], $ENUM_my_e\n" +
+                        "third = bits, U08, 2, [0:0], $ENUM_other_e\n" +
+                        "; unused 1 bytes at offset 3\n" +
+                        "; total TS size = 4\n" +
+                        "[SettingContextHelp]\n", parseToTs(input));
     }
 
     @Test

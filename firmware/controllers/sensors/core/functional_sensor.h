@@ -10,8 +10,6 @@
 #include "converters/sensor_converter_func.h"
 #include "stored_value_sensor.h"
 
-#include <type_traits>
-
 /**
  * @brief Class for sensors that convert from some raw floating point
  * value (ex: voltage, frequency, pulse width) to a sensor reading.
@@ -25,8 +23,8 @@
  */
 class FunctionalSensor : public StoredValueSensor {
 public:
-	FunctionalSensor(SensorType type, efitick_t timeoutPeriod)
-		: StoredValueSensor(type, timeoutPeriod) { }
+	FunctionalSensor(SensorType type, efidur_t timeoutPeriod)
+		: StoredValueSensor(type, timeoutPeriod) {}
 
 	void postRawValue(float inputValue, efitick_t timestamp);
 

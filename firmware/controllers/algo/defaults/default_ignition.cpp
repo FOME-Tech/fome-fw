@@ -15,8 +15,8 @@ static void setDefaultMultisparkParameters() {
 }
 
 static void setDefaultIatTimingCorrection() {
-	copyArray(config->ignitionIatCorrTempBins, { -40, 0, 10, 20, 30, 40, 50, 60});
-	setLinearCurve(config->ignitionIatCorrLoadBins, /*from=*/ 0, /*to*/ 140, 1);
+	copyArray(config->ignitionIatCorrTempBins, {-40, 0, 10, 20, 30, 40, 50, 60});
+	setLinearCurve(config->ignitionIatCorrLoadBins, /*from=*/0, /*to*/ 140, 1);
 
 	// top 5 rows are the same
 	for (size_t i = 3; i < 8; i++) {
@@ -29,22 +29,19 @@ static void setDefaultIatTimingCorrection() {
 	copyArray(config->ignitionIatCorrTable[2], {0, 0, 0, 0, 0, 0, -1, -2});
 }
 
-static float getAdvanceForRpm(int rpm, float advanceMax) {
-        if (rpm >= 3000)
-            return advanceMax;
-        if (rpm < 600)
-            return 10;
-       return interpolateMsg("advance", 600, 10, 3000, advanceMax, rpm);
+static float getAdvanceForRpm(float rpm, float advanceMax) {
+	return interpolateClamped(600, 10, 3000, advanceMax, rpm);
 }
 
 #define round10(x) efiRound(x, 0.1)
 
-float getInitialAdvance(int rpm, float map, float advanceMax) {
-	map = minF(map, 100);
+float getInitialAdvance(float rpm, float map, float advanceMax) {
+	map = std::min(map, 100.0f);
 	float advance = getAdvanceForRpm(rpm, advanceMax);
 
-	if (rpm >= 3000)
+	if (rpm >= 3000) {
 		return round10(advance + 0.1 * (100 - map));
+	}
 	return round10(advance + 0.1 * (100 - map) * rpm / 3000);
 }
 
@@ -61,7 +58,7 @@ static void buildTimingMap(float advanceMax) {
 	 */
 	for (int loadIndex = 0; loadIndex < IGN_LOAD_COUNT; loadIndex++) {
 		float load = config->ignitionLoadBins[loadIndex];
-		for (int rpmIndex = 0;rpmIndex<IGN_RPM_COUNT;rpmIndex++) {
+		for (int rpmIndex = 0; rpmIndex < IGN_RPM_COUNT; rpmIndex++) {
 			float rpm = config->ignitionRpmBins[rpmIndex];
 			config->ignitionTable[loadIndex][rpmIndex] = getInitialAdvance(rpm, load, advanceMax);
 		}
@@ -73,7 +70,6 @@ void setDefaultIgnition() {
 	engineConfiguration->isIgnitionEnabled = true;
 
 	engineConfiguration->timingMode = TM_DYNAMIC;
-	engineConfiguration->fixedModeTiming = 50;
 
 	engineConfiguration->minimumIgnitionTiming = -10;
 	engineConfiguration->maximumIgnitionTiming = 60;
@@ -92,7 +88,10 @@ void setDefaultIgnition() {
 	setTimingRpmBin(800, 7000);
 	buildTimingMap(35);
 
-	engineConfiguration->trailingSparkAngle = 10;
+	// Trailing spark table
+	setLinearCurve(config->trailingIgnitionLoadBins, 20, 120, 3);
+	setRpmBin(config->trailingIgnitionRpmBins, efi::size(config->trailingIgnitionRpmBins), 800, 7000);
+	setTable(config->trailingIgnitionTable, 10);
 
 	// CLT correction
 	setLinearCurve(config->cltTimingBins, CLT_CURVE_RANGE_FROM, 120, 1);
@@ -101,9 +100,15 @@ void setDefaultIgnition() {
 	// IAT correction
 	setDefaultIatTimingCorrection();
 
+	// Torque-reduction controller: spark retard handles the reduction request up to the end
+	// of the table's axis (here, a request of 0.5). Beyond that the retard is held at its
+	// maximum and cylinder cut supplements it, ramping to a full cut at a request of 1.
+	setLinearCurve(config->torqueReductionRetardReqBins, 0, 0.5, 0.01);
+	copyArray(config->torqueReductionRetard, {0, 2, 4, 6, 8, 10, 12, 15});
+
 	// Give default axes for cylinder trim tables
-	copyArray(config->ignTrimRpmBins, { 1000, 3000, 5000, 7000 });
-	copyArray(config->ignTrimLoadBins, { 20, 50, 80, 100 });
+	copyArray(config->ignTrimRpmBins, {1000, 3000, 5000, 7000});
+	copyArray(config->ignTrimLoadBins, {20, 50, 80, 100});
 
 	// Default axes for VE blends
 	for (size_t i = 0; i < efi::size(config->ignBlends); i++) {

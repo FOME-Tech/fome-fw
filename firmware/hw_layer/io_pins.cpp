@@ -20,7 +20,7 @@
 void efiSetPadUnused(brain_pin_e brainPin) {
 #if EFI_PROD_CODE
 	/* input with pull up, is it safe? */
-	iomode_t mode = PAL_STM32_MODE_INPUT | PAL_STM32_PUPDR_PULLUP;
+	const iomode_t mode = PAL_STM32_MODE_INPUT | PAL_STM32_PUPDR_PULLUP;
 
 	if (brain_pin_is_onchip(brainPin)) {
 		ioportid_t port = getHwPort("unused", brainPin);
@@ -32,11 +32,11 @@ void efiSetPadUnused(brain_pin_e brainPin) {
 		palSetPadMode(port, pin, mode);
 		palWritePad(port, pin, 0);
 	}
-	#if (BOARD_EXT_GPIOCHIPS > 0)
-		else {
-			gpiochips_setPadMode(brainPin, mode);
-		}
-	#endif
+#if (BOARD_EXT_GPIOCHIPS > 0)
+	else {
+		gpiochips_setPadMode(brainPin, mode);
+	}
+#endif
 #endif /* EFI_PROD_CODE */
 
 	brain_pin_markUnused(brainPin);
@@ -45,7 +45,7 @@ void efiSetPadUnused(brain_pin_e brainPin) {
 /**
  * This method would set an error condition if pin is already used
  */
-void efiSetPadMode(const char *msg, brain_pin_e brainPin, iomode_t mode) {
+void efiSetPadMode(const char* msg, brain_pin_e brainPin, iomode_t mode) {
 	if (!isBrainPinValid(brainPin)) {
 		// No pin configured, nothing to do here.
 		return;
@@ -58,7 +58,32 @@ void efiSetPadMode(const char *msg, brain_pin_e brainPin, iomode_t mode) {
 	}
 }
 
-void efiSetPadModeWithoutOwnershipAcquisition(const char *msg, brain_pin_e brainPin, iomode_t mode) {
+void ConfiguredInputPin::stopUnlessConfiguredAs(brain_pin_e pin, pin_input_mode_e mode) {
+	if (!isBrainPinValid(m_pin) || (m_pin == pin && m_mode == mode)) {
+		return;
+	}
+
+	efiSetPadUnused(m_pin);
+	m_pin = Gpio::Unassigned;
+}
+
+void ConfiguredInputPin::start(brain_pin_e pin, pin_input_mode_e mode) {
+	if (!isBrainPinValid(pin) || m_pin == pin) {
+		return;
+	}
+
+#if EFI_PROD_CODE
+	iomode_t ioMode = getInputMode(mode);
+#else
+	iomode_t ioMode = 0;
+#endif
+
+	efiSetPadMode(m_name, pin, ioMode);
+	m_pin = pin;
+	m_mode = mode;
+}
+
+void efiSetPadModeWithoutOwnershipAcquisition(const char* msg, brain_pin_e brainPin, iomode_t mode) {
 #if EFI_PROD_CODE
 	/*check if on-chip pin or external */
 	if (brain_pin_is_onchip(brainPin)) {
@@ -66,16 +91,17 @@ void efiSetPadModeWithoutOwnershipAcquisition(const char *msg, brain_pin_e brain
 		ioportid_t port = getHwPort(msg, brainPin);
 		ioportmask_t pin = getHwPin(msg, brainPin);
 		/* paranoid */
-		if (port == GPIO_NULL)
+		if (!port) {
 			return;
+		}
 
 		palSetPadMode(port, pin, mode);
 	}
-	#if (BOARD_EXT_GPIOCHIPS > 0)
-		else {
-			gpiochips_setPadMode(brainPin, mode);
-		}
-	#endif
+#if (BOARD_EXT_GPIOCHIPS > 0)
+	else {
+		gpiochips_setPadMode(brainPin, mode);
+	}
+#endif
 
 #endif /* EFI_PROD_CODE */
 }
@@ -86,15 +112,67 @@ void efiSetPadModeWithoutOwnershipAcquisition(const char *msg, brain_pin_e brain
 #include "main_trigger_callback.h"
 #endif /* EFI_ENGINE_CONTROL */
 
-bool efiReadPin(brain_pin_e pin) {
-	if (!isBrainPinValid(pin))
+class CanInputPin final {
+public:
+	bool get(float timeoutSec, bool defaultValue) const {
+		if (m_timeout.hasElapsedSec(timeoutSec)) {
+			return defaultValue;
+		}
+
+		return m_value;
+	}
+
+	void set(bool value) {
+		m_value = value;
+		m_timeout.reset();
+	}
+
+private:
+	// state
+	Timer m_timeout;
+	bool m_value;
+};
+
+static CanInputPin canVirtualInputs[CAN_VIRTUAL_INPUT_PINS_COUNT];
+
+void setCanVirtualInput(size_t idx, bool value) {
+	if (idx >= CAN_VIRTUAL_INPUT_PINS_COUNT) {
+		firmwareError("invalid setCanVirtualInput index %u", idx);
+		return;
+	}
+
+	canVirtualInputs[idx].set(value);
+}
+
+static bool readCanVirtualInput(size_t idx) {
+	if (idx >= CAN_VIRTUAL_INPUT_PINS_COUNT) {
+		firmwareError("invalid readCanVirtualInput index %u", idx);
 		return false;
-	if (brain_pin_is_onchip(pin))
+	}
+
+	const auto& inputConf = engineConfiguration->canVirtualInputs[idx];
+
+	return canVirtualInputs[idx].get(inputConf.timeout, inputConf.defaultValue != 0);
+}
+
+bool efiReadPin(Gpio pin) {
+	if (!isBrainPinValid(pin)) {
+		return false;
+	}
+
+	if (brain_pin_is_onchip(pin)) {
 		return palReadPad(getHwPort("readPin", pin), getHwPin("readPin", pin));
-	#if (BOARD_EXT_GPIOCHIPS > 0)
-		else if (brain_pin_is_ext(pin))
-			return (gpiochips_readPad(pin) > 0);
-	#endif
+	}
+
+#if (BOARD_EXT_GPIOCHIPS > 0)
+	if (brain_pin_is_ext(pin)) {
+		return (gpiochips_readPad(pin) > 0);
+	}
+#endif
+
+	if (pin >= Gpio::CAN_INPUT_0 && pin <= Gpio::CAN_INPUT_7) {
+		return readCanVirtualInput(pin - Gpio::CAN_INPUT_0);
+	}
 
 	/* incorrect pin */
 	return false;
@@ -102,18 +180,14 @@ bool efiReadPin(brain_pin_e pin) {
 
 iomode_t getInputMode(pin_input_mode_e mode) {
 	switch (mode) {
-	case PI_PULLUP:
-		return PAL_MODE_INPUT_PULLUP;
-	case PI_PULLDOWN:
-		return PAL_MODE_INPUT_PULLDOWN;
-	case PI_DEFAULT:
-	default:
-		return PAL_MODE_INPUT;
+		case PI_PULLUP:
+			return PAL_MODE_INPUT_PULLUP;
+		case PI_PULLDOWN:
+			return PAL_MODE_INPUT_PULLDOWN;
+		case PI_DEFAULT:
+		default:
+			return PAL_MODE_INPUT;
 	}
-}
-
-void writePad(const char *msg, brain_pin_e pin, int bit) {
-	palWritePad(getHwPort(msg, pin), getHwPin(msg, pin), bit);
 }
 
 #else /* EFI_PROD_CODE */
@@ -128,6 +202,10 @@ bool efiReadPin(brain_pin_e pin) {
 
 void setMockState(brain_pin_e pin, bool state) {
 	mockPinStates[static_cast<int>(pin)] = state;
+}
+
+void setCanVirtualInput(size_t idx, bool value) {
+	mockPinStates[static_cast<size_t>(Gpio::CAN_INPUT_0) + idx] = value;
 }
 
 #endif /* EFI_PROD_CODE */

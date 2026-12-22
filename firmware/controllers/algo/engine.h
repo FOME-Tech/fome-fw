@@ -13,26 +13,23 @@
 #include "rpm_calculator.h"
 #include "event_registry.h"
 #include "table_helper.h"
-#include "listener_array.h"
 #include "accel_enrichment.h"
 #include "trigger_central.h"
 #include "local_version_holder.h"
-#include "buttonshift.h"
-#include "gear_controller.h"
 #include "high_pressure_fuel_pump.h"
 #include "limp_manager.h"
 #include "pin_repository.h"
 #include "ac_control.h"
 #include "knock_logic.h"
 #include "idle_state_generated.h"
-#include "sent_state_generated.h"
-#include "dc_motors_generated.h"
 #include "idle_thread.h"
 #include "injector_model.h"
 #include "launch_control.h"
 #include "antilag_system.h"
+#include "torque_reduction_controller.h"
+#include "torque_model.h"
+#include "traction_control.h"
 #include "trigger_scheduler.h"
-#include "fuel_pump.h"
 #include "main_relay.h"
 #include "ac_control.h"
 #include "type_list.h"
@@ -42,16 +39,19 @@
 #include "harley_acr.h"
 #include "dfco.h"
 #include "fuel_computer.h"
-#include "gear_detector.h"
 #include "advance_map.h"
-#include "fan_control.h"
+#include "ignition_state.h"
 #include "sensor_checker.h"
 #include "fuel_schedule.h"
 #include "prime_injection.h"
+#include "first_motion_injection.h"
 #include "throttle_model.h"
 #include "lambda_monitor.h"
 #include "vvt.h"
-#include "trip_odometer.h"
+
+#ifndef EFI_BOOTLOADER
+#include "engine_modules_generated.h"
+#endif
 
 #include <functional>
 
@@ -78,9 +78,6 @@
 #include "global_execution_queue.h"
 #endif /* EFI_UNIT_TEST */
 
-#define FAST_CALLBACK_PERIOD_MS 5
-#define SLOW_CALLBACK_PERIOD_MS 50
-
 struct AirmassModelBase;
 
 #define MAF_DECODING_CACHE_SIZE 256
@@ -98,14 +95,83 @@ struct AirmassModelBase;
 
 class IEtbController;
 
+class LedBlinkingTask : public EngineModule {
+public:
+	void onSlowCallback() override;
+
+private:
+	void updateRunningLed();
+	void updateWarningLed();
+	void updateCommsLed();
+	void updateErrorLed();
+
+	size_t m_commBlinkCounter = 0;
+	size_t m_errorBlinkCounter = 0;
+};
+
+class OneCylinder final {
+public:
+	void updateCylinderNumber(uint8_t index, uint8_t cylinderNumber);
+	void invalidCylinder();
+
+	// Get this cylinder's offset, in positive degrees, from cylinder 1
+	angle_t getAngleOffset() const;
+
+	// **************************
+	//           Fuel
+	// **************************
+
+	// Get the angle to open this cylinder's injector, in engine cycle angle, relative to #1 TDC
+	expected<angle_t> computeInjectionAngle(injection_mode_e mode) const;
+
+	// This cylinder's per-cycle injection mass, uncorrected for injection mode (may be split in to multiple injections
+	// later)
+	mass_t getInjectionMass() const {
+		return m_injectionMass;
+	}
+
+	void setInjectionMass(mass_t m) {
+		m_injectionMass = m;
+	}
+
+	// **************************
+	//         Ignition
+	// **************************
+	void setIgnitionTimingBtdc(angle_t deg) {
+		m_timingAdvance = deg;
+	}
+
+	angle_t getIgnitionTimingBtdc() const {
+		return m_timingAdvance;
+	}
+
+	// Get angle of the spark firing in engine cycle coordinates, relative to #1 TDC
+	angle_t getSparkAngle(angle_t lateAdjustment) const;
+
+private:
+	bool m_valid = false;
+
+	// This cylinder's position in the firing order (0-based)
+	uint8_t m_cylinderIndex = 0;
+	// This cylinder's physical cylinder number (0-based)
+	uint8_t m_cylinderNumber = 0;
+
+	// This cylinder's mechanical TDC offset in degrees after #1
+	angle_t m_baseAngleOffset;
+
+	mass_t m_injectionMass = 0;
+
+	// 10 means 10 degrees BTDC
+	angle_t m_timingAdvance = 0;
+};
+
+union IgnitionContext;
+
 class Engine final : public TriggerStateListener {
 public:
 	Engine();
 
-	// todo: technical debt: enableOverdwellProtection #3553
-	bool enableOverdwellProtection = true;
-
-	TunerStudioOutputChannels outputChannels;
+	TunerStudioOutputChannels outputChannels{};
 
 	/**
 	 * Sometimes for instance during shutdown we need to completely supress CAN TX
@@ -115,78 +181,80 @@ public:
 	// used by HW CI
 	bool isPwmEnabled = true;
 
-	const char *prevOutputName = nullptr;
-	/**
-	 * ELM327 cannot handle both RX and TX at the same time, we have to stay quite once first ISO/TP packet was detected
-	 * this is a pretty temporary hack only while we are trying ELM327, long term ISO/TP and rusEFI broadcast should find a way to coexists
-	 */
-	bool pauseCANdueToSerial = false;
-
 	PinRepository pinRepository;
 
-	IEtbController *etbControllers[ETB_COUNT] = {nullptr};
+	IEtbController* etbControllers[ETB_COUNT] = {nullptr};
 
 	FuelComputer fuelComputer;
 
 	type_list<
-		Mockable<InjectorModelPrimary>,
-		Mockable<InjectorModelSecondary>,
+			Mockable<InjectorModelPrimary>,
+			Mockable<InjectorModelSecondary>,
 #if EFI_IDLE_CONTROL
-		Mockable<IdleController>,
+			// IdleTargetController computes idle target RPM + phase; it must run before IdleController
+			// (and TorqueModel) so they read a fresh cached result.
+			Mockable<IdleTargetController>,
+			Mockable<IdleController>,
 #endif // EFI_IDLE_CONTROL
-		TriggerScheduler,
+			TriggerScheduler,
 #if EFI_HPFP && EFI_ENGINE_CONTROL
-		HpfpController,
+			HpfpController,
 #endif // EFI_HPFP && EFI_ENGINE_CONTROL
-		Mockable<ThrottleModel>,
+			Mockable<ThrottleModel>,
+			Mockable<TorqueModel>,
 #if EFI_ALTERNATOR_CONTROL
-		AlternatorController,
+			AlternatorController,
 #endif /* EFI_ALTERNATOR_CONTROL */
-		FuelPumpController,
-		MainRelayController,
-		IgnitionController,
-		Mockable<AcController>,
-		FanControl1,
-		FanControl2,
-		PrimeController,
-		DfcoController,
-		HarleyAcr,
-		Mockable<WallFuelController>,
-#if EFI_VEHICLE_SPEED
-		GearDetector,
-		TripOdometer,
-#endif // EFI_VEHICLE_SPEED
-		KnockController,
-		SensorChecker,
-		LimpManager,
+			MainRelayController,
+			Mockable<IgnitionController>,
+			Mockable<AcController>,
+			PrimeController,
+			FirstMotionInjection,
+			DfcoController,
+			HarleyAcr,
+			Mockable<WallFuelController>,
+			KnockController,
+			SensorChecker,
+			LimpManager,
 #if EFI_VVT_PID
-		VvtController1,
-		VvtController2,
-		VvtController3,
-		VvtController4,
+			VvtController1,
+			VvtController2,
+			VvtController3,
+			VvtController4,
 #endif // EFI_VVT_PID
-#if EFI_BOOST_CONTROL
-		BoostController,
-#endif // EFI_BOOST_CONTROL
-		EngineModule // dummy placeholder so the previous entries can all have commas
-		> engineModules;
+#if EFI_ENGINE_CONTROL
+			BoostController,
+#endif // EFI_ENGINE_CONTROL
+			LedBlinkingTask,
+			TpsAccelEnrichment,
+
+#ifndef EFI_BOOTLOADER
+#include "modules_list_generated.h"
+#endif
+
+			EngineModule // dummy placeholder so the previous entries can all have commas
+			>
+			engineModules;
 
 	/**
 	 * Slightly shorter helper function to keep the code looking clean.
 	 */
-	template<typename get_t>
-	constexpr auto & module() {
+	template <typename get_t>
+	constexpr auto& module() {
 		return engineModules.get<get_t>();
 	}
 
-#if EFI_TCU
-	GearControllerBase *gearController;
-#endif
-	
 #if EFI_LAUNCH_CONTROL
 	LaunchControlBase launchController;
 	SoftSparkLimiter softSparkLimiter;
+
+	// Cut limiter armed by the torque-reduction controller (spark-only TC / torque coordinator)
+	SoftSparkLimiter torqueReductionSparkLimiter;
 #endif // EFI_LAUNCH_CONTROL
+
+	TorqueReductionController torqueReductionController;
+
+	TractionController tractionController;
 
 #if EFI_ANTILAG_SYSTEM
 	AntilagSystemBase antilagController;
@@ -201,7 +269,7 @@ public:
 	IgnitionState ignitionState;
 	void resetLua();
 
-	efitick_t startStopStateLastPushTime = 0;
+	efitick_t startStopStateLastPushTime;
 
 #if EFI_SHAFT_POSITION_INPUT
 	void OnTriggerStateProperState(efitick_t nowNt) override;
@@ -211,47 +279,40 @@ public:
 
 	void setConfig();
 
-	LocalVersionHolder versionForConfigurationListeners;
-
-	AuxActor auxValves[AUX_DIGITAL_VALVE_COUNT][2];
-
 #if EFI_UNIT_TEST
 	bool needTdcCallback = true;
 #endif /* EFI_UNIT_TEST */
 
-
-	int getGlobalConfigurationVersion(void) const;
-
+	int getGlobalConfigurationVersion() const;
 
 	// a pointer with interface type would make this code nicer but would carry extra runtime
 	// cost to resolve pointer, we use instances as a micro optimization
 #if EFI_SIGNAL_EXECUTOR_ONE_TIMER
-	SingleTimerExecutor executor;
+	SingleTimerExecutor scheduler;
 #endif
 #if EFI_SIGNAL_EXECUTOR_SLEEP
-	SleepExecutor executor;
+	SleepExecutor scheduler;
 #endif
 #if EFI_UNIT_TEST
-	TestExecutor executor;
+	TestExecutor scheduler;
 
-	std::function<void(IgnitionEvent*, bool)> onIgnitionEvent;
+	std::function<void(const IgnitionContext&, bool)> onIgnitionEvent;
 #endif // EFI_UNIT_TEST
 
 #if EFI_ENGINE_CONTROL
 	FuelSchedule injectionEvents;
 	IgnitionEventList ignitionEvents;
 	scheduling_s tdcScheduler[2];
+	OneCylinder cylinders[MAX_CYLINDER_COUNT];
 #endif /* EFI_ENGINE_CONTROL */
 
-    // todo: move to electronic_throttle something?
+	// todo: move to electronic_throttle something?
 	bool etbAutoTune = false;
+	bool etbIgnoreJamProtection = false;
 
 #if EFI_UNIT_TEST
 	bool tdcMarkEnabled = true;
 #endif // EFI_UNIT_TEST
-
-
-	bool slowCallBackWasInvoked = false;
 
 	RpmCalculator rpmCalculator;
 
@@ -263,15 +324,11 @@ public:
 	 */
 	int globalConfigurationVersion = 0;
 
-	TpsAccelEnrichment tpsAccelEnrichment;
-
 #if EFI_SHAFT_POSITION_INPUT
 	TriggerCentral triggerCentral;
 #endif // EFI_SHAFT_POSITION_INPUT
 
-
 	float stftCorrection[STFT_BANK_COUNT] = {0};
-
 
 	void periodicFastCallback();
 	void periodicSlowCallback();
@@ -291,22 +348,11 @@ public:
 
 	EngineState engineState;
 
-	dc_motors_s dc_motors;
-	sent_state_s sent_state;
-
 	/**
-	 * idle blip is a development tool: alternator PID research for instance have benefited from a repetitive change of RPM
+	 * idle blip is a development tool: alternator PID research for instance have benefited from a repetitive change of
+	 * RPM
 	 */
-	percent_t blipIdlePosition;
-	efitimeus_t timeToStopBlip = 0;
 	efitimeus_t timeToStopIdleTest = 0;
-
-
-	SensorsState sensors;
-	efitick_t mainRelayBenchStartNt = 0;
-
-
-	void preCalculate();
 
 	void efiWatchdog();
 
@@ -323,15 +369,13 @@ public:
 	 */
 	bool isInShutdownMode() const;
 
-	bool isInMainRelayBench();
-
 	/**
 	 * The stepper does not work if the main relay is turned off (it requires +12V).
 	 * Needed by the stepper motor code to detect if it works.
 	 */
 	bool isMainRelayEnabled() const;
 
-	void onSparkFireKnockSense(uint8_t cylinderIndex, efitick_t nowNt);
+	void onSparkFireKnockSense(uint8_t cylinderIndex);
 
 #if EFI_UNIT_TEST
 	AirmassModelBase* mockAirmassModel = nullptr;
@@ -343,21 +387,19 @@ private:
 	void injectEngineReferences();
 };
 
-trigger_type_e getVvtTriggerType(vvt_mode_e vvtMode);
-
-void applyNonPersistentConfiguration();
 void prepareOutputSignals();
+// Configuration sequence step, see config_steps.cpp: build the trigger shape and the cylinder layout at
+// startup, and again when a setting either is built from changes
+void startEngineLayout(bool isStartup);
 
 // todo: huh we also have validateConfig()?!
 void validateConfiguration();
 void scheduleReboot();
-bool isLockedFromUser();
-void unlockEcu(int password);
 
 // These externs aren't needed for unit tests - everything is injected instead
 #if !EFI_UNIT_TEST
 extern Engine ___engine;
-static constexpr Engine * const engine = &___engine;
-#else // EFI_UNIT_TEST
-extern Engine *engine;
+static constexpr Engine* const engine = &___engine;
+#else  // EFI_UNIT_TEST
+extern Engine* engine;
 #endif // EFI_UNIT_TEST

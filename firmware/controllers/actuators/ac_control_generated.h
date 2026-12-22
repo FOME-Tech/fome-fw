@@ -1,35 +1,36 @@
 #pragma once
 #include "rusefi_types.h"
 struct ac_control_s {
-	// AC switch
+	// Switch state
 	// offset 0 bit 0
 	bool acButtonState : 1 {};
-	// AC enabled
+	// Pressure OK
 	// offset 0 bit 1
-	bool m_acEnabled : 1 {};
-	// AC engine too slow
+	bool acPressureSwitchState : 1 {};
+	// Enabled
 	// offset 0 bit 2
-	bool engineTooSlow : 1 {};
-	// AC engine too fast
+	bool m_acEnabled : 1 {};
+	// Engine too slow
 	// offset 0 bit 3
-	bool engineTooFast : 1 {};
-	// AC no CLT
+	bool engineTooSlow : 1 {};
+	// Engine too fast
 	// offset 0 bit 4
-	bool noClt : 1 {};
-	// AC engine too hot
+	bool engineTooFast : 1 {};
+	// No CLT
 	// offset 0 bit 5
-	bool engineTooHot : 1 {};
-	// AC tps too high
+	bool noClt : 1 {};
+	// Engine too hot
 	// offset 0 bit 6
-	bool tpsTooHigh : 1 {};
-	// AC disabled by Lua
+	bool engineTooHot : 1 {};
+	// TPS too high
 	// offset 0 bit 7
-	bool isDisabledByLua : 1 {};
-	// AC compressor on
+	bool tpsTooHigh : 1 {};
+	// Disabled by Lua
 	// offset 0 bit 8
-	bool acCompressorState : 1 {};
+	bool isDisabledByLua : 1 {};
+	// Compressor on
 	// offset 0 bit 9
-	bool unusedBit_0_9 : 1 {};
+	bool acCompressorState : 1 {};
 	// offset 0 bit 10
 	bool unusedBit_0_10 : 1 {};
 	// offset 0 bit 11
@@ -74,13 +75,5 @@ struct ac_control_s {
 	bool unusedBit_0_30 : 1 {};
 	// offset 0 bit 31
 	bool unusedBit_0_31 : 1 {};
-	// AC latest activity
-	// offset 4
-	int latest_usage_ac_control = (int)0;
-	// offset 8
-	int acSwitchLastChangeTimeMs = (int)0;
 };
-static_assert(sizeof(ac_control_s) == 12);
-static_assert(offsetof(ac_control_s, latest_usage_ac_control) == 4);
-static_assert(offsetof(ac_control_s, acSwitchLastChangeTimeMs) == 8);
-
+static_assert(sizeof(ac_control_s) == 4);

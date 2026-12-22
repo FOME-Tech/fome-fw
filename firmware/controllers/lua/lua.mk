@@ -9,8 +9,9 @@ ALLCPPSRC += $(LUA_DIR)/lua.cpp \
 			 $(LUA_DIR)/output_lookup.cpp \
 			 $(LUA_DIR)/value_lookup.cpp \
 			 $(LUA_DIR)/lua_can_rx.cpp \
+			 $(LUA_DIR)/lua_getchannel.cpp \
 
-ALLINC += $(LUA_DIR) $(LUA_DIR)/luaaa $(LUA_EXT)
+ALLINC += $(LUA_DIR) $(PROJECT_DIR)/ext/luaaa $(LUA_EXT)
 ALLCSRC += \
 	$(LUA_EXT)/lapi.c \
 	$(LUA_EXT)/lcode.c \
@@ -24,12 +25,12 @@ ALLCSRC += \
 	$(LUA_EXT)/lmem.c \
 	$(LUA_EXT)/lobject.c \
 	$(LUA_EXT)/lopcodes.c \
-	$(LUA_EXT)/lparser.c \
+	$(LUA_DIR)/lparser_stackcheck.c \
 	$(LUA_EXT)/lstate.c \
 	$(LUA_EXT)/lstring.c \
 	$(LUA_EXT)/ltable.c \
 	$(LUA_EXT)/ltm.c \
-	$(LUA_EXT)/lundump.c \
+	$(LUA_DIR)/lundump_stub.c \
 	$(LUA_EXT)/lvm.c \
 	$(LUA_EXT)/lzio.c \
 	$(LUA_EXT)/lauxlib.c \

@@ -16,54 +16,15 @@
 #include "eficonsole.h"
 
 #include "flash_int.h"
+#include "crc_accelerator.h"
 
 #if EFI_TUNER_STUDIO
 #include "tunerstudio.h"
 #endif
 
-#if EFI_STORAGE_EXT_SNOR == TRUE
-#include "hal_serial_nor.h"
-#include "hal_mfs.h"
-#endif
-
 #include "runtime_state.h"
 
 static bool needToWriteConfiguration = false;
-
-/* if we store settings externally */
-#if EFI_STORAGE_EXT_SNOR == TRUE
-
-/* Some fields in following struct is used for DMA transfers, so do no cache */
-NO_CACHE SNORDriver snor1;
-
-const WSPIConfig WSPIcfg1 = {
-	.end_cb			= NULL,
-	.error_cb		= NULL,
-	.dcr			= STM32_DCR_FSIZE(23U) |	/* 8MB device.          */
-					  STM32_DCR_CSHT(1U)		/* NCS 2 cycles delay.  */
-};
-
-const SNORConfig snorcfg1 = {
-	.busp			= &WSPID1,
-	.buscfg			= &WSPIcfg1
-};
-
-/* Managed Flash Storage stuff */
-MFSDriver mfsd;
-
-const MFSConfig mfsd_nor_config = {
-	.flashp			= (BaseFlash *)&snor1,
-	.erased			= 0xFFFFFFFFU,
-	.bank_size		= 64 * 1024U,
-	.bank0_start	= 0U,
-	.bank0_sectors	= 128U,	/* 128 * 4 K = 0.5 Mb */
-	.bank1_start	= 128U,
-	.bank1_sectors	= 128U
-};
-
-#define EFI_MFS_SETTINGS_RECORD_ID		1
-
-#endif
 
 /**
  * https://sourceforge.net/p/rusefi/tickets/335/
@@ -73,18 +34,14 @@ const MFSConfig mfsd_nor_config = {
  */
 
 static uint32_t flashStateCrc(const persistent_config_container_s& state) {
-	return crc32(&state.persistentConfiguration, sizeof(persistent_config_s));
+	return singleCrc(&state.persistentConfiguration, sizeof(persistent_config_s));
 }
 
 #if EFI_FLASH_WRITE_THREAD
-chibios_rt::BinarySemaphore flashWriteSemaphore(/*taken =*/ true);
+chibios_rt::BinarySemaphore flashWriteSemaphore(/*taken =*/true);
 
-#if EFI_STORAGE_EXT_SNOR == TRUE
-/* in case of MFS we need more stack */
-static THD_WORKING_AREA(flashWriteStack, 3 * UTILITY_THREAD_STACK_SIZE);
-#else
 static THD_WORKING_AREA(flashWriteStack, UTILITY_THREAD_STACK_SIZE);
-#endif
+
 static void flashWriteThread(void*) {
 	chRegSetThreadName("flash writer");
 
@@ -98,12 +55,19 @@ static void flashWriteThread(void*) {
 }
 #endif // EFI_FLASH_WRITE_THREAD
 
+// Only writeToFlashNow() changes it, under flashWriteMutex
+static volatile uint32_t flashWriteSequence = 0;
+
+uint32_t getFlashWriteSequence() {
+	return flashWriteSequence;
+}
+
 void setNeedToWriteConfiguration() {
 	efiPrintf("Scheduling configuration write");
 	needToWriteConfiguration = true;
 
 #if EFI_FLASH_WRITE_THREAD
-	if (allowFlashWhileRunning() || (EFI_STORAGE_EXT_SNOR == TRUE)) {
+	if (allowFlashWhileRunning()) {
 		// Signal the flash writer thread to wake up and write at its leisure
 		flashWriteSemaphore.signal();
 	}
@@ -118,15 +82,13 @@ void writeToFlashIfPending() {
 	// with a flash write thread, the schedule happens directly from
 	// setNeedToWriteConfiguration, so there's nothing to do here
 	if (allowFlashWhileRunning() || !getNeedToWriteConfiguration()) {
-		// Allow sensor timeouts again now that we're done (and a little time has passed)
-		Sensor::inhibitTimeouts(false);
 		return;
 	}
 
-	// Prevent sensor timeouts while flashing
+	// The write stalls the CPU, so no sensor updates: that time doesn't count towards their readings' age
 	Sensor::inhibitTimeouts(true);
 	writeToFlashNow();
-	// we do not want to allow sensor timeouts right away, we re-enable next time method is invoked
+	Sensor::inhibitTimeouts(false);
 }
 
 // Erase and write a copy of the configuration at the specified address
@@ -139,13 +101,13 @@ int eraseAndFlashCopy(flashaddr_t storageAddress, const TStorage& data) {
 
 	auto err = intFlashErase(storageAddress, sizeof(TStorage));
 	if (FLASH_RETURN_SUCCESS != err) {
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "Failed to erase flash at 0x%08x: %d", storageAddress, err);
+		efiPrintf("Failed to erase flash at 0x%08x: %d", storageAddress, err);
 		return err;
 	}
 
 	err = intFlashWrite(storageAddress, reinterpret_cast<const char*>(&data), sizeof(TStorage));
 	if (FLASH_RETURN_SUCCESS != err) {
-		firmwareError(ObdCode::OBD_PCM_Processor_Fault, "Failed to write flash at 0x%08x: %d", storageAddress, err);
+		efiPrintf("Failed to write flash at 0x%08x: %d", storageAddress, err);
 		return err;
 	}
 
@@ -154,7 +116,14 @@ int eraseAndFlashCopy(flashaddr_t storageAddress, const TStorage& data) {
 
 bool burnWithoutFlash = false;
 
+// writeToFlashNow() runs on the flash writer thread, and directly from the console, presets and
+// config resets. Two at once interleave erases and writes of the same sectors, and the second erase
+// fails.
+static chibios_rt::Mutex flashWriteMutex;
+
 void writeToFlashNow() {
+	chibios_rt::MutexLocker lock(flashWriteMutex);
+
 	engine->configBurnTimer.reset();
 	bool isSuccess = false;
 
@@ -169,27 +138,27 @@ void writeToFlashNow() {
 	persistentState.version = FLASH_DATA_VERSION;
 	persistentState.value = flashStateCrc(persistentState);
 
-#if EFI_STORAGE_EXT_SNOR == TRUE
-	mfs_error_t err;
-	/* In case of MFS:
-	 * do we need to have two copies?
-	 * do we need to protect it with CRC? */
-
-	err = mfsWriteRecord(&mfsd, EFI_MFS_SETTINGS_RECORD_ID,
-						 sizeof(persistentState), (uint8_t *)&persistentState);
-
-	if (err == MFS_NO_ERROR)
-		isSuccess = true;
-#endif
-
 #if EFI_STORAGE_INT_FLASH == TRUE
-	// Flash two copies
+	flashWriteSequence = flashWriteSequence + 1;
+
+	// Flash two copies. A failed write isn't fatal: the tune in RAM is still good, and stopping a
+	// running engine wouldn't fix the flash. Booting falls back to the second copy when the first
+	// fails its CRC, so never risk the second copy once the first has failed.
 	int result1 = eraseAndFlashCopy(getFlashAddrFirstCopy(), persistentState);
 	int result2 = FLASH_RETURN_SUCCESS;
-	/* Only if second copy is supported */
-	if (getFlashAddrSecondCopy()) {
+	if (result1 != FLASH_RETURN_SUCCESS) {
+		warning(ObdCode::CUSTOM_ERR_FLASH_WRITE_FAILED, "Flash write failed (first copy: %d), burn again", result1);
+	} else if (getFlashAddrSecondCopy()) {
+		/* Only if second copy is supported */
 		result2 = eraseAndFlashCopy(getFlashAddrSecondCopy(), persistentState);
+		if (result2 != FLASH_RETURN_SUCCESS) {
+			warning(ObdCode::CUSTOM_ERR_FLASH_WRITE_FAILED,
+					"Flash write failed (second copy: %d), burn again",
+					result2);
+		}
 	}
+
+	flashWriteSequence = flashWriteSequence + 1;
 
 	// handle success/failure
 	isSuccess = (result1 == FLASH_RETURN_SUCCESS) && (result2 == FLASH_RETURN_SUCCESS);
@@ -209,6 +178,9 @@ void writeToFlashNow() {
 
 static void doResetConfiguration() {
 	resetConfigurationExt(engineConfiguration->engineType);
+
+	// Apply it, like a burn would
+	incrementGlobalConfigurationVersion();
 }
 
 enum class FlashState {
@@ -230,7 +202,7 @@ static FlashState readOneConfigurationCopy(flashaddr_t address) {
 		return FlashState::BlankChip;
 	}
 
-	intFlashRead(address, (char *) &persistentState, sizeof(persistentState));
+	intFlashRead(address, (char*)&persistentState, sizeof(persistentState));
 
 	auto flashCrc = flashStateCrc(persistentState);
 
@@ -252,23 +224,10 @@ static FlashState readOneConfigurationCopy(flashaddr_t address) {
  * this method could and should be executed before we have any
  * connectivity so no console output here
  *
- * in this method we read first copy of configuration in flash. if that first copy has CRC or other issues we read second copy.
+ * in this method we read first copy of configuration in flash. if that first copy has CRC or other issues we read
+ * second copy.
  */
 static FlashState readConfiguration() {
-#if EFI_STORAGE_EXT_SNOR == TRUE
-	size_t settings_size = sizeof(persistentState);
-	mfs_error_t err = mfsReadRecord(&mfsd, EFI_MFS_SETTINGS_RECORD_ID,
-						&settings_size, (uint8_t *)&persistentState);
-
-	// TODO: check err result better?
-	if (err == MFS_NO_ERROR) {
-		return FlashState::Ok;
-	} else {
-		// TODO: is this correct?
-		return FlashState::BlankChip;
-	}
-#endif
-
 #if EFI_STORAGE_INT_FLASH == TRUE
 	auto firstCopyAddr = getFlashAddrFirstCopy();
 	auto secondyCopyAddr = getFlashAddrSecondCopy();
@@ -306,12 +265,14 @@ void readFromFlash() {
 			break;
 		case FlashState::IncompatibleVersion:
 			// Preserve engine type from old config
-			efiPrintf("Resetting due to version mismatch but preserving engine type [%d]", engineConfiguration->engineType);
+			efiPrintf(
+					"Resetting due to version mismatch but preserving engine type [%d]",
+					(int)engineConfiguration->engineType);
 			resetConfigurationExt(engineConfiguration->engineType);
 			break;
 		case FlashState::Ok:
-			// At this point we know that CRC and version number is what we expect. Safe to assume it's a valid configuration.
-			applyNonPersistentConfiguration();
+			// At this point we know that CRC and version number is what we expect. Safe to assume it's a valid
+			// configuration.
 			efiPrintf("Read valid configuration from flash!");
 			break;
 	}
@@ -321,32 +282,15 @@ void readFromFlash() {
 	validateConfiguration();
 }
 
-static void rewriteConfig() {
-	doResetConfiguration();
-	writeToFlashNow();
+static void readConfigCommand() {
+	readFromFlash();
+
+	// Apply it, like a burn would
+	incrementGlobalConfigurationVersion();
 }
 
 void initFlash() {
-#if EFI_STORAGE_EXT_SNOR == TRUE
-	mfs_error_t err;
-
-#if SNOR_SHARED_BUS == FALSE
-	wspiStart(&WSPID1, &WSPIcfg1);
-#endif
-
-	/* Initializing and starting snor1 driver.*/
-	snorObjectInit(&snor1);
-	snorStart(&snor1, &snorcfg1);
-
-	/* MFS */
-	mfsObjectInit(&mfsd);
-	err = mfsStart(&mfsd, &mfsd_nor_config);
-	if (err != MFS_NO_ERROR) {
-		/* hm...? */
-	}
-#endif
-
-	addConsoleAction("readconfig", readFromFlash);
+	addConsoleAction("readconfig", readConfigCommand);
 	/**
 	 * This would write NOW (you should not be doing this while connected to real engine)
 	 */
@@ -358,7 +302,6 @@ void initFlash() {
 	addConsoleAction(CMD_BURNCONFIG, requestBurn);
 #endif
 	addConsoleAction("resetconfig", doResetConfiguration);
-	addConsoleAction("rewriteconfig", rewriteConfig);
 
 #if EFI_FLASH_WRITE_THREAD
 	if (allowFlashWhileRunning()) {

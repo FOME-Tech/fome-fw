@@ -8,20 +8,7 @@
 #pragma once
 
 #include "static_vector.h"
-#include "timer.h"
-
-#define MOCK_ADC_SIZE 26
-
-struct Accelerometer {
-	float lat = 0; // G value
-	float lon = 0;
-	float vert = 0;
-	float yawRate = 0;
-};
-
-struct SensorsState {
-	Accelerometer accelerometer;
-};
+#include "efi_timer.h"
 
 class TransmissionState {
 public:
@@ -32,20 +19,18 @@ struct warning_t {
 	Timer LastTriggered;
 	ObdCode Code = ObdCode::None;
 
-	warning_t() { }
+	warning_t() {}
 
 	explicit warning_t(ObdCode code)
-		: Code(code)
-	{
-	}
+		: Code(code) {}
 
 	// Equality just checks the code, timer doesn't matter
-	bool operator ==(const warning_t& other) const {
+	bool operator==(const warning_t& other) const {
 		return other.Code == Code;
 	}
 
 	// Compare against a plain OBD code
-	bool operator ==(const ObdCode other) const {
+	bool operator==(const ObdCode other) const {
 		return other == Code;
 	}
 };
@@ -68,9 +53,10 @@ public:
 	warningBuffer_t recentWarnings;
 };
 
-struct multispark_state
-{
-	efitick_t delay = 0;
-	efitick_t dwell = 0;
+struct multispark_state {
+	efidur_t delay;
+	efidur_t dwell;
+	// Same as dwell, for comparing against the measured dwell of an extra spark
+	floatms_t dwellMs = 0;
 	uint8_t count = 0;
 };

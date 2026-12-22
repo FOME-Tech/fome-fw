@@ -24,7 +24,7 @@
 
 #include "pch.h"
 
-#if ! EFI_UNIT_TEST
+#if !EFI_UNIT_TEST
 #include "dc_motors.h"
 #include "idle_hardware.h"
 
@@ -33,8 +33,9 @@ void setIdleMode(idle_mode_e value) {
 }
 
 void setManualIdleValvePosition(int positionPercent) {
-	if (positionPercent < 1 || positionPercent > 99)
+	if (positionPercent < 1 || positionPercent > 99) {
 		return;
+	}
 	efiPrintf("setting idle valve position %d", positionPercent);
 	// todo: this is not great that we have to write into configuration here
 	engineConfiguration->manIdlePosition = positionPercent;
@@ -42,51 +43,32 @@ void setManualIdleValvePosition(int positionPercent) {
 
 #endif /* EFI_UNIT_TEST */
 
-#if EFI_PROD_CODE
-static void startInputPinIfValid(const char *msg, brain_pin_e pin, pin_input_mode_e mode) {
-	efiSetPadMode(msg, pin, getInputMode(mode));
-}
-#endif // EFI_PROD_CODE
+static ConfiguredInputPin brakePedalInput("brake pedal switch");
+static ConfiguredInputPin launchInput("Launch Button");
+static ConfiguredInputPin antilagInput("Antilag Button");
 
 percent_t getIdlePosition() {
 #if EFI_IDLE_CONTROL
 	return engine->module<IdleController>().unmock().currentIdlePosition;
 #else
-    return 0;
+	return 0;
 #endif
 }
 
-void startPedalPins() {
-#if EFI_PROD_CODE
-	// this is neutral/no gear switch input. on Miata it's wired both to clutch pedal and neutral in gearbox
-	// this switch is not used yet
-	startInputPinIfValid("clutch down switch", engineConfiguration->clutchDownPin, engineConfiguration->clutchDownPinMode);
-
-	startInputPinIfValid("clutch up switch", engineConfiguration->clutchUpPin, engineConfiguration->clutchUpPinMode);
-
-	startInputPinIfValid("throttle pedal up switch", engineConfiguration->throttlePedalUpPin, engineConfiguration->throttlePedalUpPinMode);
-
-	startInputPinIfValid("brake pedal switch", engineConfiguration->brakePedalPin, engineConfiguration->brakePedalPinMode);
-	startInputPinIfValid("Launch Button", engineConfiguration->launchActivatePin, engineConfiguration->launchActivatePinMode);
-	startInputPinIfValid("Antilag Button", engineConfiguration->ALSActivatePin, engineConfiguration->ALSActivatePinMode);
-#endif /* EFI_PROD_CODE */
+void startPedalPins(bool /*isStartup*/) {
+	brakePedalInput.start(engineConfiguration->brakePedalPin, engineConfiguration->brakePedalPinMode);
+	launchInput.start(engineConfiguration->launchActivatePin, engineConfiguration->launchActivatePinMode);
+	antilagInput.start(engineConfiguration->ALSActivatePin, engineConfiguration->ALSActivatePinMode);
 }
 
 void stopPedalPins() {
-	brain_pin_markUnused(activeConfiguration.clutchUpPin);
-	brain_pin_markUnused(activeConfiguration.clutchDownPin);
-	brain_pin_markUnused(activeConfiguration.throttlePedalUpPin);
-	brain_pin_markUnused(activeConfiguration.brakePedalPin);
-	brain_pin_markUnused(activeConfiguration.launchActivatePin);
+	brakePedalInput.stopUnlessConfiguredAs(engineConfiguration->brakePedalPin, engineConfiguration->brakePedalPinMode);
+	launchInput.stopUnlessConfiguredAs(
+			engineConfiguration->launchActivatePin, engineConfiguration->launchActivatePinMode);
+	antilagInput.stopUnlessConfiguredAs(engineConfiguration->ALSActivatePin, engineConfiguration->ALSActivatePinMode);
 }
 
-#if ! EFI_UNIT_TEST
-
-static void applyPidSettings() {
-#if EFI_IDLE_CONTROL
-	engine->module<IdleController>().unmock().getIdlePid()->updateFactors(engineConfiguration->idleRpmPid.pFactor, engineConfiguration->idleRpmPid.iFactor, engineConfiguration->idleRpmPid.dFactor);
-#endif // EFI_IDLE_CONTROL
-}
+#if !EFI_UNIT_TEST
 
 void setTargetIdleRpm(int value) {
 	setTargetRpmCurve(value);
@@ -96,7 +78,7 @@ void setTargetIdleRpm(int value) {
 /**
  * Idle test would activate the solenoid for three seconds
  */
-void startIdleBench(void) {
+void startIdleBench() {
 	engine->timeToStopIdleTest = getTimeNowUs() + MS2US(3000); // 3 seconds
 	efiPrintf("idle valve bench test");
 }
@@ -105,14 +87,13 @@ void startIdleBench(void) {
 
 #if EFI_IDLE_CONTROL
 
-
 void setDefaultIdleParameters() {
 	engineConfiguration->idleRpmPid.pFactor = 0.01f;
 	engineConfiguration->idleRpmPid.iFactor = 0.05f;
 	engineConfiguration->idleRpmPid.dFactor = 0.0f;
 
 	engineConfiguration->idlerpmpid_iTermMin = -20;
-	engineConfiguration->idlerpmpid_iTermMax =  20;
+	engineConfiguration->idlerpmpid_iTermMax = 20;
 
 	// Good starting point is 10 degrees per 100 rpm, aka 0.1 deg/rpm
 	engineConfiguration->idleTimingPid.pFactor = 0.1f;
@@ -123,52 +104,40 @@ void setDefaultIdleParameters() {
 	engineConfiguration->idleTimingPid.minValue = -10;
 	engineConfiguration->idleTimingPid.maxValue = 10;
 
+	// Closed-loop idle torque demand (torque model). Gains in Nm/RPM; the loss table already supplies
+	// the bulk of the idle airmass, so this only trims. Authority is a modest +-20 Nm around that.
+	engineConfiguration->torqueModel.idlePid.pFactor = 0.02f;
+	engineConfiguration->torqueModel.idlePid.iFactor = 0.05f;
+	engineConfiguration->torqueModel.idlePid.dFactor = 0;
+	engineConfiguration->torqueModel.idlePid.minValue = -20;
+	engineConfiguration->torqueModel.idlePid.maxValue = 20;
+
 	// Idle region is target + 100 RPM
 	engineConfiguration->idlePidRpmUpperLimit = 100;
 
-	engineConfiguration->idlePidRpmDeadZone = 50;
-}
+	// Inhibit idle for 1 second after cranking
+	engineConfiguration->inhibitIdleAfterCrankingTime = 1;
 
-/**
- * I use this questionable feature to tune acceleration enrichment
- */
-static void blipIdle(int idlePosition, int durationMs) {
-#if ! EFI_UNIT_TEST
-	if (engine->timeToStopBlip != 0) {
-		return; // already in idle blip
-	}
-	engine->blipIdlePosition = idlePosition;
-	engine->timeToStopBlip = getTimeNowUs() + 1000 * durationMs;
-#endif // EFI_UNIT_TEST
+	engineConfiguration->idleReturnTargetRamp = true;
+	engineConfiguration->idleReturnRampDuration = 3;
 }
 
 void startIdleThread() {
 	// Force the idle controller to use 0 offset, as this is handled by the open loop table instead.
 	engineConfiguration->idleRpmPid.offset = 0;
 
-	IdleController *controller = &engine->module<IdleController>().unmock();
+	IdleController* controller = &engine->module<IdleController>().unmock();
 
 	controller->init();
 
-#if ! EFI_UNIT_TEST
-	// todo: we still have to explicitly init all hardware on start in addition to handling configuration change via
-	// 'applyNewHardwareSettings' todo: maybe unify these two use-cases?
-	initIdleHardware();
-#endif /* EFI_UNIT_TEST */
-
-	controller->idleState = INIT;
-	controller->baseIdlePosition = -100.0f;
+	controller->openLoop = -100.0f;
 	controller->currentIdlePosition = -100.0f;
 
-#if ! EFI_UNIT_TEST
-
-	addConsoleActionII("blipidle", blipIdle);
-
+#if !EFI_UNIT_TEST
 	// split this whole file into manual controller and auto controller? move these commands into the file
 	// which would be dedicated to just auto-controller?
 
 	addConsoleAction("idlebench", startIdleBench);
-	applyPidSettings();
 #endif /* EFI_UNIT_TEST */
 }
 

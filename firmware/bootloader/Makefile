@@ -8,22 +8,25 @@
 ifeq ($(DEBUG_LEVEL_OPT),)
   # this value would be used by default. For 'debug' configuration override with '-O0 -ggdb -g' or something along these lines
   DEBUG_LEVEL_OPT = -Os -ggdb -g
-  DDEFS += -DEFI_ENABLE_ASSERTS=FALSE -DCH_DBG_ENABLE_ASSERTS=FALSE -DCH_DBG_ENABLE_STACK_CHECK=FALSE -DCH_DBG_FILL_THREADS=FALSE -DCH_DBG_THREADS_PROFILING=FALSE
 endif
 
 DDEFS += -DENABLE_AUTO_DETECT_HSE=TRUE -DSTM32_HSECLK=25000000
 
 # disable some modules to shrink bootloader binary
 DDEFS += -DEFI_BOOTLOADER
-DDEFS += -DHAL_USE_EXT=FALSE -DHAL_USE_ICU=FALSE -DHAL_USE_PWM=FALSE -DHAL_USE_RTC=FALSE -DEF_LUA=FALSE
+DDEFS += -DHAL_USE_EXT=FALSE -DHAL_USE_ICU=FALSE -DHAL_USE_PWM=FALSE -DEF_LUA=FALSE
 #disable ChibiOS flash driver and prevent header from include
 DDEFS += -DHAL_USE_FLASH=FALSE
 
-DDEFS += -DEFI_USE_UART_DMA=FALSE
-
 DDEFS += -DEFI_USB_SERIAL=TRUE -DHAL_USE_USB_MSD=FALSE
+# Bootloader stays on SDU (openblt_usb.cpp uses chnRead/Write via SDU1).
+DDEFS += -DEFI_USB_SERIAL_DIRECT=FALSE
 # disable CAN
 DDEFS += -DEFI_CAN_SUPPORT=FALSE
+
+# Offset the WiFi MAC address in the bootloader so we can switch the hosted network name
+# and not confuse connected clients (they see a new AP, rather than an AP that changed network name)
+DDEFS += -DWIFI_OFFSET_MAC
 
 # Cache is disabled on F7, H7
 DDEFS += -DSTM32_SRAM2_NOCACHE=FALSE -DSTM32_NOCACHE_SRAM1_SRAM2=FALSE -DSTM32_NOCACHE_SRAM3=FALSE
@@ -61,10 +64,9 @@ ifeq ($(USE_LDOPT),)
   USE_LDOPT =
 endif
 
-# Enable this if you want link time optimizations (LTO)
-ifeq ($(USE_LTO),)
-  USE_LTO = yes
-endif
+# Parallel LTO for faster linking
+USE_LTO = no
+USE_OPT += -flto=auto
 
 # If enabled, this option allows to compile the application in THUMB mode.
 ifeq ($(USE_THUMB),)
@@ -102,11 +104,6 @@ ifeq ($(USE_EXCEPTIONS_STACKSIZE),)
   USE_EXCEPTIONS_STACKSIZE = 0x1000
 endif
 
-# Enables the use of FPU on Cortex-M4 (no, softfp, hard).
-ifeq ($(USE_FPU),)
-  USE_FPU = hard
-endif
-
 #
 # Architecture or project specific options
 ##############################################################################
@@ -126,12 +123,11 @@ PCHSRC = $(PCH_DIR)/pch.h
 PCHSUB = bootloader
 
 # Imported source files and paths
-CHIBIOS = $(PROJECT_DIR)/ChibiOS
-# todo: looks like 'CHIBIOS_CONTRIB' path is universal shall we defined it only once?
-CHIBIOS_CONTRIB = $(CHIBIOS)/../ChibiOS-Contrib
+CHIBIOS = $(PROJECT_DIR)/ext/ChibiOS
+CHIBIOS_CONTRIB = $(PROJECT_DIR)/ext/ChibiOS-Contrib
 
 # Configure libfirmware Paths/Includes
-RUSEFI_LIB = $(PROJECT_DIR)/libfirmware
+RUSEFI_LIB = $(PROJECT_DIR)/ext/libfirmware
 include $(RUSEFI_LIB)/util/util.mk
 include $(RUSEFI_LIB)/pt2001/pt2001.mk
 
@@ -167,6 +163,34 @@ include $(PROJECT_DIR)/controllers/controllers.mk
 include $(PROJECT_DIR)/hw_layer/$(CPU_HWLAYER)/hw_ports.mk
 include $(PROJECT_DIR)/hw_layer/drivers/drivers.mk
 
+ifeq ($(SD_BOOTLOADER),yes)
+  DDEFS += -DSD_BOOTLOADER
+  include $(CHIBIOS)/os/various/fatfs_bindings/fatfs.mk
+  include $(PROJECT_DIR)/ext/FatFS/fatfs.mk
+  ALLCPPSRC += \
+				$(PROJECT_DIR)/hw_layer/mmc_card_attach.cpp \
+				$(PROJECT_DIR)/bootloader/openblt_chibios/openblt_file.cpp \
+
+  ALLCSRC += $(PROJECT_DIR)/ext/openblt/Target/Source/file.c
+endif
+
+ifeq ($(USE_WIFI),yes)
+  include $(PROJECT_DIR)/ext/atwinc1500/atwinc1500.mk
+  include $(PROJECT_DIR)/net/net.mk
+
+  DDEFS += -DEFI_WIFI=1 # -DETH_MODE=1
+
+  ALLCPPSRC += $(PROJECT_DIR)/bootloader/openblt_chibios/openblt_net.cpp
+endif
+
+$(info PROJECT_BOARD: $(PROJECT_BOARD))
+$(info BOARD_DIR:     $(BOARD_DIR))
+$(info PROJECT_CPU:   $(PROJECT_CPU))
+$(info SHORT_BOARD_NAME: $(SHORT_BOARD_NAME))
+$(info CPU_HWLAYER:   $(CPU_HWLAYER))
+$(info CONFDIR:       $(CONFDIR))
+$(info LDSCRIPT:      $(LDSCRIPT))
+
 # C sources that can be compiled in ARM or THUMB mode depending on the global
 # setting.
 CSRC =  $(ALLCSRC) \
@@ -190,9 +214,12 @@ CPPSRC = $(ALLCPPSRC) \
 	$(BOARDCPPSRC) \
 	$(PROJECT_DIR)/util/efilib.cpp \
 	$(PROJECT_DIR)/hw_layer/pin_repository.cpp \
+	$(PROJECT_DIR)/hw_layer/spi_devices.cpp \
 	$(RUSEFI_LIB_CPP) \
+	$(PROJECT_DIR)/util/crc_accelerator.cpp \
 	$(PROJECT_DIR)/bootloader/openblt_chibios/openblt_chibios.cpp \
 	$(PROJECT_DIR)/bootloader/openblt_chibios/openblt_flash.cpp \
+	$(PROJECT_DIR)/bootloader/openblt_chibios/$(MCU_BOOTLOADER_FLASH) \
 	$(PROJECT_DIR)/bootloader/openblt_chibios/openblt_usb.cpp \
 	bootloader_stubs.cpp \
 	bootloader_main.cpp
@@ -234,8 +261,8 @@ INCDIR = $(ALLINC) \
 	$(CONFIG) \
 	$(CONFDIR) \
 	$(PROJECT_DIR)/ext \
-	$(PROJECT_DIR)/ext_algo \
 	$(GENERATED_DIR) \
+	$(PROJECT_DIR)/ext/FatFS \
 	$(UTIL_INC) \
 	$(PROJECT_DIR)/console_util \
 	$(PROJECT_DIR)/console \
@@ -297,6 +324,7 @@ OD   = $(TRGT)objdump
 SZ   = $(TRGT)size
 HEX  = $(CP) -O ihex
 BIN  = $(CP) -O binary
+SREC = $(CP) -O srec
 
 # ARM-specific options here
 AOPT =
@@ -341,6 +369,9 @@ include $(RULESFILE)
 include $(PROJECT_DIR)/rusefi_pch.mk
 include $(PROJECT_DIR)/fome_generated.mk
 include $(PROJECT_DIR)/gitversion.mk
+include $(PROJECT_DIR)/controllers/modules/modules_header_gen.mk
+
+$(info MODULES_INC:   $(MODULES_INC))
 
 .PHONY: CLEAN_RULE_HOOK CLEAN_PCH_HOOK CLEAN_BUNDLE_HOOK
 

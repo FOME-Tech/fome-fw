@@ -1,3 +1,4 @@
 #pragma once
 
-void initStartStopButton();
+// Configuration sequence step, see config_steps.cpp
+void startStartStopButton(bool isStartup);

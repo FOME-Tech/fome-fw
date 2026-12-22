@@ -75,7 +75,6 @@ static const uint8_t mapBased16IgnitionTable[16][16] = {
 void miataNAcommonEngineSettings() {
 	// Base engine
 	engineConfiguration->displacement = 1.6;
-	engineConfiguration->cylindersCount = 4;
 	engineConfiguration->firingOrder = FO_1_3_4_2;
 
 	engineConfiguration->rpmHardLimit = 7200;
@@ -102,7 +101,7 @@ void miataNAcommonEngineSettings() {
 	engineConfiguration->cranking.baseFuel = 27.5;
 
 	config->crankingFuelCoef[0] = 3.36; // base cranking fuel adjustment coefficient
-	config->crankingFuelBins[0] = -20; // temperature in C
+	config->crankingFuelBins[0] = -20;	// temperature in C
 	config->crankingFuelCoef[1] = 2.97;
 	config->crankingFuelBins[1] = -10;
 	config->crankingFuelCoef[2] = 2.69;
@@ -129,16 +128,15 @@ void miataNAcommonEngineSettings() {
 	engineConfiguration->idleRpmPid.pFactor = 0.01;
 	engineConfiguration->idleRpmPid.iFactor = 0.00001;
 	engineConfiguration->idleRpmPid.dFactor = 0.0001;
-	engineConfiguration->idleRpmPid.periodMs = 100;
 
 	engineConfiguration->useIdleTimingPidControl = true;
 	engineConfiguration->idleTimingPid.pFactor = 0.1;
 	engineConfiguration->idleTimingPid.dFactor = 0.0001;
 	engineConfiguration->idleTimingPid.minValue = -15;
-	engineConfiguration->idleTimingPid.maxValue =  15;
+	engineConfiguration->idleTimingPid.maxValue = 15;
 
 	// Idle timing
-	static const uint16_t idleAdvanceBins[] = { 500, 650, 800, 950, 1050, 1200, 1350, 1500 };
+	static const uint16_t idleAdvanceBins[] = {500, 650, 800, 950, 1050, 1200, 1350, 1500};
 	copyArray(config->idleAdvanceBins, idleAdvanceBins);
 	setArrayValues(config->idleAdvance, 15);
 
@@ -161,7 +159,8 @@ void miataNAcommonEngineSettings() {
 	setMapVeTable();
 	setTable(config->injectionPhase, 400);
 
-	static const float cltFuelMultValues[] = { 1.25, 1.23, 1.2, 1.18, 1.16, 1.14, 1.11, 1.09, 1.07, 1.05, 1.02, 1, 1, 1, 1, 1 };
+	static const float cltFuelMultValues[] = {
+			1.25, 1.23, 1.2, 1.18, 1.16, 1.14, 1.11, 1.09, 1.07, 1.05, 1.02, 1, 1, 1, 1, 1};
 	copyArray(config->cltFuelCorr, cltFuelMultValues);
 
 	/**
@@ -170,8 +169,8 @@ void miataNAcommonEngineSettings() {
 	 */
 	engineConfiguration->injector.flow = 212;
 
-	static const float deadtimeBins[] = { 8, 9.6, 11.2, 12.8, 13.2, 14.4, 15.3, 16 };
-	static const float deadtimeValues[] = { 1.97, 1.52, 1.23, 1.04, 0.99, 0.9, 0.85, 0.73 };
+	static const float deadtimeBins[] = {8, 9.6, 11.2, 12.8, 13.2, 14.4, 15.3, 16};
+	static const float deadtimeValues[] = {1.97, 1.52, 1.23, 1.04, 0.99, 0.9, 0.85, 0.73};
 	copyArray(engineConfiguration->injector.battLagCorrBins, deadtimeBins);
 	copyArray(engineConfiguration->injector.battLagCorr, deadtimeValues);
 
@@ -182,18 +181,18 @@ void miataNAcommonEngineSettings() {
 	engineConfiguration->tpsMax = 872;
 
 	// CLT/IAT
-	engineConfiguration->clt.config = { -20, 40, 80, 16150, 1150, 330, 2700 };
-	engineConfiguration->iat.config = { -20, 40, 80, 16150, 1150, 330, 2700 };
+	engineConfiguration->clt.config = {-20, 40, 80, 16150, 1150, 330, 2700};
+	engineConfiguration->iat.config = {-20, 40, 80, 16150, 1150, 330, 2700};
 
 	engineConfiguration->map.sensor.type = MT_GM_3_BAR;
 
 	// Vehicle speed/gears
 	engineConfiguration->totalGearsCount = 5;
-	engineConfiguration->gearRatio[0] = 3.136;
-	engineConfiguration->gearRatio[1] = 1.888;
-	engineConfiguration->gearRatio[2] = 1.330;
-	engineConfiguration->gearRatio[3] = 1.000;
-	engineConfiguration->gearRatio[4] = 0.814;
+	engineConfiguration->gearRatio[0] = 3.14;
+	engineConfiguration->gearRatio[1] = 1.89;
+	engineConfiguration->gearRatio[2] = 1.33;
+	engineConfiguration->gearRatio[3] = 1.00;
+	engineConfiguration->gearRatio[4] = 0.81;
 
 	// These may need to change based on your real car
 	engineConfiguration->driveWheelRevPerKm = 551;
@@ -211,11 +210,10 @@ void miataNAcommonEngineSettings() {
 
 	// Set up closed loop fuel
 	engineConfiguration->fuelClosedLoopCorrectionEnabled = true;
-	engineConfiguration->stft.minAfr = 10;
-	engineConfiguration->stft.cellCfgs[0] = { 5, -5, 5 };
-	engineConfiguration->stft.cellCfgs[1] = { 15, -15, 10 };
-	engineConfiguration->stft.cellCfgs[2] = { 15, -15, 1 };
-	engineConfiguration->stft.cellCfgs[3] = { 5, -5, 30 };
+	engineConfiguration->stft.cellCfgs[0] = {5, -5, 5};
+	engineConfiguration->stft.cellCfgs[1] = {15, -15, 10};
+	engineConfiguration->stft.cellCfgs[2] = {15, -15, 1};
+	engineConfiguration->stft.cellCfgs[3] = {5, -5, 30};
 }
 
 /**
@@ -233,7 +231,7 @@ void setMiataNA6_MAP_Frankenso() {
 	// Wide band oxygen (from middle plug) to W52
 	engineConfiguration->afr.hwChannel = EFI_ADC_13; // PA3
 
-	engineConfiguration->vbattDividerCoeff = 9.75;// ((float) (8.2 + 33)) / 8.2 * 2;
+	engineConfiguration->vbattDividerCoeff = 9.75; // ((float) (8.2 + 33)) / 8.2 * 2;
 
 	engineConfiguration->isSdCardEnabled = true;
 
@@ -245,18 +243,10 @@ void setMiataNA6_MAP_Frankenso() {
 	// white wire from 1E - TOP of W4 to BOTTOM W62
 	engineConfiguration->malfunctionIndicatorPin = Gpio::D5;
 
-	// yellow wire from 1V/W22 to bottom of W48
-	engineConfiguration->clutchDownPin = Gpio::A3;
-	engineConfiguration->clutchDownPinMode = PI_PULLUP;
-
-
-	// 110mm red wire from 1N/W14 to bottom of W45
-	engineConfiguration->throttlePedalUpPin = Gpio::A7;
-
 	// green wire from 1Q/W17 to bottom of W46
 	engineConfiguration->acSwitch = Gpio::A6;
 
-#if ! EFI_UNIT_TEST
+#if !EFI_UNIT_TEST
 	// W57 PE3 A/C compressor relay out
 	engineConfiguration->acRelayPin = Gpio::E3;
 	// W58 PE4 A/C fan relay out
@@ -296,8 +286,8 @@ void setHellenNA6() {
 	engineConfiguration->map.sensor.type = MT_MPX4250;
 }
 
-#if HW_PROTEUS
-#include "proteus_meta.h"
+#if HW_POLYGONUS_PRESETS
+#include "polygonus_meta.h"
 
 void setMiataNa6_Polygonus() {
 	miataNAcommonEngineSettings();
@@ -329,9 +319,8 @@ void setMiataNa6_Polygonus() {
 	engineConfiguration->lowPressureFuel.value2 = 689.5;
 
 	// Built in wideband controller on bus 2
-	engineConfiguration->enableAemXSeries = true;
-	engineConfiguration->widebandOnSecondBus = true;
-	engineConfiguration->enableVerboseCanTx = true;
+	engineConfiguration->widebandMode = WidebandMode::FOMEInternal;
+	config->lambdaSensorSourceBus[0] = 1;
 
 	// Outputs
 	engineConfiguration->fuelPumpPin = PROTEUS_LS_9;

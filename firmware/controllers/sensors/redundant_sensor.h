@@ -2,22 +2,21 @@
 
 #include "sensor.h"
 
-class RedundantSensor final : public Sensor
-{
+class RedundantSensor final : public Sensor {
 public:
-	RedundantSensor(
-		SensorType outputType,
-		SensorType firstSensor,
-		SensorType secondSensor
-	);
+	RedundantSensor(SensorType outputType, SensorType firstSensor, SensorType secondSensor);
 
-	void configure(float maxDifference, bool ignoreSecondSensor);
+	void configure(float maxDifference, bool ignoreSecondSensor, float secondaryMaximum = 100);
 
 	SensorResult get() const override;
 
 	bool isRedundant() const override {
 		// This sensor is redundant when not ignoring the second channel
 		return !m_ignoreSecond;
+	}
+
+	bool dependsOn(SensorType other) const override {
+		return Sensor::dependsOn(m_first, other) || Sensor::dependsOn(m_second, other);
 	}
 
 	void showInfo(const char* sensorName) const override;
@@ -32,4 +31,7 @@ private:
 
 	// Should we ignore the second sensor? (disable redundancy)
 	bool m_ignoreSecond = false;
+
+	// How much to scale the second sensor to proportion to the first? (partial redundancy)
+	float m_secondMaximum = 100;
 };

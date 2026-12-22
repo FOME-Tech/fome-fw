@@ -5,6 +5,7 @@ import com.rusefi.newparse.ParseState;
 import com.rusefi.newparse.outputs.CStructWriter;
 import com.rusefi.newparse.outputs.OutputChannelWriter;
 import com.rusefi.newparse.outputs.PrintStreamAlwaysUnix;
+import com.rusefi.newparse.outputs.SdLogWriter;
 import com.rusefi.newparse.outputs.TsWriter;
 
 import java.io.*;
@@ -45,6 +46,37 @@ public class NewParseHelper {
 
         OutputChannelWriter writer = new OutputChannelWriter(ps, ps2);
         writer.writeOutputChannels(state, null);
+
+        return baos.toString(utf8);
+    }
+
+    public static String parseToDatalogs(String input) throws IOException {
+        ParseState state = parse(input);
+
+        final String utf8 = StandardCharsets.UTF_8.name();
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        ByteArrayOutputStream baos2 = new ByteArrayOutputStream();
+
+        PrintStream ps = new PrintStreamAlwaysUnix(baos, true, utf8);
+        PrintStream ps2 = new PrintStreamAlwaysUnix(baos2, true, utf8);
+
+        OutputChannelWriter writer = new OutputChannelWriter(ps, ps2);
+        writer.writeOutputChannels(state, null);
+
+        return baos2.toString(utf8);
+    }
+
+    public static String parseToSdLog(String input, int baseOffset, String category) throws IOException {
+        ParseState state = parse(input);
+
+        final String utf8 = StandardCharsets.UTF_8.name();
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        PrintStream ps = new PrintStreamAlwaysUnix(baos, true, utf8);
+
+        SdLogWriter writer = new SdLogWriter(ps);
+        writer.writeSdLogs(state, baseOffset, category);
 
         return baos.toString(utf8);
     }

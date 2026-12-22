@@ -7,6 +7,10 @@
 
 #pragma once
 
+#if !HW_PROTEUS
+#error "this file intended for only Proteus hardware"
+#endif
+
 #define PROTEUS_LS_1 Gpio::D7
 // pin 15/black35
 #define PROTEUS_LS_2 Gpio::G9
@@ -40,7 +44,6 @@
 #define PROTEUS_LS_15 Gpio::E1
 // pin 23/black35
 #define PROTEUS_LS_16 Gpio::E2
-
 
 // pin 2/black35
 #define PROTEUS_HS_1 Gpio::A9
@@ -117,7 +120,6 @@
 // PA4
 #define PROTEUS_IN_ANALOG_VOLT_9 EFI_ADC_4
 
-
 // PA5
 #define PROTEUS_IN_ANALOG_VOLT_10 EFI_ADC_5
 
@@ -133,3 +135,6 @@
 #define PROTEUS_DIGITAL_4 Gpio::E14
 #define PROTEUS_DIGITAL_5 Gpio::E13
 #define PROTEUS_DIGITAL_6 Gpio::E15
+
+#define PROTEUS_5V_PG_1 Gpio::C14
+#define PROTEUS_5V_PG_2 Gpio::C15

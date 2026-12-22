@@ -11,30 +11,12 @@
 #include "trigger_structure.h"
 #include "trigger_central.h"
 
-void turnOnTriggerInputPins();
-void applyNewTriggerInputPins();
-void startTriggerInputPins();
-void stopTriggerInputPins();
+void stopTriggerInputs();
+void startTriggerInputs(bool isStartup);
 
-void stopTriggerDebugPins();
-void startTriggerDebugPins();
+#if EFI_UNIT_TEST
+// The pin an input has turned on, or Unassigned
+brain_pin_e getTriggerInputPin(int index, bool isTriggerShaft);
+#endif
 
-#if HAL_USE_ADC
-typedef adcsample_t triggerAdcSample_t;
-#else
-typedef uint16_t triggerAdcSample_t;
-#endif /* HAL_USE_ADC */
-
-// This detector has 2 modes for low-RPM (ADC) and fast-RPM (EXTI)
-enum triggerAdcMode_t {
-	TRIGGER_ADC_NONE = 0,
-	TRIGGER_ADC_ADC,
-	TRIGGER_ADC_EXTI,
-};
-
-adc_channel_e getAdcChannelForTrigger(void);
-void addAdcChannelForTrigger(void);
-void triggerAdcCallback(triggerAdcSample_t value);
-
-void setTriggerAdcMode(triggerAdcMode_t adcMode);
 void onTriggerChanged(efitick_t stamp, bool isPrimary, bool isRising);

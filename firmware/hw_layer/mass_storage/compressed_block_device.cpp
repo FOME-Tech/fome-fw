@@ -36,31 +36,30 @@ static bool is_protected(void*) {
 }
 
 static bool connect(void* instance) {
-  CompressedBlockDevice* cbd = reinterpret_cast<CompressedBlockDevice*>(instance);
-  if (BLK_STOP == cbd->state) {
-    cbd->state = BLK_READY;
-  }
-  return HAL_SUCCESS;
+	CompressedBlockDevice* cbd = reinterpret_cast<CompressedBlockDevice*>(instance);
+	if (BLK_STOP == cbd->state) {
+		cbd->state = BLK_READY;
+	}
+	return HAL_SUCCESS;
 }
 
 static bool disconnect(void* instance) {
 	CompressedBlockDevice* cbd = reinterpret_cast<CompressedBlockDevice*>(instance);
-  if (BLK_STOP != cbd->state) {
-    cbd->state = BLK_STOP;
-  }
-  return HAL_SUCCESS;
+	if (BLK_STOP != cbd->state) {
+		cbd->state = BLK_STOP;
+	}
+	return HAL_SUCCESS;
 }
 
-static bool read(void* instance, uint32_t startblk, uint8_t* buffer, uint32_t /*n*/) {
-	CompressedBlockDevice* cbd = reinterpret_cast<CompressedBlockDevice*>(instance);
-
+// Decompress a single block. Caller must hold the mutex.
+static void readBlock(CompressedBlockDevice* cbd, uint32_t startblk, uint8_t* buffer) {
 	// If we just initialized, or trying to seek backwards, (re)initialize the decompressor
 	if (cbd->lastBlock == -1 || (int32_t)startblk <= cbd->lastBlock) {
 		uzlib_uncompress_init(&cbd->d, cbd->dictionary, sizeof(cbd->dictionary));
 
 		cbd->d.source = cbd->source;
 		cbd->d.source_limit = cbd->d.source + cbd->sourceSize;
-		cbd->d.source_read_cb = NULL;
+		cbd->d.source_read_cb = nullptr;
 
 		uzlib_gzip_parse_header(&cbd->d);
 
@@ -81,6 +80,18 @@ static bool read(void* instance, uint32_t startblk, uint8_t* buffer, uint32_t /*
 
 	// Save the current position in the stream so we can efficiently seek forward later
 	cbd->lastBlock = startblk;
+}
+
+static bool read(void* instance, uint32_t startblk, uint8_t* buffer, uint32_t n) {
+	CompressedBlockDevice* cbd = reinterpret_cast<CompressedBlockDevice*>(instance);
+
+	chMtxLock(&cbd->mutex);
+
+	for (uint32_t i = 0; i < n; i++) {
+		readBlock(cbd, startblk + i, buffer + i * BLOCK_SIZE);
+	}
+
+	chMtxUnlock(&cbd->mutex);
 
 	return HAL_SUCCESS;
 }
@@ -115,28 +126,28 @@ static bool get_info(void* instance, BlockDeviceInfo* bdip) {
 
 static bool sync(void* instance) {
 	CompressedBlockDevice* cbd = reinterpret_cast<CompressedBlockDevice*>(instance);
-  if (BLK_READY != cbd->state) {
-    return HAL_FAILED;
-  }
-  else {
-    return HAL_SUCCESS;
-  }
+	if (BLK_READY != cbd->state) {
+		return HAL_FAILED;
+	} else {
+		return HAL_SUCCESS;
+	}
 }
 
 static const BaseBlockDeviceVMT cbdVmt = {
-	(size_t)0, // instanceOffset
-	is_inserted,
-	is_protected,
-	connect,
-	disconnect,
-	read,
-	write,
-	sync,
-	get_info,
+		(size_t)0, // instanceOffset
+		is_inserted,
+		is_protected,
+		connect,
+		disconnect,
+		read,
+		write,
+		sync,
+		get_info,
 };
 
 void compressedBlockDeviceObjectInit(CompressedBlockDevice* cbd) {
 	cbd->vmt = &cbdVmt;
+	chMtxObjectInit(&cbd->mutex);
 	memset(cbd->dictionary, 0, sizeof(cbd->dictionary));
 	cbd->state = BLK_STOP;
 }

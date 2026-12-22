@@ -20,7 +20,6 @@ public:
 	// pause and enter the idle mode (less current consumption)
 	virtual void sleep();
 
-protected:
 	void setReactionTime(float ms);
 
 private:
@@ -29,7 +28,13 @@ private:
 
 class StepDirectionStepper final : public StepperHw {
 public:
-	void initialize(brain_pin_e stepPin, brain_pin_e directionPin, pin_output_mode_e directionPinMode, float reactionTime, brain_pin_e enablePin, pin_output_mode_e enablePinMode);
+	void initialize(
+			brain_pin_e stepPin,
+			brain_pin_e directionPin,
+			pin_output_mode_e directionPinMode,
+			float reactionTime,
+			brain_pin_e enablePin,
+			pin_output_mode_e enablePinMode);
 
 	bool step(bool positive) override;
 
@@ -48,6 +53,11 @@ class DualHBridgeStepper final : public StepperHw {
 public:
 	void initialize(DcMotor* motorPhaseA, DcMotor* motorPhaseB, float reactionTime);
 
+	// Drive the motors again after disable()
+	void enable();
+	// De-energize both phases and stop driving them, including from a step in progress
+	void disable();
+
 	bool step(bool positive) override;
 
 	void sleep() override;
@@ -58,6 +68,8 @@ protected:
 private:
 	DcMotor* m_motorPhaseA = nullptr;
 	DcMotor* m_motorPhaseB = nullptr;
+
+	bool m_enabled = true;
 
 	uint8_t m_phase = 0;
 };
@@ -76,13 +88,12 @@ public:
 	int m_totalSteps = 0;
 
 protected:
-	void setInitialPosition(void);
+	void setInitialPosition(StepperHw* hw);
 
 	void saveStepperPos(int pos);
 	int loadStepperPos();
 
 	void changeCurrentPosition(bool positive);
-	void postCurrentPosition(void);
 
 	StepperHw* m_hw = nullptr;
 
@@ -93,9 +104,10 @@ protected:
 
 #if !EFI_UNIT_TEST
 
-class StepperMotor final : public StepperMotorBase, private ThreadController<UTILITY_THREAD_STACK_SIZE> {
+class StepperMotor final : public StepperMotorBase, private ThreadController<512> {
 public:
-	StepperMotor() : ThreadController("stepper", PRIO_STEPPER) {}
+	StepperMotor()
+		: ThreadController("stepper", PRIO_STEPPER) {}
 
 	void initialize(StepperHw* hardware, int totalSteps);
 

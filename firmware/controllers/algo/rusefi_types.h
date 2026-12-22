@@ -12,13 +12,7 @@
 #include <float.h>
 #include <cstdint>
 #include <cstddef>
-#if defined __GNUC__
-// GCC
 #include <sys/types.h>
-#else
-// IAR
-using time_t = uint32_t;
-#endif
 
 #include "rusefi_generated.h"
 #include "rusefi_enums.h"
@@ -38,10 +32,6 @@ using time_t = uint32_t;
 #define STOICH_RATIO 14.7f
 #define CONST_PI 3.14159265358979323846
 
-
-// time in seconds
-using efitimesec_t = time_t;
-
 /**
  * We use a signed type here so that subtraction result is a proper negative value.
  * A typical use-case negative result is when we do 'timeNow() - timeOfEvent' where timeOfEvent
@@ -56,25 +46,49 @@ using efitimesec_t = time_t;
  * platform-dependent tick since boot
  * in case of stm32f4 that's 32-bit timer ticks (SCHEDULER_TIMER_DEVICE == TIM5) extended to 64 bits
  */
-using efitick_t = int64_t;
+
+struct efidur_t {
+	constexpr efidur_t() = default;
+	constexpr efidur_t(int64_t c)
+		: m_count(c) {}
+
+	constexpr operator int64_t() const {
+		return m_count;
+	}
+
+	constexpr int64_t count() const {
+		return m_count;
+	}
+
+	static constexpr efidur_t zero() {
+		return {};
+	}
+
+private:
+	int64_t m_count = 0;
+};
+
+struct efitick_t {
+	constexpr efitick_t() = default;
+	constexpr efitick_t(int64_t c)
+		: count(c) {}
+
+	constexpr operator int64_t() const {
+		return count;
+	}
+
+	efitick_t& operator+=(const efidur_t& s) {
+		count += s.count();
+		return *this;
+	}
+
+	int64_t count = 0;
+};
 
 /**
  * 64 bit time in microseconds (1/1_000_000 of a second), since boot
  */
 using efitimeus_t = int64_t;
-
-/**
- * 64 bit time in milliseconds (1/1_000 of a second), since boot
- */
-using efitimems64_t = int64_t;
-
-/**
- * integer time in milliseconds (1/1_000 of a second)
- * 32 bit 4B / 1000 = 4M seconds = 1111.11 hours = 23(or46?) days.
- * Please restart your ECU every 23(or46?) days? :) See issue https://github.com/rusefi/rusefi/issues/4554 tag#4554
- * See getTimeNowUs()
- */
-using efitimems_t = uint32_t;
 
 // date-time struct a la ctime struct tm
 typedef struct {
@@ -104,21 +118,24 @@ using floatus_t = float;
  */
 using percent_t = float;
 
-typedef void (*Void)(void);
+typedef void (*Void)();
 
 using lua_script_t = char[LUA_SCRIPT_SIZE];
 
 using vehicle_info_t = char[VEHICLE_INFO_SIZE];
 
-using vin_number_t = char[VIN_NUMBER_SIZE];
-
 using gppwm_note_t = char[GPPWM_NOTE_SIZE];
+
+using wifi_string_t = char[24];
+// Station mode strings use the full 802.11/WPA lengths, as they must match networks we don't control.
+// No room is reserved for a terminator: the strings may fill the field edge to edge.
+using wifi_ssid_t = char[32];	  // 802.11 SSID: up to 32 bytes
+using wifi_password_t = char[64]; // WPA passphrase: 8-63 characters, or 64 hex digits for a raw PSK
+using wifi_hostname_t = char[32];
 
 using brain_pin_e = Gpio;
 
 using egt_cs_array_t = brain_pin_e[EGT_CHANNEL_COUNT];
-
-using pwm_freq_t = int16_t;
 
 using script_setting_t = float;
 
@@ -139,11 +156,12 @@ typedef void (*VoidIntInt)(int, int);
 typedef void (*VoidIntIntVoidPtr)(int, int, void*);
 typedef void (*VoidIntFloat)(int, float);
 
-typedef void (*VoidCharPtr)(const char *);
-typedef void (*VoidCharPtrVoidPtr)(const char *, void*);
+typedef void (*VoidCharPtr)(const char*);
+typedef void (*VoidCharPtrVoidPtr)(const char*, void*);
 
-typedef void (*VoidCharPtrCharPtr)(const char *, const char *);
-typedef void (*VoidCharPtrCharPtrVoidPtr)(const char *, const char *, void*);
+typedef void (*VoidCharPtrCharPtr)(const char*, const char*);
+typedef void (*VoidCharPtrCharPtrVoidPtr)(const char*, const char*, void*);
 
-typedef void (*VoidCharPtrCharPtrCharPtr)(const char *, const char *, const char *);
-typedef void (*VoidCharPtrCharPtrCharPtrCharPtrCharPtr)(const char *, const char *, const char *, const char *, const char *);
+typedef void (*VoidCharPtrCharPtrCharPtr)(const char*, const char*, const char*);
+typedef void (*VoidCharPtrCharPtrCharPtrCharPtrCharPtr)(
+		const char*, const char*, const char*, const char*, const char*);

@@ -87,6 +87,12 @@ public class PortHolder {
      */
     public void packAndSend(final String command, boolean fireEvent) throws InterruptedException {
         if (bp == null) {
+            if (GraphicsEnvironment.isHeadless()) {
+                // No one to show a dialog to (autotest, CI): drop the command, and the caller's wait for its
+                // confirmation fails the test
+                log.error("No connectivity, not sending [" + command + "]");
+                return;
+            }
             SwingUtilities.invokeLater(() -> {
                 Window[] windows = JDialog.getWindows();
                 Window window = windows.length == 0 ? null : windows[0];

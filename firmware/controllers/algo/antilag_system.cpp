@@ -9,19 +9,15 @@
 
 #if EFI_ANTILAG_SYSTEM
 #include "antilag_system.h"
-#include "periodic_task.h"
-#include "advance_map.h"
 #include "engine_state.h"
-#include "advance_map.h"
 #include "fuel_math.h"
 
 bool AntilagSystemBase::isInsideALSSwitchCondition() {
-	isALSSwitchActivated = engineConfiguration->antiLagActivationMode == SWITCH_INPUT_ANTILAG;
-
-	if (isALSSwitchActivated) {
+	if (engineConfiguration->antiLagActivationMode == SWITCH_INPUT_ANTILAG) {
 		if (isBrainPinValid(engineConfiguration->ALSActivatePin)) {
 #if EFI_PROD_CODE
-			ALSActivatePinState = engineConfiguration->ALSActivateInverted ^ efiReadPin(engineConfiguration->ALSActivatePin);
+			ALSActivatePinState =
+					engineConfiguration->ALSActivateInverted ^ efiReadPin(engineConfiguration->ALSActivatePin);
 #else
 			ALSActivatePinState = false;
 #endif
@@ -33,11 +29,11 @@ bool AntilagSystemBase::isInsideALSSwitchCondition() {
 	}
 }
 
-bool AntilagSystemBase::isALSMinRPMCondition(int rpm) const {
+bool AntilagSystemBase::isALSMinRPMCondition(float rpm) const {
 	return engineConfiguration->ALSMinRPM < rpm;
 }
 
-bool AntilagSystemBase::isALSMaxRPMCondition(int rpm) const {
+bool AntilagSystemBase::isALSMaxRPMCondition(float rpm) const {
 	return engineConfiguration->ALSMaxRPM > rpm;
 }
 
@@ -59,9 +55,7 @@ bool AntilagSystemBase::isALSMaxThrottleIntentCondition() const {
 	return engineConfiguration->ALSMaxTPS > throttleIntent;
 }
 
-bool AntilagSystemBase::isAntilagConditionMet(int rpm) {
-
-
+bool AntilagSystemBase::isAntilagConditionMet(float rpm) {
 	ALSMinRPMCondition = isALSMinRPMCondition(rpm);
 	ALSMaxRPMCondition = isALSMaxRPMCondition(rpm);
 	ALSMinCLTCondition = isALSMinCLTCondition();
@@ -69,17 +63,13 @@ bool AntilagSystemBase::isAntilagConditionMet(int rpm) {
 	ALSMaxThrottleIntentCondition = isALSMaxThrottleIntentCondition();
 	ALSSwitchCondition = isInsideALSSwitchCondition();
 
-	return	ALSMinRPMCondition &&
-			ALSMaxRPMCondition &&
-			ALSMinCLTCondition &&
-			ALSMaxCLTCondition &&
-			ALSMaxThrottleIntentCondition &&
-			ALSSwitchCondition;
+	return ALSMinRPMCondition && ALSMaxRPMCondition && ALSMinCLTCondition && ALSMaxCLTCondition &&
+		   ALSMaxThrottleIntentCondition && ALSSwitchCondition;
 }
 
 void AntilagSystemBase::update() {
-	int rpm = Sensor::getOrZero(SensorType::Rpm);
-    isAntilagCondition = engineConfiguration->antiLagEnabled && isAntilagConditionMet(rpm);
+	float rpm = Sensor::getOrZero(SensorType::Rpm);
+	isAntilagCondition = engineConfiguration->antiLagEnabled && isAntilagConditionMet(rpm);
 
 #if EFI_ANTILAG_SYSTEM
 	fuelALSCorrection = getFuelALSCorrection(rpm);

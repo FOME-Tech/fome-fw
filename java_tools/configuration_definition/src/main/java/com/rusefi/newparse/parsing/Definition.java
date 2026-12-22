@@ -21,12 +21,28 @@ public class Definition {
         return this.value instanceof Double || this.value instanceof Integer;
     }
 
+    public boolean isInteger() {
+        return this.value instanceof Integer;
+    }
+
+    public boolean isString() {
+        return this.value instanceof String;
+    }
+
+    public boolean isMultilineString() {
+        return isString() && ((String)this.value).contains("\n");
+    }
+
     public double asDouble() {
         if (this.value instanceof Double) {
             return ((Double)this.value);
         } else {
             return ((Integer)this.value).doubleValue();
         }
+    }
+
+    public int asInt() {
+        return (Integer)this.value;
     }
 
     @Override

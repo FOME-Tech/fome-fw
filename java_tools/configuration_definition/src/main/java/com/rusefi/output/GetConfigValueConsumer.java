@@ -1,173 +1,95 @@
 package com.rusefi.output;
 
-import com.rusefi.ConfigField;
-import com.rusefi.ReaderState;
-import com.rusefi.TypesHelper;
-import com.rusefi.output.variables.VariableRecord;
-import org.jetbrains.annotations.NotNull;
+import com.rusefi.util.IoUtils;
+import com.rusefi.util.LazyFile;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.FileWriter;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
-
-import static com.rusefi.output.ConfigStructureImpl.ALIGNMENT_FILL_AT;
-import static com.rusefi.output.DataLogConsumer.UNUSED;
-import static com.rusefi.output.GetOutputValueConsumer.getHashConflicts;
-import static com.rusefi.output.GetOutputValueConsumer.wrapSwitchStatement;
 
 /**
- * Here we generate C++ code for https://github.com/rusefi/rusefi/wiki/Lua-Scripting#getcalibrationname
- * @see GetOutputValueConsumer
+ * Generates the table that getConfigValueByName() and setConfigValueByName() search, for Lua getCalibration() and
+ * setCalibration() and the console get command (see value_lookup.cpp), and the markdown list of the names.
+ * <p>
+ * For each field it also checks at compile time that the table's offset and the field's type (with its scale) are
+ * what the C++ struct really has.
  */
 @SuppressWarnings("StringConcatenationInsideStringBufferAppend")
-public class GetConfigValueConsumer implements ConfigurationConsumer {
-    private static final String CONFIG_ENGINE_CONFIGURATION = "config->engineConfiguration.";
-    private static final String ENGINE_CONFIGURATION = "engineConfiguration.";
-    static final String FILE_HEADER = "#include \"pch.h\"\n" +
+public class GetConfigValueConsumer {
+    private static final String FILE_HEADER = "#include \"pch.h\"\n" +
             "#include \"value_lookup.h\"\n";
 
-    private static final String GET_METHOD_HEADER =
-            "float getConfigValueByName(const char *name) {\n";
+    /**
+     * Plain fields are scaled by 1/1: the first scale, so that it's index 0
+     */
+    private static final String UNSCALED = "{ 1, 1 }";
 
-    static final String GET_METHOD_FOOTER = "\treturn EFI_ERROR_CODE;\n" + "}\n";
-    private static final String SET_METHOD_HEADER = "void setConfigValueByName(const char *name, float value) {\n";
-    private static final String SET_METHOD_FOOTER = "}\n";
-    private final List<VariableRecord> variables = new ArrayList<>();
     private final String outputFileName;
     private final String mdOutputFileName;
 
+    private final ValueLookupTable table = new ValueLookupTable();
+    private final StringBuilder checks = new StringBuilder();
     private final StringBuilder mdContent = new StringBuilder();
-
-    public GetConfigValueConsumer() {
-        this(null, null);
-    }
 
     public GetConfigValueConsumer(String outputFileName, String mdOutputFileName) {
         this.outputFileName = outputFileName;
         this.mdOutputFileName = mdOutputFileName;
+        table.getScaleIndex(UNSCALED);
     }
 
     public static void writeStringToFile(@Nullable String fileName, String content) throws IOException {
         if (fileName != null) {
-            FileWriter fw = new FileWriter(fileName);
-            fw.write(content);
-            fw.close();
+            LazyFile.writeIfChanged(fileName, content.getBytes(IoUtils.CHARSET));
         }
     }
 
-    @Override
-    public void handleEndStruct(ReaderState state, ConfigStructure structure) throws IOException {
-        if (state.isStackEmpty()) {
-            PerFieldWithStructuresIterator iterator = new PerFieldWithStructuresIterator(state, structure.getTsFields(), "",
-                    (readerState, cf, prefix) -> processConfig(cf, prefix), ".");
-            iterator.loop();
-        }
-    }
-
-    @Override
     public void endFile() throws IOException {
         writeStringToFile(outputFileName, getContent());
         writeStringToFile(mdOutputFileName, getMdContent());
     }
 
-    private String processConfig(ConfigField cf, String prefix) {
-        if (cf.getName().contains(UNUSED) || cf.getName().contains(ALIGNMENT_FILL_AT))
-            return "";
+    /**
+     * @param userName the name Lua and the console use
+     * @param cPath    the member's path from the start of persistent_config_s, like engineConfiguration.launchRpm
+     * @param offset   bytes from the start of persistent_config_s
+     * @param type     U08...F32
+     * @param cType    the member's C++ type, including any scaled_channel
+     * @param mul      the scaled_channel multiplier, 1 if not scaled
+     * @param div      the scaled_channel divider, 1 if not scaled
+     */
+    public void addConfigValue(String userName, String cPath, int offset, String type, String cType, long mul, long div, String comment) {
+        int scale = table.getScaleIndex("{ " + mul + ", " + div + " }");
+        table.add(userName, offset, type, scale, null);
 
-        if (cf.isArray() || cf.isFromIterate() || cf.isDirective())
-            return "";
-        if (!TypesHelper.isPrimitive(cf.getType()) && !TypesHelper.isBoolean(cf.getType())) {
-            return "";
-        }
+        checks.append("static_assert(offsetof(persistent_config_s, " + cPath + ") == " + offset + ");\n");
+        checks.append("static_assert(std::is_same_v<decltype(std::declval<persistent_config_s>()." + cPath + "), " + cType + ">);\n");
 
-        String userName = prefix + cf.getName();
-        if (userName.startsWith(ENGINE_CONFIGURATION))
-            userName = userName.substring(ENGINE_CONFIGURATION.length());
+        addMd(userName, comment);
+    }
 
-        String javaName = "config->" + prefix;
-        if (javaName.startsWith(CONFIG_ENGINE_CONFIGURATION))
-            javaName = "engineConfiguration->" + javaName.substring(CONFIG_ENGINE_CONFIGURATION.length());
+    /**
+     * @param offset   bytes from the start of persistent_config_s to the uint32_t holding the bit
+     * @param bitIndex which bit of that uint32_t
+     */
+    public void addConfigBit(String userName, int offset, int bitIndex, String comment) {
+        table.add(userName, offset, ValueLookupTable.BIT_TYPE, bitIndex, null);
+        addMd(userName, comment);
+    }
 
-        variables.add(new VariableRecord(userName, javaName + cf.getName(), cf.getType(), null));
-
+    private void addMd(String userName, String comment) {
         mdContent.append("### " + userName + "\n");
-        mdContent.append(cf.getComment() + "\n\n");
-
-
-        return "";
-    }
-
-    @NotNull
-    private String getAssignment(String cast, String value) {
-        return "\t{\n" + "\t\t" + value + " = " + cast +
-                "value;\n" +
-                "\t\treturn;\n\t}\n";
-    }
-
-    @NotNull
-    static String getCompareName(String userName) {
-        return "\tif (strEqualCaseInsensitive(name, \"" + userName + "\"))\n";
-    }
-
-    public String getHeaderAndGetter() {
-        return FILE_HEADER +
-                getCompleteGetterBody();
+        mdContent.append(comment + "\n\n");
     }
 
     public String getMdContent() {
         return mdContent.toString();
     }
 
-    @NotNull
-    public String getCompleteGetterBody() {
-        StringBuilder switchBody = new StringBuilder();
-
-        StringBuilder getterBody = GetOutputValueConsumer.getGetters(switchBody, variables);
-
-        String fullSwitch = wrapSwitchStatement(switchBody);
-
-        return GET_METHOD_HEADER +
-                fullSwitch +
-                getterBody + GET_METHOD_FOOTER;
-    }
-
-    public String getSetterBody() {
-        StringBuilder switchBody = new StringBuilder();
-
-        StringBuilder setterBody = new StringBuilder();
-        HashMap<Integer, AtomicInteger> hashConflicts = getHashConflicts(variables);
-
-        for (VariableRecord pair : variables) {
-
-            String cast = TypesHelper.isFloat(pair.type) ? "" : "(int)";
-
-
-            int hash = HashUtil.hash(pair.getUserName());
-            String str = getAssignment(cast, pair.getFullName());
-            if (hashConflicts.get(hash).get() == 1) {
-                switchBody.append("\t\tcase " + hash + ":\n");
-                switchBody.append(str);
-
-            } else {
-
-                setterBody.append(getCompareName(pair.getUserName()));
-                setterBody.append(str);
-            }
-        }
-
-        String fullSwitch = wrapSwitchStatement(switchBody);
-
-        return fullSwitch + setterBody;
-    }
-
     public String getContent() {
-        return getHeaderAndGetter()
-                +
-                SET_METHOD_HEADER + getSetterBody() + SET_METHOD_FOOTER
-                ;
+        return FILE_HEADER +
+                "\n// Settings getConfigValueByName() and setConfigValueByName() can find, see value_lookup.cpp\n" +
+                table.getScales("ValueLookupScale", "configLookupScales") +
+                table.getTable("configLookups") +
+                "\n// Check that the table matches the C++ struct\n" +
+                checks;
     }
 }

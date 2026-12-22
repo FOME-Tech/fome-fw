@@ -11,13 +11,13 @@
 #include "global.h"
 #include "engine_parts.h"
 #include "engine_state_generated.h"
+#include "clutch_state.h"
 
 class EngineState : public engine_state_s {
 public:
 	EngineState();
 	void periodicFastCallback();
-	void updateSlowSensors();
-	void updateTChargeK(int rpm, float tps);
+	void updateTChargeK(float rpm, float tps);
 
 	/**
 	 * always 360 or 720, never zero
@@ -25,12 +25,16 @@ public:
 	angle_t engineCycle;
 
 	/**
-	 * this is based on sensorChartMode and sensorSnifferRpmThreshold settings
+	 * Number of cylinders the engine has, cached from the configured firing order.
+	 * Recomputed in prepareOutputSignals() on any configuration change.
+	 * @see getFiringOrderLength()
 	 */
-	sensor_chart_e sensorChartMode = SC_OFF;
+	uint8_t cylinderCount = 1;
 
-	// Per-injection fuel mass, including TPS accel enrich
-	float injectionMass[MAX_CYLINDER_COUNT] = {0};
+	bool useOddFireWastedSpark = false;
+
+	// Decided from the clutch inputs on every slow callback, see getClutchState()
+	ClutchState clutchState = ClutchState::Indeterminate;
 
 	float injectionStage2Fraction = 0;
 
@@ -38,27 +42,15 @@ public:
 
 	WarningCodeState warnings;
 
-	// Estimated airflow based on whatever airmass model is active
-	float airflowEstimate = 0;
-
-	float auxValveStart = 0;
-	float auxValveEnd = 0;
-
 	/**
 	 * MAP averaging angle start, in relation to 'mapAveragingSchedulingAtIndex' trigger index index
 	 */
 	angle_t mapAveragingStart[MAX_CYLINDER_COUNT];
-	angle_t mapAveragingDuration = 0;
-
-	/**
-	 * timing advance is angle distance before Top Dead Center (TDP), i.e. "10 degree timing advance" means "happens 10 degrees before TDC"
-	 */
-	angle_t timingAdvance[MAX_CYLINDER_COUNT] = {0};
 
 	// Angle between firing the main (primary) spark and the secondary (trailing) spark
 	angle_t trailingSparkAngle = 0;
 
-	efitick_t timeSinceLastTChargeK;
+	Timer timeSinceLastTChargeK;
 
 	float currentVe = 0;
 
@@ -85,6 +77,11 @@ public:
 	multispark_state multispark;
 
 	bool shouldUpdateInjectionTiming = true;
+
+	void updateSplitInjection();
+
+	Timer splitInjectionTimer;
+	bool requestSplitInjection = false;
 };
 
-EngineState * getEngineState();
+EngineState* getEngineState();

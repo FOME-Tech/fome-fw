@@ -2,18 +2,16 @@ package com.rusefi;
 
 import com.devexperts.logging.Logging;
 import com.rusefi.config.generated.Fields;
-import com.rusefi.core.ISensorCentral;
 import com.rusefi.core.Sensor;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.enums.trigger_type_e;
 import com.rusefi.io.CommandQueue;
-import com.rusefi.io.ConnectionStateListener;
-import com.rusefi.io.LinkManager;
-import com.rusefi.io.tcp.TcpConnector;
+import com.rusefi.io.InvocationConfirmationListener;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.devexperts.logging.Logging.getLogging;
 import static com.rusefi.config.generated.Fields.CMD_RPM;
@@ -48,21 +46,35 @@ public class IoUtil {
     }
 
     /**
-     * blocking method which would for confirmation from rusEFI
+     * Send a command and block until the ECU confirms it
+     *
+     * @throws IllegalStateException if the ECU rejected the command (unknown command or setting,
+     * bad argument) or didn't confirm it within timeoutMs
      */
     public static void sendBlockingCommand(String command, int timeoutMs, CommandQueue commandQueue) {
         final CountDownLatch responseLatch = new CountDownLatch(1);
-        long time = System.currentTimeMillis();
+        final AtomicBoolean failed = new AtomicBoolean();
         log.info("Sending command [" + command + "]");
         final long begin = System.currentTimeMillis();
-        commandQueue.write(command, timeoutMs, () -> {
-            responseLatch.countDown();
-            log.info("Got confirmation in " + (System.currentTimeMillis() - begin) + "ms");
+        commandQueue.write(command, timeoutMs, new InvocationConfirmationListener() {
+            @Override
+            public void onCommandConfirmation() {
+                responseLatch.countDown();
+                log.info("Got confirmation in " + (System.currentTimeMillis() - begin) + "ms");
+            }
+
+            @Override
+            public void onCommandFailure() {
+                failed.set(true);
+                responseLatch.countDown();
+            }
         });
         wait(responseLatch, timeoutMs);
+        if (failed.get())
+            throw new IllegalStateException("ECU rejected command [" + command + "], see the ECU's text output for why");
         if (responseLatch.getCount() > 0)
-            log.info("No confirmation in " + timeoutMs);
-        log.info("Command [" + command + "] executed in " + (System.currentTimeMillis() - time));
+            throw new IllegalStateException("No confirmation for command [" + command + "] in " + timeoutMs + "ms");
+        log.info("Command [" + command + "] executed in " + (System.currentTimeMillis() - begin));
     }
 
     static void wait(CountDownLatch responseLatch, int milliseconds) {
@@ -103,50 +115,6 @@ public class IoUtil {
         log.info("AUTOTEST RPM change [" + rpm + "] executed in " + (System.currentTimeMillis() - time));
     }
 
-    static void waitForFirstResponse() throws InterruptedException {
-        log.info("Let's give it some time to start...");
-        final CountDownLatch startup = new CountDownLatch(1);
-        long waitStart = System.currentTimeMillis();
-
-        ISensorCentral.ListenerToken listener = SensorCentral.getInstance().addListener(Sensor.RPMValue, value -> startup.countDown());
-        startup.await(5, TimeUnit.SECONDS);
-        listener.remove();
-        FileLog.MAIN.logLine("Got first signal in " + (System.currentTimeMillis() - waitStart));
-    }
-
-    static void connectToSimulator(LinkManager linkManager, boolean startProcess) throws InterruptedException {
-        if (startProcess) {
-            if (!TcpConnector.getAvailablePorts().isEmpty())
-                throw new IllegalStateException("Port already binded on startup?");
-            SimulatorExecHelper.startSimulator();
-        }
-
-
-//        FileLog.rlog("Waiting for TCP port...");
-//        for (int i = 0; i < 180; i++) {
-//            if (!TcpConnector.getAvailablePorts().isEmpty())
-//                break;
-//            Thread.sleep(1000);
-//        }
-//        if (TcpConnector.getAvailablePorts().isEmpty())
-//            throw new IllegalStateException("Did we start it?");
-//        /**
-//         * If we open a connection just to validate that the process has started, we are getting
-//         * weird issues with the second - actual connection
-//         */
-//        FileLog.rlog("Time for simulator to close the port...");
-//        Thread.sleep(3000);
-//
-//        FileLog.rlog("Got a TCP port! Connecting...");
-
-        /**
-         * TCP connector is blocking
-         */
-        linkManager.startAndConnect("" + TcpConnector.DEFAULT_PORT, ConnectionStateListener.VOID);
-        linkManager.getEngineState().registerStringValueAction(Fields.PROTOCOL_VERSION_TAG, (s) -> { });
-        waitForFirstResponse();
-    }
-
     @SuppressWarnings("UnusedDeclaration")
     public static void sleepSeconds(int seconds) {
         FileLog.MAIN.logLine("Sleeping " + seconds + " seconds");
@@ -154,17 +122,6 @@ public class IoUtil {
             Thread.sleep(seconds * 1000L);
         } catch (InterruptedException e) {
             throw new IllegalStateException(e);
-        }
-    }
-
-    public static void realHardwareConnect(LinkManager linkManager, String port) {
-        linkManager.getEngineState().registerStringValueAction(Fields.PROTOCOL_OUTPIN, (s) -> { });
-        linkManager.getEngineState().registerStringValueAction(AverageAnglesUtil.KEY, (s) -> { });
-
-        try {
-            linkManager.connect(port).await(60, TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            throw new IllegalStateException("Not connected in time");
         }
     }
 

@@ -2,11 +2,33 @@
 
 #include "event_queue.h"
 
-bool TriggerScheduler::assertNotInList(AngleBasedEvent *head, AngleBasedEvent *element) {
-       assertNotInListMethodBody(head, element, nextToothEvent)
+#include "utlist.h"
+
+bool TriggerScheduler::assertNotInList(AngleBasedEvent* head, AngleBasedEvent* element) {
+	/* this code is just to validate state, no functional load*/
+	decltype(head) current;
+	int counter = 0;
+	LL_FOREACH2(head, current, next) {
+		if (++counter > QUEUE_LENGTH_LIMIT) {
+			firmwareError(ObdCode::CUSTOM_ERR_LOOPED_QUEUE, "Looped queue?");
+			return false;
+		}
+
+		if (current == element) {
+			/**
+			 * for example, this might happen in case of sudden RPM change if event
+			 * was not scheduled by angle but was scheduled by time. In case of scheduling
+			 * by time with slow RPM the whole next fast revolution might be within the wait
+			 */
+			warning(ObdCode::CUSTOM_RE_ADDING_INTO_EXECUTION_QUEUE, "re-adding element into event_queue");
+			return true;
+		}
+	}
+
+	return false;
 }
 
-void TriggerScheduler::schedule(AngleBasedEvent* event, angle_t angle, action_s action) {
+void TriggerScheduler::schedule(AngleBasedEvent* event, EngPhase angle, action_s action) {
 	event->setAngle(angle);
 
 	schedule(event, action);
@@ -18,21 +40,18 @@ void TriggerScheduler::schedule(AngleBasedEvent* event, angle_t angle, action_s 
  * @return true if event corresponds to current tooth and was time-based scheduler
  *         false if event was put into queue for scheduling at a later tooth
  */
-bool TriggerScheduler::scheduleOrQueue(AngleBasedEvent *event,
-		efitick_t edgeTimestamp,
-		angle_t angle,
-		action_s action,
-		float currentPhase, float nextPhase) {
+bool TriggerScheduler::scheduleOrQueue(
+		AngleBasedEvent* event, EngPhase angle, action_s action, const EnginePhaseInfo& phase) {
 	event->setAngle(angle);
 
-	if (event->shouldSchedule(currentPhase, nextPhase)) {
+	if (event->shouldSchedule(phase)) {
+		// If a previous cycle left this event sitting in the queue, drop it before scheduling by
+		// time. Otherwise onEnginePhase would later find the stale entry, cancel the timer we're
+		// about to arm, and re-fire whatever stale action the entry still carries.
+		unschedule(event);
+
 		// if we're due now, just schedule the event
-		scheduleByAngle(
-			&event->scheduling,
-			edgeTimestamp,
-			event->getAngleFromNow(currentPhase),
-			action
-		);
+		scheduleByAngle(&event->scheduling, phase.timestamp, event->getAngleFromNow(phase), action);
 
 		return true;
 	} else {
@@ -55,21 +74,42 @@ void TriggerScheduler::schedule(AngleBasedEvent* event, action_s action) {
 		if (!assertNotInList(m_angleBasedEventsHead, event)) {
 			// Use Append to retain some semblance of event ordering in case of
 			// time skew.  Thus on events are always followed by off events.
-			LL_APPEND2(m_angleBasedEventsHead, event, nextToothEvent);
+			LL_APPEND2(m_angleBasedEventsHead, event, next);
 		}
 	}
 }
 
-void TriggerScheduler::scheduleEventsUntilNextTriggerTooth(int rpm,
-							   efitick_t edgeTimestamp, float currentPhase, float nextPhase) {
+void TriggerScheduler::unschedule(AngleBasedEvent* event) {
+	chibios_rt::CriticalSectionLocker csl;
 
-	if (!isValidRpm(rpm)) {
-		 // this might happen for instance in case of a single trigger event after a pause
+	if (!m_angleBasedEventsHead) {
+		// LL_DELETE2 dereferences the head, so an empty list has to be handled here
 		return;
 	}
 
-	AngleBasedEvent *current, *tmp, *keephead;
-	AngleBasedEvent *keeptail = nullptr;
+	// Safe if the event isn't queued - LL_DELETE2 walks to the end and leaves the list alone
+	LL_DELETE2(m_angleBasedEventsHead, event, next);
+}
+
+void TriggerScheduler::flush() {
+	chibios_rt::CriticalSectionLocker csl;
+
+	// The events themselves are statically allocated and get a fresh 'next' when re-appended,
+	// so dropping the head is enough to empty the queue.
+	m_angleBasedEventsHead = nullptr;
+}
+
+void TriggerScheduler::onEngineStop() {
+	flush();
+}
+
+void TriggerScheduler::onEnginePhase(float rpm, const EnginePhaseInfo& phase) {
+	if (rpm == 0 || !EFI_SHAFT_POSITION_INPUT) {
+		// this might happen for instance in case of a single trigger event after a pause
+		return;
+	}
+
+	AngleBasedEvent* keephead = nullptr;
 
 	{
 		chibios_rt::CriticalSectionLocker csl;
@@ -78,9 +118,12 @@ void TriggerScheduler::scheduleEventsUntilNextTriggerTooth(int rpm,
 		m_angleBasedEventsHead = nullptr;
 	}
 
-	LL_FOREACH_SAFE2(keephead, current, tmp, nextToothEvent)
-	{
-		if (current->shouldSchedule(currentPhase, nextPhase)) {
+	AngleBasedEvent* current = nullptr;
+	AngleBasedEvent* tmp = nullptr;
+	AngleBasedEvent* keeptail = nullptr;
+
+	LL_FOREACH_SAFE2(keephead, current, tmp, next) {
+		if (current->shouldSchedule(phase)) {
 			// time to fire a spark which was scheduled previously
 
 			// Yes this looks like O(n^2), but that's only over the entire engine
@@ -90,25 +133,15 @@ void TriggerScheduler::scheduleEventsUntilNextTriggerTooth(int rpm,
 			// tooth, which means the outer loop is really only O(n).  And if we are
 			// firing many events per teeth, then it's likely the events before this
 			// one also fired and thus the call to LL_DELETE2 is closer to O(1).
-			LL_DELETE2(keephead, current, nextToothEvent);
+			LL_DELETE2(keephead, current, next);
 
-			scheduling_s * sDown = &current->scheduling;
-
-#if SPARK_EXTREME_LOGGING
-			efiPrintf("time to invoke [%.1f, %.1f) %d %d",
-				  currentPhase, nextPhase, getRevolutionCounter(), (int)getTimeNowUs());
-#endif /* SPARK_EXTREME_LOGGING */
+			scheduling_s* sDown = &current->scheduling;
 
 			// In case this event was scheduled by overdwell protection, cancel it so
 			// we can re-schedule at the correct time
-			engine->executor.cancel(sDown);
+			engine->scheduler.cancel(sDown);
 
-			scheduleByAngle(
-				sDown,
-				edgeTimestamp,
-				current->getAngleFromNow(currentPhase),
-				current->action
-			);
+			scheduleByAngle(sDown, phase.timestamp, current->getAngleFromNow(phase), current->action);
 		} else {
 			keeptail = current; // Used for fast list concatenation
 		}
@@ -118,21 +151,21 @@ void TriggerScheduler::scheduleEventsUntilNextTriggerTooth(int rpm,
 		chibios_rt::CriticalSectionLocker csl;
 
 		// Put any new entries onto the end of the keep list
-		keeptail->nextToothEvent = m_angleBasedEventsHead;
+		keeptail->next = m_angleBasedEventsHead;
 		m_angleBasedEventsHead = keephead;
 	}
 }
 
-void AngleBasedEvent::setAngle(angle_t angle) {
-	this->enginePhase = angle;
+void AngleBasedEvent::setAngle(EngPhase angle) {
+	eventPhase = getTriggerCentral()->toTrgPhase(angle);
 }
 
-bool AngleBasedEvent::shouldSchedule(float currentPhase, float nextPhase) const {
-	return isPhaseInRange(this->enginePhase, currentPhase, nextPhase);
+bool AngleBasedEvent::shouldSchedule(const EnginePhaseInfo& phase) const {
+	return isPhaseInRange(eventPhase, phase);
 }
 
-float AngleBasedEvent::getAngleFromNow(float currentPhase) const {
-	float angleOffset = this->enginePhase - currentPhase;
+float AngleBasedEvent::getAngleFromNow(const EnginePhaseInfo& phase) const {
+	float angleOffset = eventPhase - phase.currentTrgPhase;
 	if (angleOffset < 0) {
 		angleOffset += engine->engineState.engineCycle;
 	}
@@ -142,16 +175,27 @@ float AngleBasedEvent::getAngleFromNow(float currentPhase) const {
 
 #if EFI_UNIT_TEST
 // todo: reduce code duplication with another 'getElementAtIndexForUnitText'
-AngleBasedEvent * TriggerScheduler::getElementAtIndexForUnitTest(int index) {
-	AngleBasedEvent * current;
+AngleBasedEvent* TriggerScheduler::getElementAtIndexForUnitTest(int index) {
+	AngleBasedEvent* current;
 
-	LL_FOREACH2(m_angleBasedEventsHead, current, nextToothEvent)
-	{
-		if (index == 0)
+	LL_FOREACH2(m_angleBasedEventsHead, current, next) {
+		if (index == 0) {
 			return current;
+		}
 		index--;
 	}
-	firmwareError(ObdCode::OBD_PCM_Processor_Fault, "getElementAtIndexForUnitText: null");
+	firmwareError("getElementAtIndexForUnitText: null");
 	return nullptr;
+}
+
+int TriggerScheduler::getQueueSizeForUnitTest() const {
+	int count = 0;
+
+	AngleBasedEvent* current;
+	LL_FOREACH2(m_angleBasedEventsHead, current, next) {
+		count++;
+	}
+
+	return count;
 }
 #endif /* EFI_UNIT_TEST */

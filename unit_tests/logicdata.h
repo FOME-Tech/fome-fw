@@ -11,13 +11,11 @@
 #include <cstdint>
 
 struct CompositeEvent {
-    uint32_t timestamp;
-    bool primaryTrigger;
-    bool secondaryTrigger;
-    bool isTDC;
-    bool sync;
-    bool coil;
-    bool injector;
+	uint32_t timestamp;
+	bool primaryTrigger;
+	bool secondaryTrigger;
+	bool isTDC;
+	bool sync;
 };
 
-void writeFile(const char * fileName, const std::vector<CompositeEvent>& events);
+void writeFile(const char* fileName, const std::vector<CompositeEvent>& events);
