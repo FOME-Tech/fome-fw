@@ -198,6 +198,9 @@ endif
 
 include $(UNIT_TESTS_DIR)/rules.mk
 include $(PROJECT_DIR)/rusefi_pch.mk
+# Running the tests rewrites triggers.txt, and a filtered run changes it. Don't rebuild everything after each one:
+# it's only used for the TunerStudio ini.
+CONFIG_INPUT_IGNORE = %/triggers.txt
 include $(PROJECT_DIR)/fome_generated.mk
 include $(PROJECT_DIR)/gitversion.mk
 include $(PROJECT_DIR)/controllers/modules/modules_header_gen.mk
