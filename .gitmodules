@@ -40,3 +40,6 @@
 	path = firmware/ext/build-tools
 	url = https://github.com/FOME-Tech/build-tools.git
 	branch = main
+[submodule "firmware/ext/lwip"]
+	path = firmware/ext/lwip
+	url = https://github.com/lwip-tcpip/lwip.git

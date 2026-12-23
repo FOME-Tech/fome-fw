@@ -184,11 +184,7 @@ ifeq ($(USE_WIFI),yes)
 endif
 
 ifeq ($(LWIP),yes)
-  include $(CHIBIOS)/os/various/lwip_bindings/lwip.mk
-  # ChibiOS' sys_arch.c is replaced by a wrapper with a wrap-safe sys_now(), see net/lwip_sys_arch.c
-  CHIBIOS_REPLACED_CSRC += $(CHIBIOS)/os/various/lwip_bindings/arch/sys_arch.c
-  ALLCSRC += $(PROJECT_DIR)/net/lwip_sys_arch.c
-  ALLCPPSRC += $(PROJECT_DIR)/net/lwip_sys_now.cpp
+  include $(PROJECT_DIR)/net/lwip.mk
 endif
 
 include $(PROJECT_DIR)/hw_layer/mass_storage/mass_storage.mk
