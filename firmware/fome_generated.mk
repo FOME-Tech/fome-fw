@@ -37,22 +37,30 @@ ENUM_HEADERS := $(addprefix $(PROJECT_DIR)/,controllers/algo/auto_generated_enum
 # Git can replace these tracked headers after generation; regenerate when newer or missing.
 $(ENUM_HEADERS): ;
 
+# This only decides when to ask Gradle, which then works out what (if anything) needs building. It leaves a jar
+# alone when its contents don't change, so generation depends on the jars and not on the cookie.
 JAVA_TOOLS = $(BUILDDIR)/java_tools.cookie
+JAVA_TOOLS_JARS = $(addprefix $(PROJECT_DIR)/../java_tools/,ConfigDefinition.jar enum2string.jar)
+JAVA_TOOLS_SRC := $(shell find $(PROJECT_DIR)/../java_tools $(PROJECT_DIR)/../java_console \
+ \( -name build -o -name generated -o -name .gradle \) -prune -o \
+ \( -name '*.java' -o -name '*.g4' -o -name '*.gradle' -o -name 'gradle*.properties' \) -print)
 
-$(JAVA_TOOLS) :
+$(JAVA_TOOLS) : $(JAVA_TOOLS_SRC)
 	cd $(PROJECT_DIR)/../java_tools && ./build_tools.sh
 	echo "done" > $@
 
+$(JAVA_TOOLS_JARS) : $(JAVA_TOOLS) ;
+
 # Stage 1: live data. Extra prerequisites (LiveData.yaml, module *.txt) come from
 # .dep/fome_live_data.d, which is auto-included by the build rules.
-$(LIVE_DATA_STAMP) : $(JAVA_TOOLS) $(PROJECT_DIR)/integration/LiveData.yaml $(ENUM_INPUTS) $(ENUM_HEADERS)
+$(LIVE_DATA_STAMP) : $(JAVA_TOOLS_JARS) $(PROJECT_DIR)/integration/LiveData.yaml $(ENUM_INPUTS) $(ENUM_HEADERS)
 	@echo Generating live data...
 	cd $(PROJECT_DIR) && ./gen_live_documentation.sh $(LIVE_DATA_STAMP)
 	@touch $@
 
 # Stage 2: persistent config + TunerStudio ini. Depends on the live-data stamp because it
 # consumes stage 1 outputs. Extra prerequisites come from .dep/fome_generated.d.
-$(CONFIG_STAMP) : $(JAVA_TOOLS) $(LIVE_DATA_STAMP) $(PROJECT_DIR)/integration/fome_config.txt
+$(CONFIG_STAMP) : $(JAVA_TOOLS_JARS) $(LIVE_DATA_STAMP) $(PROJECT_DIR)/integration/fome_config.txt
 	@echo Generating config files...
 	cd $(PROJECT_DIR) && ./gen_config_board.sh $(realpath $(BOARD_DIR)) $(SHORT_BOARD_NAME) $(CONFIG_STAMP)
 	@touch $@
