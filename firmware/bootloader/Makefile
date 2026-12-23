@@ -151,6 +151,8 @@ include $(CHIBIOS)/os/hal/osal/rt-nil/osal.mk
 include $(CHIBIOS)/os/rt/rt.mk
 include $(CHIBIOS)/os/common/ports/ARMCMx/compilers/GCC/mk/port_v7m.mk
 include $(CHIBIOS)/os/various/cpp_wrappers/chcpp.mk
+# FOME's replacements for some of the above
+include $(PROJECT_DIR)/hw_layer/chibios/chibios.mk
 
 BOARDINC = $(BOARD_DIR)
 include $(BOARD_DIR)/board.mk
@@ -191,7 +193,7 @@ $(info LDSCRIPT:      $(LDSCRIPT))
 
 # C sources that can be compiled in ARM or THUMB mode depending on the global
 # setting.
-CSRC =  $(ALLCSRC) \
+CSRC =  $(filter-out $(CHIBIOS_REPLACED_CSRC),$(ALLCSRC)) \
 	$(BOARDSRC) \
 	$(HW_LAYER_EMS) \
 	$(HW_LAYER_DRIVERS_CORE) \

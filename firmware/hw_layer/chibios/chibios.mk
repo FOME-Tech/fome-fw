@@ -1,0 +1,16 @@
+# FOME's changes to ChibiOS, kept here so that the ChibiOS submodule doesn't need patching.
+#
+# These are wrappers: a file that includes the original ChibiOS source with something redefined around it.
+# The original is taken out of the build through CHIBIOS_REPLACED_CSRC, and the wrapper built instead. They work with
+# or without FOME's old patches in the submodule.
+#
+# Include this after ChibiOS's own makefiles. Object files are named after the source file alone, so a replacement
+# can't have the same file name as what it replaces.
+
+CHIBIOS_OVERRIDES_DIR = $(PROJECT_DIR)/hw_layer/chibios
+
+# So that wrappers can include sources by their path within ChibiOS, like "rt/src/chdebug.c"
+ALLINC += $(CHIBIOS)/os
+
+CHIBIOS_REPLACED_CSRC += $(CHIBIOS)/os/rt/src/chdebug.c
+ALLCSRC += $(CHIBIOS_OVERRIDES_DIR)/fome_chdebug.c

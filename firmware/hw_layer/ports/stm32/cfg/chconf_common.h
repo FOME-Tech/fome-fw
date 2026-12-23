@@ -35,11 +35,11 @@ extern "C"
 #endif /* __cplusplus */
 
 /*
- * Called on every kernel lock and unlock (from FOME's patch to chdebug.h), so they're macros and kept cheap: the
+ * Called on every kernel lock and unlock (from fome_chdebug.c), so they're macros and kept cheap: the
  * perf trace is only called in to while recording, and the longest time locked is measured in CPU cycles, from the
  * core's own counter rather than a timer peripheral.
  */
-#define ON_LOCK_HOOK                                                        \
+#define FOME_ON_LOCK_HOOK                                                   \
   do {                                                                      \
     if (perfTraceIsActive) {                                                \
       perfTraceOnLock();                                                    \
@@ -47,7 +47,7 @@ extern "C"
     lastLockTime = (uint32_t)port_rt_get_counter_value();                   \
   } while (0)
 
-#define ON_UNLOCK_HOOK                                                      \
+#define FOME_ON_UNLOCK_HOOK                                                 \
   do {                                                                      \
     uint32_t lockedCycles = (uint32_t)port_rt_get_counter_value() - lastLockTime; \
     if (lockedCycles > maxLockedDuration) {                                 \
@@ -57,6 +57,13 @@ extern "C"
       perfTraceOnUnlock();                                                  \
     }                                                                       \
   } while (0)
+
+/*
+ * FOME's patched ChibiOS calls these from chdebug.h. They're empty because fome_chdebug.c calls the real ones above,
+ * with or without the patch. Can be removed once the ChibiOS submodule is unmodified.
+ */
+#define ON_LOCK_HOOK do {} while (0)
+#define ON_UNLOCK_HOOK do {} while (0)
 
 #if !defined(_FROM_ASM_)
 #ifdef __cplusplus

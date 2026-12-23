@@ -164,6 +164,8 @@ include $(CHIBIOS)/os/hal/osal/rt-nil/osal.mk
 include $(CHIBIOS)/os/rt/rt.mk
 include $(CHIBIOS)/os/common/ports/ARMCMx/compilers/GCC/mk/port_v7m.mk
 include $(CHIBIOS)/os/various/cpp_wrappers/chcpp.mk
+# FOME's replacements for some of the above
+include $(PROJECT_DIR)/hw_layer/chibios/chibios.mk
 
 include $(CHIBIOS)/os/hal/lib/complex/mfs/hal_mfs.mk
 
@@ -186,7 +188,7 @@ endif
 ifeq ($(LWIP),yes)
   include $(CHIBIOS)/os/various/lwip_bindings/lwip.mk
   # ChibiOS' sys_arch.c is replaced by a wrapper with a wrap-safe sys_now(), see net/lwip_sys_arch.c
-  LWIP_REPLACED_CSRC = %/lwip_bindings/arch/sys_arch.c
+  CHIBIOS_REPLACED_CSRC += $(CHIBIOS)/os/various/lwip_bindings/arch/sys_arch.c
   ALLCSRC += $(PROJECT_DIR)/net/lwip_sys_arch.c
   ALLCPPSRC += $(PROJECT_DIR)/net/lwip_sys_now.cpp
 endif
@@ -215,7 +217,7 @@ $(info MODULES_INC:   $(MODULES_INC))
 # setting.
 # gcc_version_check.c goes first to throw error as soon as possible
 CSRC =  gcc_version_check.c \
-  $(filter-out $(LWIP_REPLACED_CSRC),$(ALLCSRC)) \
+  $(filter-out $(CHIBIOS_REPLACED_CSRC),$(ALLCSRC)) \
   $(BOARDSRC) \
   $(CHIBIOS)/os/various/evtimer.c \
   ${HW_MASS_STORAGE_SRC_C} \

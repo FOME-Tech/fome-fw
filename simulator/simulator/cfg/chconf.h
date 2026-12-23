@@ -43,12 +43,6 @@
 
 #include "../firmware/hw_layer/ports/stm32/cfg/chconf_common.h"
 
-// The simulator has no perf trace, and its realtime counter doesn't count CPU cycles: nothing to do on lock and unlock
-#undef ON_LOCK_HOOK
-#undef ON_UNLOCK_HOOK
-#define ON_LOCK_HOOK do {} while (0)
-#define ON_UNLOCK_HOOK do {} while (0)
-
 /*===========================================================================*/
 /**
  * @name System timers settings

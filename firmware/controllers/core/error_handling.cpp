@@ -162,7 +162,8 @@ bool warning(ObdCode code, const char* fmt, ...) {
 	return false;
 }
 
-// For ON_LOCK_HOOK and ON_UNLOCK_HOOK in chconf_common.h: the longest the kernel has been locked, in CPU cycles
+// For FOME_ON_LOCK_HOOK and FOME_ON_UNLOCK_HOOK in chconf_common.h: the longest the kernel has been locked, in CPU
+// cycles
 uint32_t lastLockTime;
 uint32_t maxLockedDuration = 0;
 
