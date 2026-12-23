@@ -25,6 +25,11 @@ else
 fi
 chmod u+x $HEX2DFU
 
+# Every board builds in the same directories, with or without a bootloader, and make can't tell that what's
+# there was built for something else.
+make -C bootloader clean PROJECT_BOARD=$PROJECT_BOARD PROJECT_CPU=$PROJECT_CPU BOARD_DIR=$BOARD_DIR
+make clean PROJECT_BOARD=$PROJECT_BOARD PROJECT_CPU=$PROJECT_CPU BOARD_DIR=$BOARD_DIR
+
 mkdir -p deliver
 rm -rf deliver/*
 mkdir -p deliver/temp
