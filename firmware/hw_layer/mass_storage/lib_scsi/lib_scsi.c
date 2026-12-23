@@ -28,14 +28,6 @@
 
 #include "lib_scsi.h"
 
-#define DEBUG_TRACE_PRINT     FALSE
-#define DEBUG_TRACE_WARNING   FALSE
-#define DEBUG_TRACE_ERROR     FALSE
-#include "dbgtrace.h"
-
-#define ARCH_LITTLE_ENDIAN
-#include "bswap.h"
-
 /*===========================================================================*/
 /* Driver local definitions.                                                 */
 /*===========================================================================*/
@@ -71,8 +63,8 @@ static data_request_t decode_data_request(const uint8_t *cmd) {
   memcpy(&lba, &cmd[2], sizeof(lba));
   memcpy(&blk, &cmd[7], sizeof(blk));
 
-  req.first_lba = be32_to_cpu(lba);
-  req.blk_cnt = be16_to_cpu(blk);
+  req.first_lba = __builtin_bswap32(lba);
+  req.blk_cnt = __builtin_bswap16(blk);
 
   return req;
 }
@@ -267,10 +259,11 @@ static bool read_format_capacities(SCSITarget *scsip, const uint8_t *cmd) {
   }
   else {
     scsi_read_format_capacities_response_t ret;
+    memset(&ret, 0, sizeof(ret));
     BlockDeviceInfo bdi;
     blkGetInfo(scsip->config->blkdev, &bdi);
 
-    uint32_t tmp = cpu_to_be32(bdi.blk_num);
+    uint32_t tmp = __builtin_bswap32(bdi.blk_num);
     memcpy(ret.blocknum, &tmp, 4);
 
     uint8_t formatted_media = 0b10;
@@ -304,8 +297,8 @@ static bool read_capacity10(SCSITarget *scsip, const uint8_t *cmd) {
   BlockDeviceInfo bdi;
   blkGetInfo(scsip->config->blkdev, &bdi);
   scsi_read_capacity10_response_t ret;
-  ret.block_size      = cpu_to_be32(bdi.blk_size);
-  ret.last_block_addr = cpu_to_be32(bdi.blk_num - 1);
+  ret.block_size      = __builtin_bswap32(bdi.blk_size);
+  ret.last_block_addr = __builtin_bswap32(bdi.blk_num - 1);
 
   return transmit_data(scsip, (uint8_t *)&ret,
                         sizeof(scsi_read_capacity10_response_t));
@@ -328,7 +321,7 @@ static bool data_overflow(SCSITarget *scsip, const data_request_t *req) {
   BlockDeviceInfo bdi;
   blkGetInfo(scsip->config->blkdev, &bdi);
 
-  if (req->first_lba + req->blk_cnt > bdi.blk_num) {
+  if ((uint64_t)req->first_lba + req->blk_cnt > bdi.blk_num) {
     set_sense(scsip, SCSI_SENSE_KEY_ILLEGAL_REQUEST,
                      SCSI_ASENSE_LBA_OUT_OF_RANGE,
                      SCSI_ASENSEQ_NO_QUALIFIER);
@@ -341,6 +334,11 @@ static bool data_overflow(SCSITarget *scsip, const data_request_t *req) {
 
 /**
  * @brief   SCSI read/write (10) command handler.
+ * @details If the command can't be done, or the block device fails part way,
+ *          the initiator still expects to transfer all of the data before it
+ *          reads the status. So the rest of the data is transferred without
+ *          touching the block device: zeros for a read, discarded for a write.
+ *          If the transport itself fails, everything stops immediately.
  *
  * @param[in] scsip   pointer to @p SCSITarget structure
  * @param[in] cmd     pointer to SCSI command data
@@ -352,33 +350,62 @@ static bool data_overflow(SCSITarget *scsip, const data_request_t *req) {
 static bool data_read_write10(SCSITarget *scsip, const uint8_t *cmd) {
 
   data_request_t req = decode_data_request(cmd);
+  bool ret = data_overflow(scsip, &req) ? SCSI_FAILED : SCSI_SUCCESS;
 
-  if (data_overflow(scsip, &req)) {
-    return SCSI_FAILED;
-  }
-  else {
-    const SCSITransport *tr = scsip->config->transport;
-    BaseBlockDevice *blkdev = scsip->config->blkdev;
-    BlockDeviceInfo bdi;
-    blkGetInfo(blkdev, &bdi);
-    size_t bs = bdi.blk_size;
-    uint8_t *buf = scsip->config->blkbuf;
+  const SCSITransport *tr = scsip->config->transport;
+  BaseBlockDevice *blkdev = scsip->config->blkdev;
+  BlockDeviceInfo bdi;
+  blkGetInfo(blkdev, &bdi);
+  size_t bs = bdi.blk_size;
+  uint8_t *buf = scsip->config->blkbuf;
 
-    size_t i = 0;
-    for (i=0; i<req.blk_cnt; i++) {
-      if (cmd[0] == SCSI_CMD_READ_10) {
-        // TODO: block error handling
-        blkRead(blkdev, req.first_lba + i, buf, 1);
-        tr->transmit(tr, buf, bs);
+  /* Blocks moved all the way between the block device and the initiator */
+  size_t done = 0;
+
+  size_t i = 0;
+  for (i=0; i<req.blk_cnt; i++) {
+    bool transferred;
+
+    if (cmd[0] == SCSI_CMD_READ_10) {
+      if (ret == SCSI_SUCCESS && blkRead(blkdev, req.first_lba + i, buf, 1) != HAL_SUCCESS) {
+        set_sense(scsip, SCSI_SENSE_KEY_MEDIUM_ERROR,
+                         SCSI_ASENSE_UNRECOVERED_READ_ERROR,
+                         SCSI_ASENSEQ_NO_QUALIFIER);
+        ret = SCSI_FAILED;
       }
-      else {
-        // TODO: block error handling
-        tr->receive(tr, buf, bs);
-        blkWrite(blkdev, req.first_lba + i, buf, 1);
+      if (ret != SCSI_SUCCESS) {
+        memset(buf, 0, bs);
+      }
+      transferred = tr->transmit(tr, buf, bs) == bs;
+    }
+    else {
+      transferred = tr->receive(tr, buf, bs) == bs;
+      if (transferred && ret == SCSI_SUCCESS && blkWrite(blkdev, req.first_lba + i, buf, 1) != HAL_SUCCESS) {
+        set_sense(scsip, SCSI_SENSE_KEY_MEDIUM_ERROR,
+                         SCSI_ASENSE_WRITE_ERROR,
+                         SCSI_ASENSEQ_NO_QUALIFIER);
+        ret = SCSI_FAILED;
       }
     }
+
+    if (!transferred) {
+      /* Keep the first error, if there already was one */
+      if (ret == SCSI_SUCCESS) {
+        set_sense(scsip, SCSI_SENSE_KEY_ABORTED_COMMAND,
+                         SCSI_ASENSE_NO_ADDITIONAL_INFORMATION,
+                         SCSI_ASENSEQ_NO_QUALIFIER);
+      }
+      ret = SCSI_FAILED;
+      break;
+    }
+
+    if (ret == SCSI_SUCCESS) {
+      done++;
+    }
   }
-  return SCSI_SUCCESS;
+
+  scsip->residue = (req.blk_cnt - done) * bs;
+  return ret;
 }
 
 /**
@@ -395,7 +422,6 @@ static bool test_unit_ready(SCSITarget *scsip, const uint8_t *cmd) {
     return SCSI_SUCCESS;
   }
   else {
-    warnprintf("SCSI Medium is not inserted.\r\n");
     set_sense(scsip, SCSI_SENSE_KEY_NOT_READY,
                      SCSI_ASENSE_MEDIUM_NOT_PRESENT,
                      SCSI_ASENSEQ_NO_QUALIFIER);
@@ -425,60 +451,50 @@ static bool test_unit_ready(SCSITarget *scsip, const uint8_t *cmd) {
 bool scsiExecCmd(SCSITarget *scsip, const uint8_t *cmd) {
 
   bool ret = SCSI_SUCCESS;
+  scsip->residue = 0;
 
   switch (cmd[0]) {
   case SCSI_CMD_INQUIRY:
-    dbgprintf("SCSI_CMD_INQUIRY\r\n");
     ret = inquiry(scsip, cmd);
     break;
 
   case SCSI_CMD_REQUEST_SENSE:
-    dbgprintf("SCSI_CMD_REQUEST_SENSE\r\n");
     ret = request_sense(scsip, cmd);
     break;
 
   case SCSI_CMD_READ_CAPACITY_10:
-    dbgprintf("SCSI_CMD_READ_CAPACITY_10\r\n");
     ret = read_capacity10(scsip, cmd);
     break;
 
   case SCSI_CMD_READ_10:
-    dbgprintf("SCSI_CMD_READ_10\r\n");
     ret = data_read_write10(scsip, cmd);
     break;
 
   case SCSI_CMD_WRITE_10:
-    dbgprintf("SCSI_CMD_WRITE_10\r\n");
     ret = data_read_write10(scsip, cmd);
     break;
 
   case SCSI_CMD_TEST_UNIT_READY:
-    dbgprintf("SCSI_CMD_TEST_UNIT_READY\r\n");
     ret = test_unit_ready(scsip, cmd);
     break;
 
   case SCSI_CMD_PREVENT_ALLOW_MEDIUM_REMOVAL:
-    dbgprintf("SCSI_CMD_ALLOW_MEDIUM_REMOVAL\r\n");
     ret = cmd_ignored(scsip, cmd);
     break;
 
   case SCSI_CMD_MODE_SENSE_6:
-    dbgprintf("SCSI_CMD_MODE_SENSE_6\r\n");
     ret = mode_sense6(scsip, cmd);
     break;
 
   case SCSI_CMD_READ_FORMAT_CAPACITIES:
-    dbgprintf("SCSI_CMD_READ_FORMAT_CAPACITIES\r\n");
     ret = read_format_capacities(scsip, cmd);
     break;
 
   case SCSI_CMD_VERIFY_10:
-    dbgprintf("SCSI_CMD_VERIFY_10\r\n");
     ret = cmd_ignored(scsip, cmd);
     break;
 
   default:
-    warnprintf("SCSI unhandled command: %X\r\n", cmd[0]);
     ret = cmd_unhandled(scsip, cmd);
     break;
   }
