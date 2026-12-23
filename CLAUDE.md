@@ -90,9 +90,11 @@ problem above - `make clean` first. In general, there should be no reason to man
 code scripts.
 
 The exception is working *on* the generator itself, where regenerating directly is a much faster
-feedback loop than a full build:
+feedback loop than a full build. `make` rebuilds the generator when its source changes, but these
+scripts don't:
 
 ```bash
+(cd java_tools && ./build_tools.sh)
 cd firmware
 ./gen_config_board.sh config/boards/atlas atlas
 ```
