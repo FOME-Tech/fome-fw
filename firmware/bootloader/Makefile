@@ -18,7 +18,7 @@ DDEFS += -DHAL_USE_EXT=FALSE -DHAL_USE_ICU=FALSE -DHAL_USE_PWM=FALSE -DEF_LUA=FA
 #disable ChibiOS flash driver and prevent header from include
 DDEFS += -DHAL_USE_FLASH=FALSE
 
-DDEFS += -DEFI_USB_SERIAL=TRUE -DHAL_USE_USB_MSD=FALSE
+DDEFS += -DEFI_USB_SERIAL=TRUE -DEFI_USB_MASS_STORAGE=FALSE
 # Bootloader stays on SDU (openblt_usb.cpp uses chnRead/Write via SDU1).
 DDEFS += -DEFI_USB_SERIAL_DIRECT=FALSE
 # disable CAN

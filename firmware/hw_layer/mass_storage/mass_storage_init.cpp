@@ -5,7 +5,7 @@
 #include "null_device.h"
 #include "dma_buffers.h"
 
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 
 #if EFI_EMBED_INI_MSD
 #include "compressed_block_device.h"
@@ -112,4 +112,4 @@ void initUsbMsd() {
 	msd.startThread();
 }
 
-#endif // HAL_USE_USB_MSD
+#endif // EFI_USB_MASS_STORAGE

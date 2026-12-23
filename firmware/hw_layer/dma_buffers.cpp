@@ -47,7 +47,7 @@ struct DmaBufferContents {
 #endif
 #endif
 
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 	uint8_t sdBlockBuffer[MMCSD_BLOCK_SIZE];
 #endif
 };
@@ -88,7 +88,7 @@ uint8_t* bigBuffer() {
 }
 
 uint8_t* sdCardBlockBuffer() {
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 	return dmaBufferRegion.contents.sdBlockBuffer;
 #else
 	return nullptr;

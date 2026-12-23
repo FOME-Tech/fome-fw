@@ -15,13 +15,13 @@ SdCardState getSdCardState() {
 	return sdCardState;
 }
 
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 static chibios_rt::BinarySemaphore usbConnectedSemaphore(/* taken =*/true);
 
 void onUsbConnectedNotifyMmcI() {
 	usbConnectedSemaphore.signalI();
 }
-#endif /* HAL_USE_USB_MSD */
+#endif /* EFI_USB_MASS_STORAGE */
 
 bool mountSdFilesystem() {
 	auto cardBlockDevice = initializeMmcBlockDevice();
@@ -38,7 +38,7 @@ bool mountSdFilesystem() {
 		return false;
 	}
 
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 	// Wait for the USB stack to wake up, or a 5 second timeout, whichever occurs first
 	msg_t usbResult = usbConnectedSemaphore.wait(TIME_MS2I(5000));
 

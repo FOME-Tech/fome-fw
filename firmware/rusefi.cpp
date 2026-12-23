@@ -201,7 +201,7 @@ void runRusEfi() {
 	startUsbConsole();
 #endif
 
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 	initUsbMsd();
 #endif
 

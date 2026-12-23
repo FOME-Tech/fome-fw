@@ -7,12 +7,41 @@
  * This file implements a USB mass storage device with multiple LUNs, so multiple drives can be mounted at once.
  */
 
-#include "hal_usb_msd.h"
+#include "lib_scsi/lib_scsi.h"
 #include "thread_controller.h"
 
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 
-struct USBDriver;
+// USB endpoint for mass storage data, in both directions
+#define USB_MSD_DATA_EP 0x01
+
+// The PC sends one of these for each command. See the USB Mass Storage Class Bulk-Only Transport specification.
+struct __attribute__((packed)) msd_cbw_t {
+	uint32_t signature;
+	uint32_t tag;
+	uint32_t data_len;
+	uint8_t flags;
+	uint8_t lun;
+	uint8_t cmd_len;
+	uint8_t cmd_data[16];
+};
+static_assert(sizeof(msd_cbw_t) == 31);
+
+// And we send one of these at the end of each command
+struct __attribute__((packed)) msd_csw_t {
+	uint32_t signature;
+	uint32_t tag;
+	uint32_t data_residue;
+	uint8_t status;
+};
+static_assert(sizeof(msd_csw_t) == 13);
+
+// Tells the SCSI layer's transport functions where to send and receive
+struct usb_scsi_transport_handler_t {
+	USBDriver* usbp;
+	usbep_t ep;
+};
+
 bool msd_request_hook_new(USBDriver* usbp);
 
 class MassStorageController : public ThreadController<USB_MSD_THREAD_WA_SIZE> {
@@ -35,8 +64,6 @@ private:
 
 	void sendCsw(uint8_t status, uint32_t residue);
 
-	usbmsdstate_t m_state;
-
 	USBDriver* const m_usb;
 
 	// temporary storage
@@ -56,4 +83,4 @@ private:
 	LunEntry m_luns[USB_MSD_LUN_COUNT];
 };
 
-#endif // HAL_USE_USB_MSD
+#endif // EFI_USB_MASS_STORAGE
