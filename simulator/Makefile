@@ -33,8 +33,6 @@ PCH_DIR = $(PROJECT_DIR)/pch
 PCHSRC = $(PCH_DIR)/pch.h
 PCHSUB = simulator
 
-CHIBIOS_CONTRIB = $(PROJECT_DIR)/ext/ChibiOS-Contrib
-
 # Configure libfirmware Paths/Includes
 RUSEFI_LIB = $(PROJECT_DIR)/ext/libfirmware
 include $(RUSEFI_LIB)/util/util.mk

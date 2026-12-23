@@ -42,6 +42,7 @@ or
  - DFCO no longer cuts fuel while after-start enrichment is still active #820
  - Ignition coils are no longer sometimes left charging for a whole engine cycle or more when the engine speeds up suddenly between trigger teeth. This mostly affected cranking, and trigger wheels with few teeth.
  - Numbers in console, warning and error messages are now rounded correctly. Previously the extra digits were cut off, so 2.3 could show as 2.2, and some whole numbers such as RPM showed nine decimals.
+ - Unplugging USB while the PC is writing to the ECU's SD card no longer fills the unfinished part of the write with repeated data, which could corrupt files on the card if the ECU stayed powered.
 
 ## December 2026 Release
 

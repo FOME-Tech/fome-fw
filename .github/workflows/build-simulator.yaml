@@ -13,7 +13,6 @@ jobs:
     - name: Checkout Submodules
       run: |
         git submodule update --init --depth=1 firmware/ext/ChibiOS
-        git submodule update --init --depth=1 firmware/ext/ChibiOS-Contrib
         git submodule update --init --depth=1 firmware/ext/libfirmware
         git submodule update --init --depth=1 firmware/ext/lua
         git submodule update --init --depth=1 firmware/ext/luaaa

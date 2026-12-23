@@ -29,10 +29,10 @@
 #define HAL_USE_MMC_SPI FALSE
 #endif
 
-// If USB and File logging, enable USB Mass Storage & community
-#ifndef HAL_USE_USB_MSD
-#define HAL_USE_USB_MSD (EFI_FILE_LOGGING && EFI_USB_SERIAL)
-#endif // HAL_USE_USB_MSD
+// If USB and File logging, enable USB Mass Storage
+#ifndef EFI_USB_MASS_STORAGE
+#define EFI_USB_MASS_STORAGE (EFI_FILE_LOGGING && EFI_USB_SERIAL)
+#endif // EFI_USB_MASS_STORAGE
 #define USB_MSD_LUN_COUNT 2
 
 // only the MSD driver requires USB_USE_WAIT
@@ -94,9 +94,6 @@
 // Ethernet MAC
 #define MAC_USE_ZERO_COPY FALSE
 #define MAC_USE_EVENTS TRUE
-
-// Used by CRC
-#define HAL_USE_COMMUNITY TRUE
 
 // RTC initialization
 // How long rtc_setup.cpp waits for the LSE before falling back to the LSI, in loops
