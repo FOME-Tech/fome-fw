@@ -11,6 +11,6 @@ modules_list_generated.h.gen : .FORCE
 modules_list_generated.h : modules_list_generated.h.gen
 	rsync --checksum $< $@
 
-# All objects could depend on module list
-$(OBJS) : engine_modules_generated.h
-$(OBJS) : modules_list_generated.h
+# All objects could depend on module list, and the PCH does (engine.h)
+$(OBJS) $(PCHOBJ) : engine_modules_generated.h
+$(OBJS) $(PCHOBJ) : modules_list_generated.h

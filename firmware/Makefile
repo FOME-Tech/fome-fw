@@ -20,7 +20,6 @@ GENERATED_DIR = $(PROJECT_DIR)/generated
 # Configure precompiled header
 PCH_DIR = $(PROJECT_DIR)/pch
 PCHSRC = $(PCH_DIR)/pch.h
-PCHSUB = firmware
 
 # Configure libfirmware Paths/Includes
 RUSEFI_LIB = $(PROJECT_DIR)/ext/libfirmware
@@ -353,6 +352,6 @@ include $(PROJECT_DIR)/fome_generated.mk
 include $(PROJECT_DIR)/gitversion.mk
 include $(PROJECT_DIR)/controllers/modules/modules_header_gen.mk
 
-.PHONY: CLEAN_RULE_HOOK CLEAN_PCH_HOOK CLEAN_BUNDLE_HOOK
+.PHONY: CLEAN_RULE_HOOK CLEAN_BUNDLE_HOOK
 
-CLEAN_RULE_HOOK: CLEAN_PCH_HOOK CLEAN_GENERATED_HOOK
+CLEAN_RULE_HOOK: CLEAN_GENERATED_HOOK

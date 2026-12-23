@@ -120,7 +120,6 @@ GENERATED_DIR = $(PROJECT_DIR)/generated
 # Configure precompiled header
 PCH_DIR = $(PROJECT_DIR)/pch
 PCHSRC = $(PCH_DIR)/pch.h
-PCHSUB = bootloader
 
 # Imported source files and paths
 CHIBIOS = $(PROJECT_DIR)/ext/ChibiOS
@@ -372,6 +371,6 @@ include $(PROJECT_DIR)/controllers/modules/modules_header_gen.mk
 
 $(info MODULES_INC:   $(MODULES_INC))
 
-.PHONY: CLEAN_RULE_HOOK CLEAN_PCH_HOOK CLEAN_BUNDLE_HOOK
+.PHONY: CLEAN_RULE_HOOK CLEAN_BUNDLE_HOOK
 
-CLEAN_RULE_HOOK: CLEAN_PCH_HOOK CLEAN_GENERATED_HOOK
+CLEAN_RULE_HOOK: CLEAN_GENERATED_HOOK

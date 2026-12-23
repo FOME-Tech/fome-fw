@@ -127,9 +127,6 @@ echo "Board $BOARD, ECU serial $ECU_SERIAL, suite ${TESTS[*]:-$SUITE}"
 
 if [ $DO_BUILD = yes ]; then
 	step "Build firmware"
-	# A unit test build in this tree leaves a host-gcc PCH variant behind, which the ARM build
-	# rejects (-Werror=invalid-pch). CI runners never build unit tests, so only we need this.
-	rm -rf firmware/pch/pch.h.gch
 	.github/workflows/hw-ci/build_for_hw_ci.sh "$FOLDER" "$TARGET"
 fi
 
