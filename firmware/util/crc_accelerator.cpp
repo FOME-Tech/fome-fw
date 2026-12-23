@@ -25,34 +25,61 @@ static void releaseCrc() {
 	crcMutex.clear(std::memory_order_release);
 }
 
-#if HAL_USE_CRC
-static const CRCConfig crcCfg = {
-		.poly_size = 32,
-		.poly = 0x04C11DB7,
-		.initial_val = 0xFFFFFFFF,
-		.final_val = 0xFFFFFFFF,
-		.reflect_data = true,
-		.reflect_remainder = true,
-		.end_cb = nullptr,
-};
+// Only a CRC unit with a configurable polynomial register can do single bytes and reverse the bit order, which our CRC
+// needs. F7 and H7 have one, F4 doesn't.
+#ifdef CRC_POL_POL
+#define HAS_HW_CRC TRUE
+#else
+#define HAS_HW_CRC FALSE
+#endif
 
-static bool didInit = false;
+#if HAS_HW_CRC
+// Call only with the CRC unit acquired
+static void hwCrcStart() {
+	static bool isClockEnabled = false;
+	if (!isClockEnabled) {
+		// Other drivers change the same RCC register
+		chibios_rt::CriticalSectionLocker csl;
+		rccEnableCRC(false);
+		isClockEnabled = true;
+	}
 
-#endif // HAL_USE_CRC
+	CRC->INIT = 0xFFFFFFFF;
+	CRC->POL = 0x04C11DB7;
+	// Load the initial value
+	CRC->CR = CRC_CR_RESET;
+}
+
+// Returns the CRC of everything added since hwCrcStart()
+static uint32_t hwCrcAdd(const void* buf, size_t size) {
+	auto data = static_cast<const uint8_t*>(buf);
+
+	// As much as possible in words. Reversing the whole word makes the unit take the first byte in memory first.
+	CRC->CR = CRC_CR_REV_OUT | CRC_CR_REV_IN_1 | CRC_CR_REV_IN_0;
+	for (; size >= sizeof(uint32_t); size -= sizeof(uint32_t), data += sizeof(uint32_t)) {
+		// The data may not be aligned
+		uint32_t word;
+		memcpy(&word, data, sizeof(word));
+		CRC->DR = word;
+	}
+
+	// The rest in bytes. The size of the write to DR is how many bits get added.
+	CRC->CR = CRC_CR_REV_OUT | CRC_CR_REV_IN_0;
+	for (; size > 0; size--, data++) {
+		*reinterpret_cast<volatile uint8_t*>(&CRC->DR) = *data;
+	}
+
+	return CRC->DR ^ 0xFFFFFFFF;
+}
+#endif // HAS_HW_CRC
 
 Crc::Crc(size_t estimatedWorkSize)
 	: m_acquiredExclusive(tryAcquireCrc(estimatedWorkSize)) {
-#if HAL_USE_CRC
+#if HAS_HW_CRC
 	if (m_acquiredExclusive) {
-		if (didInit) {
-			crcResetI(&CRCD1);
-		} else {
-			didInit = true;
-
-			crcStart(&CRCD1, &crcCfg);
-		}
+		hwCrcStart();
 	}
-#endif // HAL_USE_CRC
+#endif // HAS_HW_CRC
 }
 
 Crc::~Crc() {
@@ -62,12 +89,12 @@ Crc::~Crc() {
 }
 
 void Crc::addData(const void* buf, size_t size) {
-#if HAL_USE_CRC
+#if HAS_HW_CRC
 	if (m_acquiredExclusive) {
-		m_crc = crcCalcI(&CRCD1, size, buf);
+		m_crc = hwCrcAdd(buf, size);
 		return;
 	}
-#endif // HAL_USE_CRC
+#endif // HAS_HW_CRC
 
 	// fall through to software CRC if hardware not available
 	m_crc = crc32inc(buf, m_crc, size);
