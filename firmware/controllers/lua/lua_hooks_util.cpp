@@ -9,6 +9,12 @@
 #include "lua_hooks_util.h"
 #include "script_impl.h"
 
+float luaL_checkFiniteNumber(lua_State* l, int arg) {
+	float value = luaL_checknumber(l, arg);
+	luaL_argcheck(l, std::isfinite(value), arg, "number must be finite");
+	return value;
+}
+
 static int lua_efi_print(lua_State* l) {
 	auto msg = luaL_checkstring(l, 1);
 
