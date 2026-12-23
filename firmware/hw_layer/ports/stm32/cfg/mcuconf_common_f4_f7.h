@@ -8,8 +8,6 @@
 
 #pragma once
 
-#include "mcuconf_community.h"
-
 #include "efifeatures.h"
 
 #include "interrupt_priority.h"
