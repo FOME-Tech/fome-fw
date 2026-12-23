@@ -120,10 +120,14 @@
 #define STM32_CK48MSEL                      STM32_CK48MSEL_PLL
 #define STM32_SDMMCSEL                      STM32_SDMMCSEL_PLL48CLK
 
-// ChibiOS puts this on MPU region 7, see hw_layer/ports/stm32/mpu_regions.h
+// Region numbers for every chip: hw_layer/ports/stm32/mpu_regions.h
 #ifndef STM32_SRAM2_NOCACHE
 #define STM32_SRAM2_NOCACHE                 TRUE
 #endif
+// ChibiOS 21.11's names for the same thing. It ignores the one above, and leaves everything cached unless told otherwise.
+#define STM32_NOCACHE_ENABLE                STM32_SRAM2_NOCACHE
+#define STM32_NOCACHE_RBAR                  SRAM2_BASE
+#define STM32_NOCACHE_RASR                  MPU_RASR_SIZE_16K
 
 /*
  * SDC driver system settings.
