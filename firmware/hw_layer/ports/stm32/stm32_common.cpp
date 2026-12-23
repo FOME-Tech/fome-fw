@@ -39,6 +39,7 @@ static_assert(STM32_TIMCLK1 / CH_CFG_ST_FREQUENCY <= 65536, "TIM2 prescaler does
 
 #if EFI_PROD_CODE
 #include "mpu_util.h"
+#include "fome_hal_spi.h"
 #include "backup_ram.h"
 #endif /* EFI_PROD_CODE */
 
@@ -227,15 +228,19 @@ public:
 		}
 
 		const PWMConfig pwmcfg = {
-				c_timerFrequency,
-				m_period,
-				nullptr,
-				{{PWM_OUTPUT_ACTIVE_HIGH, nullptr},
-				 {PWM_OUTPUT_ACTIVE_HIGH, nullptr},
-				 {PWM_OUTPUT_ACTIVE_HIGH, nullptr},
-				 {PWM_OUTPUT_ACTIVE_HIGH, nullptr}},
-				0,
-				0};
+				.frequency = c_timerFrequency,
+				.period = m_period,
+				.callback = nullptr,
+				.channels =
+						{{PWM_OUTPUT_ACTIVE_HIGH, nullptr},
+						 {PWM_OUTPUT_ACTIVE_HIGH, nullptr},
+						 {PWM_OUTPUT_ACTIVE_HIGH, nullptr},
+						 {PWM_OUTPUT_ACTIVE_HIGH, nullptr}},
+				.cr2 = 0,
+#if STM32_PWM_USE_ADVANCED || CH_HAL_MAJOR >= 9
+				.bdtr = 0,
+#endif
+				.dier = 0};
 
 		// Start the timer running
 		pwmStart(m_driver, &pwmcfg);
@@ -667,7 +672,6 @@ void initSpiModule(SPIDriver* driver, brain_pin_e sck, brain_pin_e miso, brain_p
 }
 
 void initSpiCs(SPIConfig* spiConfig, brain_pin_e csPin) {
-	spiConfig->end_cb = nullptr;
 	ioportid_t port = getHwPort("spi", csPin);
 	ioportmask_t pin = getHwPin("spi", csPin);
 	spiConfig->ssport = port;
@@ -680,7 +684,7 @@ void initSpiCs(SPIConfig* spiConfig, brain_pin_e csPin) {
 // fast mode is 80mhz/2 = 40MHz
 SPIConfig mmc_hs_spicfg = {
 		.circular = false,
-		.end_cb = nullptr,
+		SPI_CONFIG_NO_CALLBACKS,
 		.ssport = nullptr,
 		.sspad = 0,
 		.cfg1 = 7 // 8 bits per byte
@@ -690,7 +694,7 @@ SPIConfig mmc_hs_spicfg = {
 // Slow mode is 80mhz/4 = 20MHz
 SPIConfig mmc_ls_spicfg = {
 		.circular = false,
-		.end_cb = nullptr,
+		SPI_CONFIG_NO_CALLBACKS,
 		.ssport = nullptr,
 		.sspad = 0,
 		.cfg1 = 7 // 8 bits per byte
@@ -707,10 +711,20 @@ SPIConfig mmc_ls_spicfg = {
 // Slow mode is 13.5 or 6.75 MHz
 // Fast mode is 54 or 27 MHz (technically out of spec, needs testing!)
 SPIConfig mmc_hs_spicfg = {
-		.circular = false, .end_cb = nullptr, .ssport = nullptr, .sspad = 0, .cr1 = SPI_BaudRatePrescaler_2, .cr2 = 0};
+		.circular = false,
+		SPI_CONFIG_NO_CALLBACKS,
+		.ssport = nullptr,
+		.sspad = 0,
+		.cr1 = SPI_BaudRatePrescaler_2,
+		.cr2 = 0};
 
 SPIConfig mmc_ls_spicfg = {
-		.circular = false, .end_cb = nullptr, .ssport = nullptr, .sspad = 0, .cr1 = SPI_BaudRatePrescaler_8, .cr2 = 0};
+		.circular = false,
+		SPI_CONFIG_NO_CALLBACKS,
+		.ssport = nullptr,
+		.sspad = 0,
+		.cr1 = SPI_BaudRatePrescaler_8,
+		.cr2 = 0};
 #endif
 
 #endif /* HAL_USE_SPI */

@@ -55,7 +55,7 @@ tstrNmBusCapabilities egstrNmBusCapabilities = {.u16MaxTrxSz = 4096};
 // fast mode is 80mhz/2 = 40MHz
 static SPIConfig wifi_spicfg = {
 		.circular = false,
-		.end_cb = nullptr,
+		SPI_CONFIG_NO_CALLBACKS,
 		.ssport = nullptr,
 		.sspad = 0,
 		.cfg1 = 7 // 8 bits per byte
@@ -68,7 +68,12 @@ static SPIConfig wifi_spicfg = {
 // 216mhz F7: 54 or 27 MHz depending on whcih SPI device
 
 static SPIConfig wifi_spicfg = {
-		.circular = false, .end_cb = nullptr, .ssport = nullptr, .sspad = 0, .cr1 = SPI_BaudRatePrescaler_2, .cr2 = 0};
+		.circular = false,
+		SPI_CONFIG_NO_CALLBACKS,
+		.ssport = nullptr,
+		.sspad = 0,
+		.cr1 = SPI_BaudRatePrescaler_2,
+		.cr2 = 0};
 
 #endif
 
