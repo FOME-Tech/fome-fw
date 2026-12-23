@@ -332,9 +332,10 @@
 #define STM32_SDC_USE_SDMMC1                TRUE
 #define STM32_SDC_USE_SDMMC2                FALSE
 #define STM32_SDC_SDMMC_UNALIGNED_SUPPORT   TRUE
-// Timeout of ~100ms at 24MHz
-#define STM32_SDC_SDMMC_WRITE_TIMEOUT       2400000
-#define STM32_SDC_SDMMC_READ_TIMEOUT        2400000
+// In card clock cycles in ChibiOS 20.3, but milliseconds in 21.11. At full speed 21.11 assumes half of the real clock,
+// so these are the same there: 200ms at 12MHz.
+#define STM32_SDC_SDMMC_WRITE_TIMEOUT       (CH_HAL_MAJOR < 9 ? 2400000 : 400)
+#define STM32_SDC_SDMMC_READ_TIMEOUT        (CH_HAL_MAJOR < 9 ? 2400000 : 400)
 #define STM32_SDC_SDMMC_CLOCK_DELAY         10
 #define STM32_SDC_SDMMC_PWRSAV              TRUE
 
