@@ -147,7 +147,13 @@ include $(CPU_PLATFORM)
 include $(CHIBIOS)/os/hal/osal/rt-nil/osal.mk
 # RTOS files (optional).
 include $(CHIBIOS)/os/rt/rt.mk
-include $(CHIBIOS)/os/common/ports/ARMCMx/compilers/GCC/mk/port_v7m.mk
+# ChibiOS 21.11 moved the port, and moved syscalls.c out of chcpp.mk. Only the ARMCMx path exists in 20.3.
+ifneq ($(wildcard $(CHIBIOS)/os/common/ports/ARMv7-M),)
+  include $(CHIBIOS)/os/common/ports/ARMv7-M/compilers/GCC/mk/port.mk
+  include $(CHIBIOS)/os/various/newlib_bindings/newlib.mk
+else
+  include $(CHIBIOS)/os/common/ports/ARMCMx/compilers/GCC/mk/port_v7m.mk
+endif
 include $(CHIBIOS)/os/various/cpp_wrappers/chcpp.mk
 # FOME's replacements for some of the above
 include $(PROJECT_DIR)/hw_layer/chibios/chibios.mk

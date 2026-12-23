@@ -9,7 +9,9 @@ SRCPATHS += $(PCH_DIR)
 # GCC looks for pch.h.gch, then pch.h, in one include directory after another. The first match wins, so this must
 # be ahead of PCH_DIR. Having found one there, it won't go on to PCH_DIR if it can't use it, which is the case when a
 # file includes pch.h twice, so there has to be a pch.h next to it.
-IINCDIR := -I$(PCHBUILDDIR) $(IINCDIR)
+#
+# This starts again from the original list because ChibiOS 21.11's rules.mk sorts IINCDIR, and the order matters.
+IINCDIR := -I$(PCHBUILDDIR) $(patsubst %,-I%,$(INCDIR) $(DINCDIR) $(UINCDIR))
 
 # Compile precompiled header file(s) as a cpp file, but output to .h.gch file
 $(PCHOBJ) : $(PCHBUILDDIR)/%.h.gch : %.h Makefile
@@ -24,5 +26,6 @@ else
 endif
 
 # Make all cpp objects explicitly depend on the PCH
-$(TCPPOBJS) : $(PCHOBJ)
+# TCPPOBJS is from ChibiOS 20.3's rules.mk, and CPPOBJS from 21.11's
+$(TCPPOBJS) $(CPPOBJS) : $(PCHOBJ)
 $(ACPPOBJS) : $(PCHOBJ)
