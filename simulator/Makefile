@@ -160,6 +160,8 @@ ifeq ($(OS),Windows_NT)
 else
   include ${CHIBIOS}/os/hal/ports/simulator/posix/platform.mk
 endif
+# FOME's replacements for some of the above
+include $(PROJECT_DIR)/hw_layer/chibios/chibios.mk
 
 include $(PROJECT_DIR)/console/binary/tunerstudio.mk
 include $(PROJECT_DIR)/console/console.mk
@@ -175,7 +177,7 @@ $(info MODULES_INC:   $(MODULES_INC))
 
 # C sources that can be compiled in ARM or THUMB mode depending on the global
 # setting.
-CSRC =  $(ALLCSRC) \
+CSRC =  $(filter-out $(CHIBIOS_REPLACED_CSRC),$(ALLCSRC)) \
   $(RUSEFI_LIB_C)
 
 
