@@ -25,6 +25,11 @@ else
 fi
 chmod u+x $HEX2DFU
 
+# Every board builds in the same directories, with or without a bootloader, and make can't tell that what's
+# there was built for something else.
+make -C bootloader clean PROJECT_BOARD=$PROJECT_BOARD PROJECT_CPU=$PROJECT_CPU BOARD_DIR=$BOARD_DIR
+make clean PROJECT_BOARD=$PROJECT_BOARD PROJECT_CPU=$PROJECT_CPU BOARD_DIR=$BOARD_DIR
+
 mkdir -p deliver
 rm -rf deliver/*
 mkdir -p deliver/temp
@@ -46,11 +51,6 @@ if [ "${USE_OPENBLT-no}" = "yes" ]; then
   xxd -i deliver/temp/bootloader.bin \
     | sed 's/deliver_temp_bootloader_bin/bootloader_image/g; s/^unsigned/static const unsigned/' \
     > generated/bootloader_image.h
-
-  # Clean up shared build artifacts before firmware build
-  rm -f pch/pch.h.gch/*
-  rm -f engine_modules_generated*
-  rm -f modules_list_generated*
 fi
 
 mkdir -p .dep # ChibiOS build's DEPDIR
