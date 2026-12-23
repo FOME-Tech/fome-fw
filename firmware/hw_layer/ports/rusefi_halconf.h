@@ -104,5 +104,5 @@
 #define MAC_USE_EVENTS TRUE
 
 // RTC initialization
-// Allows LSE init to timeout and configure fallback RTC clock source in case
+// How long rtc_setup.cpp waits for the LSE before falling back to the LSI, in loops
 #define FOME_STM32_LSE_WAIT_MAX 1000000

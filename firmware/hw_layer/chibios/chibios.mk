@@ -18,6 +18,9 @@ ifeq ($(PROJECT_CPU),simulator)
   CHIBIOS_REPLACED_CSRC += $(CHIBIOS)/os/hal/ports/simulator/%/hal_lld.c
   ALLCSRC += $(CHIBIOS_OVERRIDES_DIR)/fome_sim_hal_lld.c
 else
+  CHIBIOS_REPLACED_CSRC += $(CHIBIOS)/os/hal/ports/STM32/%/hal_lld.c
+  ALLCSRC += $(CHIBIOS_OVERRIDES_DIR)/fome_stm32_hal_lld.c
+
   # Not in the simulator: it has no perf trace, and its realtime counter doesn't count CPU cycles, so there's nothing
   # to do on lock and unlock
   CHIBIOS_REPLACED_CSRC += $(CHIBIOS)/os/rt/src/chdebug.c
