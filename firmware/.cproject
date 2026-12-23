@@ -32,7 +32,7 @@
 						</toolChain>
 					</folderInfo>
 					<sourceEntries>
-						<entry excluding="ChibiOS/os/hal/ports/SPC5|ChibiOS/os/hal/ports/AVR|ChibiOS/os/hal/ports/LPC|ChibiOS-Contrib/os/hal/ports/TIVA|ChibiOS-Contrib/os/hal/ports/MSP430X|ChibiOS-Contrib/os/hal/ports/NRF5|ChibiOS/testhal|ChibiOS/testex|ChibiOS/demos|ChibiOS-Contrib/testhal|ChibiOS-Contrib/demos" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
+						<entry excluding="ChibiOS/os/hal/ports/SPC5|ChibiOS/os/hal/ports/AVR|ChibiOS/os/hal/ports/LPC|ChibiOS/testhal|ChibiOS/testex|ChibiOS/demos" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
 					</sourceEntries>
 				</configuration>
 			</storageModule>
