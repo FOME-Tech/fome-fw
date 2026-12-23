@@ -20,8 +20,6 @@
 #include "bench_test.h"
 #include "tunerstudio.h"
 #include "sd_file_log.h"
-#include "memstreams.h"
-#include <chprintf.h>
 #include "rusefi_lua.h"
 #include "can_hw.h"
 #include "config_steps.h"
@@ -29,49 +27,6 @@
 
 #define DEFAULT_SIM_RPM 1200
 #define DEFAULT_SNIFFER_THR 2500
-
-static void assertString(const char* actual, const char* expected) {
-	if (strcmp(actual, expected) != 0) {
-		printf("assertString FAILED\n");
-		firmwareError("chprintf test: got %s while %s", actual, expected);
-	}
-}
-
-static void runChprintfTest() {
-	static MemoryStream ts;
-	static char testBuffer[200];
-	msObjectInit(&ts, (uint8_t*)testBuffer, sizeof(testBuffer), 0);
-
-	ts.eos = 0; // reset
-	chprintf((BaseSequentialStream*)&ts, "%.2f - %.2f", NAN, NAN);
-	ts.buffer[ts.eos] = 0;
-	assertString(testBuffer, "NaN - NaN");
-
-	// it's a very, very long and mostly forgotten story how this became our %.2f precision format
-	ts.eos = 0; // reset
-	chprintf((BaseSequentialStream*)&ts, "%.2f/%.4f/%.4f", 0.239f, 239.932, 0.1234);
-	ts.buffer[ts.eos] = 0;
-
-	assertString(testBuffer, "0.23/239.9320/0.1234");
-
-	{
-		LoggingWithStorage testLogging("test");
-		testLogging.appendFloat(1.23, 5);
-		testLogging.appendFloat(1.234, 2);
-		assertString(testLogging.m_buffer, "1.230001.23");
-	}
-
-	{
-		LoggingWithStorage testLogging("test");
-		testLogging.appendFloat(-1.23, 5);
-		assertString(testLogging.m_buffer, "-1.23000");
-	}
-	{
-		LoggingWithStorage testLogging("test");
-		testLogging.appendPrintf("a%.2fb%fc", -1.2, -3.4);
-		assertString(testLogging.m_buffer, "a-1.20b-3.400000095c");
-	}
-}
 
 void rusEfiFunctionalTest(void) {
 	printToConsole("Running rusEfi simulator version:");
@@ -121,8 +76,6 @@ void rusEfiFunctionalTest(void) {
 #if EFI_FILE_LOGGING
 		initSdCardLogger();
 #endif // EFI_FILE_LOGGING
-
-		runChprintfTest();
 
 		initMainLoop();
 

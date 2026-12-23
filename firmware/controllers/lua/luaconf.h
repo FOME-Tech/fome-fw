@@ -345,16 +345,8 @@ float strtof_rusefi(const char*, char**);
 @@ l_sprintf is equivalent to 'snprintf' or 'sprintf' in C89.
 ** (All uses in Lua have only one format item.)
 */
-#if EFI_UNIT_TEST
-// Unit tests use normal snprintf
-#define l_sprintf(s, sz, f, i) snprintf(s, sz, f, i)
-#else
-// Real FW uses ChibiOS chsnprintf implementation
-#include <ch.h>
-#include <hal.h>
-#include "chprintf.h"
-#define l_sprintf(s, sz, f, i) chsnprintf(s, sz, f, i)
-#endif
+#include "fome_snprintf.h"
+#define l_sprintf(s, sz, f, i) fomeSnprintf(s, sz, f, i)
 
 /*
 @@ lua_strx2number converts a hexadecimal numeral to a number.

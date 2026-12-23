@@ -144,7 +144,7 @@ bool warning(ObdCode code, const char* fmt, ...) {
 
 	va_list ap;
 	va_start(ap, fmt);
-	chvsnprintf(warningBuffer, sizeof(warningBuffer), fmt, ap);
+	fomeVsnprintf(warningBuffer, sizeof(warningBuffer), fmt, ap);
 	va_end(ap);
 
 	efiPrintf("WARNING: %s", warningBuffer);
@@ -190,7 +190,7 @@ static void vfirmwareError(ObdCode code, const char* fmt, va_list ap) {
 	getLimpManager()->fatalError();
 	engine->engineState.warnings.addWarningCode(code);
 #ifdef EFI_PRINT_ERRORS_AS_WARNINGS
-	chvsnprintf(warningBuffer, sizeof(warningBuffer), fmt, ap);
+	fomeVsnprintf(warningBuffer, sizeof(warningBuffer), fmt, ap);
 #endif
 	enginePins.errorLedPin.setValue(1);
 	turnAllPinsOff();
@@ -200,17 +200,17 @@ static void vfirmwareError(ObdCode code, const char* fmt, va_list ap) {
 	if (indexOf(fmt, '%') == -1) {
 		/**
 		 * in case of simple error message let's reduce stack usage
-		 * chvsnprintf could cause an overflow if we're already low
+		 * fomeVsnprintf could cause an overflow if we're already low
 		 */
 		strncpy((char*)criticalErrorMessageBuffer, fmt, sizeof(criticalErrorMessageBuffer) - 1);
 		criticalErrorMessageBuffer[sizeof(criticalErrorMessageBuffer) - 1] = 0; // just to be sure
 	} else {
-		chvsnprintf(criticalErrorMessageBuffer, sizeof(criticalErrorMessageBuffer), fmt, ap);
+		fomeVsnprintf(criticalErrorMessageBuffer, sizeof(criticalErrorMessageBuffer), fmt, ap);
 	}
 
 	int errorMessageSize = strlen((char*)criticalErrorMessageBuffer);
 	static char versionBuffer[32];
-	chsnprintf(versionBuffer, sizeof(versionBuffer), " %d@%s", getRusEfiVersion(), FIRMWARE_ID);
+	fomeSnprintf(versionBuffer, sizeof(versionBuffer), " %d@%s", getRusEfiVersion(), FIRMWARE_ID);
 
 	if (errorMessageSize + strlen(versionBuffer) < sizeof(criticalErrorMessageBuffer)) {
 		strcpy((char*)(criticalErrorMessageBuffer) + errorMessageSize, versionBuffer);

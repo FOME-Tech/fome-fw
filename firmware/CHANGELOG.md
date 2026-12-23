@@ -41,6 +41,7 @@ or
  - Closed loop boost corrections larger than about 63% no longer wrap around to the opposite direction. This could only happen with "Min adjustment" or "Max adjustment" set beyond that, and could add wastegate duty during a large overboost.
  - DFCO no longer cuts fuel while after-start enrichment is still active #820
  - Ignition coils are no longer sometimes left charging for a whole engine cycle or more when the engine speeds up suddenly between trigger teeth. This mostly affected cranking, and trigger wheels with few teeth.
+ - Numbers in console, warning and error messages are now rounded correctly. Previously the extra digits were cut off, so 2.3 could show as 2.2, and some whole numbers such as RPM showed nine decimals.
 
 ## December 2026 Release
 

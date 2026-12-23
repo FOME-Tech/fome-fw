@@ -15,7 +15,6 @@
  */
 
 #include "pch.h"
-#include "chprintf.h"
 #include "rusEfiFunctionalTest.h"
 #include "flash_int.h"
 

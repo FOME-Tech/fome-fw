@@ -199,7 +199,7 @@ void efiPrintfInternal(const char* format, ...) {
 	// Write the formatted string to the output buffer
 	va_list ap;
 	va_start(ap, format);
-	size_t len = chvsnprintf(lineBuffer->buffer, sizeof(lineBuffer->buffer), format, ap);
+	size_t len = fomeVsnprintf(lineBuffer->buffer, sizeof(lineBuffer->buffer), format, ap);
 	va_end(ap);
 
 	// Ensure that the string is comma-terminated in case it overflowed

@@ -104,7 +104,6 @@
 #include "hardware.h"
 
 #include "rusefi.h"
-#include "memstreams.h"
 
 #include "eficonsole.h"
 #include "status_loop.h"

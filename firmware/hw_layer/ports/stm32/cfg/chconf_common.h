@@ -8,8 +8,6 @@
 #ifndef CONFIG_CHCONF_COMMON_H_
 #define CONFIG_CHCONF_COMMON_H_
 
-#define CHPRINTF_USE_FLOAT          	TRUE
-
 #ifdef __cplusplus
 extern "C"
 {
