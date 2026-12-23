@@ -11,6 +11,8 @@ CHIBIOS_OVERRIDES_DIR = $(PROJECT_DIR)/hw_layer/chibios
 
 # So that wrappers can include sources by their path within ChibiOS, like "rt/src/chdebug.c"
 ALLINC += $(CHIBIOS)/os
+# For fome_hal_spi.h
+ALLINC += $(CHIBIOS_OVERRIDES_DIR)
 
 ifeq ($(PROJECT_CPU),simulator)
   CHIBIOS_REPLACED_CSRC += $(CHIBIOS)/os/hal/ports/simulator/%/hal_lld.c
@@ -20,4 +22,7 @@ else
   # to do on lock and unlock
   CHIBIOS_REPLACED_CSRC += $(CHIBIOS)/os/rt/src/chdebug.c
   ALLCSRC += $(CHIBIOS_OVERRIDES_DIR)/fome_chdebug.c
+
+  CHIBIOS_REPLACED_CSRC += $(CHIBIOS)/os/hal/src/hal_spi.c
+  ALLCSRC += $(CHIBIOS_OVERRIDES_DIR)/fome_hal_spi.c
 endif

@@ -6,6 +6,7 @@
 #include "hal.h"
 
 #include "digital_input_exti.h"
+#include "fome_hal_spi.h"
 
 #include "bus_wrapper/include/nm_bus_wrapper.h"
 
@@ -103,47 +104,9 @@ sint8 nm_bus_init(void*) {
 	return M2M_SUCCESS;
 }
 
-static void resetSpiDevice(SPIDriver* spi) {
-#if STM32_SPI_USE_SPI1
-	if (spi == &SPID1) {
-		rccResetSPI1();
-	}
-#endif // STM32_SPI_USE_SPI1
-
-#if STM32_SPI_USE_SPI2
-	if (spi == &SPID2) {
-		rccResetSPI2();
-	}
-#endif // STM32_SPI_USE_SPI2
-
-#if STM32_SPI_USE_SPI3
-	if (spi == &SPID3) {
-		rccResetSPI3();
-	}
-#endif // STM32_SPI_USE_SPI3
-
-#if STM32_SPI_USE_SPI4
-	if (spi == &SPID4) {
-		rccResetSPI4();
-	}
-#endif // STM32_SPI_USE_SPI4
-
-#if STM32_SPI_USE_SPI5
-	if (spi == &SPID5) {
-		rccResetSPI5();
-	}
-#endif // STM32_SPI_USE_SPI5
-
-#if STM32_SPI_USE_SPI6
-	if (spi == &SPID6) {
-		rccResetSPI6();
-	}
-#endif // STM32_SPI_USE_SPI6
-}
-
 sint8 nm_bus_deinit() {
 	spiStop(wifiSpi);
-	resetSpiDevice(wifiSpi);
+	fomeSpiReset(wifiSpi);
 
 	efiSetPadUnused(getWifiCsPin());
 	efiSetPadUnused(getWifiResetPin());
@@ -161,49 +124,22 @@ sint8 nm_bus_speed(uint8 /*level*/) {
 sint8 nm_spi_rw(uint8* pu8Mosi, uint8* pu8Miso, uint16 u16Sz) {
 	ScopePerf perf(PE::WifiSpi);
 
-	if (u16Sz < 16) {
-		spiSelectI(wifiSpi);
+	spiSelectI(wifiSpi);
 
-		for (size_t i = 0; i < u16Sz; i++) {
-			uint8 tx = pu8Mosi ? pu8Mosi[i] : 0;
+	// The chip's reference driver sends zeros while it waits for a response, but spiReceive() sends 0xFF
+	static const uint8 zeros[16] = {};
 
-			uint8 rx = spiPolledExchange(wifiSpi, tx);
-
-			if (pu8Miso) {
-				pu8Miso[i] = rx;
-			}
-		}
+	if (pu8Mosi && pu8Miso) {
+		spiExchange(wifiSpi, u16Sz, pu8Mosi, pu8Miso);
+	} else if (pu8Miso && u16Sz <= sizeof(zeros)) {
+		spiExchange(wifiSpi, u16Sz, zeros, pu8Miso);
+	} else if (pu8Mosi) {
+		spiSend(wifiSpi, u16Sz, pu8Mosi);
+	} else if (pu8Miso) {
+		spiReceive(wifiSpi, u16Sz, pu8Miso);
 	} else {
-		// #if CORTEX_MODEL == 7
-		// if (pu8Mosi) {
-		// 	SCB_CleanDCache_by_Addr((uint32_t*)pu8Mosi, u16Sz);
-		// }
-		// #endif
-
-#ifdef STM32H7XX
-		/* workaround for silicon errata */
-		/* see https://github.com/rusefi/rusefi/issues/2395 */
-		resetSpiDevice(wifiSpi);
-		spiStart(wifiSpi, &wifi_spicfg);
-#endif
-
-		spiSelectI(wifiSpi);
-		if (pu8Mosi && pu8Miso) {
-			spiExchange(wifiSpi, u16Sz, pu8Mosi, pu8Miso);
-		} else if (pu8Mosi) {
-			spiSend(wifiSpi, u16Sz, pu8Mosi);
-		} else if (pu8Miso) {
-			spiReceive(wifiSpi, u16Sz, pu8Miso);
-		} else {
-			// Neither MISO nor MOSI???
-			osalSysHalt("wifi neither mosi nor miso");
-		}
-
-		// #if CORTEX_MODEL == 7
-		// if (pu8Miso) {
-		// 	SCB_InvalidateDCache_by_Addr((uint32_t*)pu8Miso, u16Sz);
-		// }
-		// #endif
+		// Neither MISO nor MOSI???
+		osalSysHalt("wifi neither mosi nor miso");
 	}
 
 	spiUnselectI(wifiSpi);
