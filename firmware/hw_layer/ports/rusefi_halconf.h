@@ -4,6 +4,10 @@
 #include "rusefi_generated.h"
 #include "thread_priority.h"
 
+// What ChibiOS 21.11 (HAL 9.1) needs in addition to each halconf.h. 20.3 ignores these.
+#define _CHIBIOS_HAL_CONF_VER_9_1_
+#define HAL_USE_SAFETY FALSE
+
 /*===========================================================================*/
 /* Conditional EFI feature settings                                          */
 /*===========================================================================*/
@@ -70,6 +74,10 @@
 
 // MMC SPI
 #define MMC_NICE_WAITING TRUE
+// ChibiOS 21.11 only: how long to let the card be busy, the same as what FOME's patch to 20.3 does
+#define MMC_IDLE_TIMEOUT_MS 3000
+// ChibiOS 21.11 only: mmc_card_attach.cpp already holds the SPI bus for as long as the card is connected
+#define MMC_USE_MUTUAL_EXCLUSION FALSE
 
 // PAL
 #define PAL_USE_CALLBACKS TRUE

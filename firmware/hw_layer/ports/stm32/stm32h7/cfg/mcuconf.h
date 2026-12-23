@@ -63,6 +63,11 @@
 #ifndef STM32_NOCACHE_SRAM3
 #define STM32_NOCACHE_SRAM3                 TRUE
 #endif // STM32_NOCACHE_SRAM3
+// ChibiOS 21.11 ignores the two above, and leaves everything cached unless told otherwise. This is the same region as
+// STM32_NOCACHE_SRAM3 gives on 20.3: NO_CACHE variables are there, so DMA to them is corrupted if it's cached.
+#define STM32_NOCACHE_ENABLE                STM32_NOCACHE_SRAM3
+#define STM32_NOCACHE_RBAR                  0x30040000U
+#define STM32_NOCACHE_RASR                  MPU_RASR_SIZE_16K
 
 /*
  * PWR system settings.
@@ -251,6 +256,8 @@
 #endif /* STM32_ADC_USE_ADC3 */
 
 #define STM32_ADC_ADC12_DMA_STREAM          STM32_DMA_STREAM_ID_ANY
+// ChibiOS 21.11 only, 20.3 always uses BDMA. The normal DMA would write 32 bit samples, see stm32_adc_v4.cpp
+#define STM32_ADC_ADC3_USE_BDMA             TRUE
 #define STM32_ADC_ADC3_BDMA_STREAM          STM32_BDMA_STREAM_ID_ANY
 #define STM32_ADC_ADC12_DMA_PRIORITY        2
 #define STM32_ADC_ADC3_DMA_PRIORITY         2
