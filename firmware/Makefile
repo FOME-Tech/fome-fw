@@ -265,9 +265,6 @@ ASMXSRC = $(ALLXASMSRC) \
   $(RUSEFIASM) \
   $(PROJECT_DIR)/hw_layer/main_hardfault_asm.S
 
-#
-# WARNING! order of variables is important here - for instance hw layer ports own folders should go before default folders
-#
 INCDIR = \
   $(PCH_DIR) \
   $(BOARDINC) \

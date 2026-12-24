@@ -9,9 +9,7 @@ SRCPATHS += $(PCH_DIR)
 # GCC looks for pch.h.gch, then pch.h, in one include directory after another. The first match wins, so this must
 # be ahead of PCH_DIR. Having found one there, it won't go on to PCH_DIR if it can't use it, which is the case when a
 # file includes pch.h twice, so there has to be a pch.h next to it.
-#
-# This starts again from the original list because ChibiOS 21.11's rules.mk sorts IINCDIR, and the order matters.
-IINCDIR := -I$(PCHBUILDDIR) $(patsubst %,-I%,$(INCDIR) $(DINCDIR) $(UINCDIR))
+IINCDIR := -I$(PCHBUILDDIR) $(IINCDIR)
 
 # Compile precompiled header file(s) as a cpp file, but output to .h.gch file
 $(PCHOBJ) : $(PCHBUILDDIR)/%.h.gch : %.h Makefile
