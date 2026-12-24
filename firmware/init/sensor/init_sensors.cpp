@@ -111,9 +111,15 @@ static void initSensorCli() {
 			return;
 		}
 
-		float value = atoff(valueStr);
+		auto value = atoff(valueStr);
 
-		Sensor::setMockValue(type, value);
+		if (!value) {
+			efiPrintf("Invalid sensor value specified: %s", valueStr);
+			failConsoleCommand();
+			return;
+		}
+
+		Sensor::setMockValue(type, value.Value);
 	});
 
 	addConsoleAction("reset_sensor_mocks", Sensor::resetAllMocks);

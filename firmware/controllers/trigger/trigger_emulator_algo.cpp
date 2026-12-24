@@ -123,8 +123,6 @@ static bool hasStimPins = false;
 
 static bool hasInitTriggerEmulator = false;
 
-#if !EFI_UNIT_TEST
-
 static void emulatorApplyPinState(int stateIndex, PwmConfig* state) /* pwm_gen_callback */ {
 	if (engine->triggerCentral.directSelfStimulation) {
 		/**
@@ -176,8 +174,6 @@ void disableTriggerStimulator() {
 void initTriggerEmulator() {
 	addConsoleActionI(CMD_RPM, setTriggerEmulatorRPM);
 }
-
-#endif /* EFI_UNIT_TEST */
 
 void startTriggerEmulator(bool isStartup) {
 	hasStimPins = false;

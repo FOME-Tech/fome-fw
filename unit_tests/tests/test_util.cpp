@@ -17,6 +17,8 @@
 #include "cli_registry.h"
 
 #include "big_buffer.h"
+#include "init.h"
+#include "settings.h"
 
 TEST(util, testitoa) {
 	char buffer[12];
@@ -385,23 +387,80 @@ TEST(misc, testMisc) {
 	// we need a mutable array here
 	ASSERT_TRUE(strEqual("ab", efiTrim(buff)));
 
-	{
-		float v = atoff("1.0");
-		EXPECT_EQ(1.0, v);
-	}
-
-	{
-		float v = atoff("nan");
-		EXPECT_TRUE(std::isnan(v));
-	}
-
-	{
-		float v = atoff("N");
-		EXPECT_TRUE(std::isnan(v));
-	}
-
 	//	ASSERT_EQ(true, strEqual("spa3", getPinName(SPARKOUT_3_OUTPUT)));
 	//	ASSERT_EQ(SPARKOUT_12_OUTPUT, getPinByName("spa12"));
+}
+
+TEST(misc, atoff) {
+	const std::pair<const char*, float> good[] = {
+			{"1.0", 1},
+			{"0", 0},
+			{"239", 239},
+			{"-3", -3},
+			{"+3", 3},
+			{"1.5", 1.5f},
+			{"14.7", 14.7f},
+			{"0.05", 0.05f},
+			{"00003.0", 3},
+			{"5.", 5},
+			{".5", 0.5f},
+			// The sign applies to the decimal part too
+			{"-1.5", -1.5f},
+			{"-0.5", -0.5f},
+			{"-.5", -0.5f},
+	};
+	for (const auto& [str, expected] : good) {
+		auto v = atoff(str);
+		EXPECT_TRUE(v.Valid) << str;
+		EXPECT_FLOAT_EQ(expected, v.value_or(-999)) << str;
+	}
+
+	for (auto str : {"", "-", ".", "-.", "nan", "N", "inf", "abc", "12abc", "1O", "1.2.3", "1.-5", "--1", "1e3", "1,5"}) {
+		EXPECT_FALSE(atoff(str).Valid) << str;
+	}
+
+	// Doesn't fit in a float
+	EXPECT_FALSE(atoff(std::string(50, '9').c_str()).Valid);
+}
+
+static bool runConsoleCommand(const char* command) {
+	char line[100];
+	strcpy(line, command);
+	return handleConsoleLine(line);
+}
+
+TEST(misc, consoleRejectsBadFloat) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	resetConsoleActions();
+	initSettings();
+
+	EXPECT_TRUE(runConsoleCommand("set cranking_timing_angle -1.5"));
+	EXPECT_FLOAT_EQ(-1.5f, engineConfiguration->crankingTimingAngle);
+	EXPECT_TRUE(runConsoleCommand("set cranking_dwell 2.5"));
+	EXPECT_FLOAT_EQ(2.5f, engineConfiguration->ignitionDwellForCrankingMs);
+
+	// Reported as failed, and the setting is left alone
+	EXPECT_FALSE(runConsoleCommand("set cranking_timing_angle nan"));
+	EXPECT_FALSE(runConsoleCommand("set cranking_timing_angle 1O"));
+	EXPECT_FLOAT_EQ(-1.5f, engineConfiguration->crankingTimingAngle);
+	EXPECT_FALSE(runConsoleCommand("set cranking_dwell none"));
+	EXPECT_FLOAT_EQ(2.5f, engineConfiguration->ignitionDwellForCrankingMs);
+
+	resetConsoleActions();
+}
+
+TEST(misc, sensorMockRejectsBadFloat) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	resetConsoleActions();
+	initFixedSensors();
+
+	EXPECT_TRUE(runConsoleCommand("set_sensor_mock clt -10.5"));
+	EXPECT_FLOAT_EQ(-10.5f, Sensor::getOrZero(SensorType::Clt));
+
+	EXPECT_FALSE(runConsoleCommand("set_sensor_mock clt nan"));
+	EXPECT_FLOAT_EQ(-10.5f, Sensor::getOrZero(SensorType::Clt));
+
+	resetConsoleActions();
 }
 
 int getRusEfiVersion() {

@@ -51,8 +51,6 @@ int indexOf(const char* string, char c) {
 	return -1;
 }
 
-static char todofixthismesswithcopy[100];
-
 static char* ltoa_internal(char* p, uint32_t num, unsigned radix) {
 	constexpr int bufferLength = 10;
 
@@ -134,55 +132,40 @@ int efiPow10(int param) {
 	return 10 * efiPow10(10 - 1);
 }
 
-/**
- * string to float. NaN input is supported
- *
- * @return NAN in case of invalid string
- * todo: explicit value for error code? probably not, NaN is only returned in case of an error
- */
-float atoff(const char* param) {
-	uint32_t totallen = strlen(param);
-	if (totallen > sizeof(todofixthismesswithcopy) - 1) {
-		return (float)NAN;
-	}
-	strcpy(todofixthismesswithcopy, param);
-	char* string = todofixthismesswithcopy;
-	if (indexOf(string, 'n') != -1 || indexOf(string, 'N') != -1) {
-#if !EFI_SIMULATOR
-		efiPrintf("NAN from [%s]", string);
-#endif
-		return (float)NAN;
+expected<float> atoff(const char* str) {
+	bool isNegative = *str == '-';
+	if (*str == '-' || *str == '+') {
+		str++;
 	}
 
-	// todo: is there a standard function?
-	// unit-tested by 'testMisc()'
-	int dotIndex = indexOf(string, '.');
-	if (dotIndex == -1) {
-		// just an integer
-		int result = atoi(string);
-		if (absI(result) == ATOI_ERROR_CODE) {
-			return (float)NAN;
+	float digits = 0;
+	float divider = 1;
+	bool hasDigits = false;
+	bool afterDecimalPoint = false;
+
+	for (; *str != '\0'; str++) {
+		if (*str >= '0' && *str <= '9') {
+			digits = 10 * digits + (*str - '0');
+			hasDigits = true;
+
+			if (afterDecimalPoint) {
+				divider *= 10;
+			}
+		} else if (*str == '.' && !afterDecimalPoint) {
+			afterDecimalPoint = true;
+		} else {
+			return unexpected;
 		}
-		return (float)result;
 	}
-	// todo: this needs to be fixed
-	string[dotIndex] = 0;
-	int integerPart = atoi(string);
-	if (absI(integerPart) == ATOI_ERROR_CODE) {
-		return (float)NAN;
+
+	float result = digits / divider;
+
+	// Far too many digits overflow
+	if (!hasDigits || !std::isfinite(result)) {
+		return unexpected;
 	}
-	string += (dotIndex + 1);
-	int decimalLen = strlen(string);
-	int decimal = atoi(string);
-	if (absI(decimal) == ATOI_ERROR_CODE) {
-		return (float)NAN;
-	}
-	float divider = 1.0;
-	// todo: reuse 'pow10' function which we have anyway
-	for (int i = 0; i < decimalLen; i++) {
-		divider = divider * 10.0;
-	}
-	return integerPart + decimal / divider;
+
+	return isNegative ? -result : result;
 }
 
 bool strEqualCaseInsensitive(const char* str1, const char* str2) {
