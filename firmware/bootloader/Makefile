@@ -18,7 +18,7 @@ DDEFS += -DHAL_USE_EXT=FALSE -DHAL_USE_ICU=FALSE -DHAL_USE_PWM=FALSE -DEF_LUA=FA
 #disable ChibiOS flash driver and prevent header from include
 DDEFS += -DHAL_USE_FLASH=FALSE
 
-DDEFS += -DEFI_USB_SERIAL=TRUE -DHAL_USE_USB_MSD=FALSE
+DDEFS += -DEFI_USB_SERIAL=TRUE -DEFI_USB_MASS_STORAGE=FALSE
 # Bootloader stays on SDU (openblt_usb.cpp uses chnRead/Write via SDU1).
 DDEFS += -DEFI_USB_SERIAL_DIRECT=FALSE
 # disable CAN
@@ -120,11 +120,9 @@ GENERATED_DIR = $(PROJECT_DIR)/generated
 # Configure precompiled header
 PCH_DIR = $(PROJECT_DIR)/pch
 PCHSRC = $(PCH_DIR)/pch.h
-PCHSUB = bootloader
 
 # Imported source files and paths
 CHIBIOS = $(PROJECT_DIR)/ext/ChibiOS
-CHIBIOS_CONTRIB = $(PROJECT_DIR)/ext/ChibiOS-Contrib
 
 # Configure libfirmware Paths/Includes
 RUSEFI_LIB = $(PROJECT_DIR)/ext/libfirmware
@@ -144,12 +142,18 @@ include $(CHIBIOS)/os/license/license.mk
 # Startup files.
 include $(CHIBIOS)/os/common/startup/ARMCMx/compilers/GCC/mk/$(CPU_STARTUP)
 # HAL-OSAL files (optional).
-include $(CHIBIOS_CONTRIB)/os/hal/hal.mk
+include $(CHIBIOS)/os/hal/hal.mk
 include $(CPU_PLATFORM)
 include $(CHIBIOS)/os/hal/osal/rt-nil/osal.mk
 # RTOS files (optional).
 include $(CHIBIOS)/os/rt/rt.mk
-include $(CHIBIOS)/os/common/ports/ARMCMx/compilers/GCC/mk/port_v7m.mk
+# ChibiOS 21.11 moved the port, and moved syscalls.c out of chcpp.mk. Only the ARMCMx path exists in 20.3.
+ifneq ($(wildcard $(CHIBIOS)/os/common/ports/ARMv7-M),)
+  include $(CHIBIOS)/os/common/ports/ARMv7-M/compilers/GCC/mk/port.mk
+  include $(CHIBIOS)/os/various/newlib_bindings/newlib.mk
+else
+  include $(CHIBIOS)/os/common/ports/ARMCMx/compilers/GCC/mk/port_v7m.mk
+endif
 include $(CHIBIOS)/os/various/cpp_wrappers/chcpp.mk
 # FOME's replacements for some of the above
 include $(PROJECT_DIR)/hw_layer/chibios/chibios.mk
@@ -373,6 +377,6 @@ include $(PROJECT_DIR)/controllers/modules/modules_header_gen.mk
 
 $(info MODULES_INC:   $(MODULES_INC))
 
-.PHONY: CLEAN_RULE_HOOK CLEAN_PCH_HOOK CLEAN_BUNDLE_HOOK
+.PHONY: CLEAN_RULE_HOOK CLEAN_BUNDLE_HOOK
 
-CLEAN_RULE_HOOK: CLEAN_PCH_HOOK CLEAN_GENERATED_HOOK
+CLEAN_RULE_HOOK: CLEAN_GENERATED_HOOK

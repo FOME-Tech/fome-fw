@@ -17,7 +17,6 @@ fi
 
 BOARD_DIR=$1
 SHORT_BOARDNAME=$2
-STAMP_FILE=${3:-}
 INI="fome_${SHORT_BOARDNAME}.ini"
 
 echo "BOARD_DIR=${BOARD_DIR} SHORT_BOARDNAME=${SHORT_BOARDNAME}"
@@ -67,13 +66,14 @@ java \
 	-enumInputFile controllers/algo/rusefi_hw_enums.h \
 	-c_defines        generated/rusefi_generated.h \
 	-c_destination    generated/engine_configuration_generated_structures.h \
-	-makefileDep      .dep/fome_generated.d \
-	${STAMP_FILE:+-stampFile "$STAMP_FILE"}
+	-makefileDep      .dep/generated_config_outputs.mk
 
 
 [ $? -eq 0 ] || { echo "ERROR generating TunerStudio config for ${BOARD_DIR}"; exit 1; }
 
 hw_layer/mass_storage/create_ini_image.sh ./tunerstudio/generated/${INI} ./generated/ramdisk_image.h 1088 ${SHORT_BOARDNAME} ${BOARD_SPECIFIC_URL}
+# ConfigDefinition doesn't know about this one
+echo "CONFIG_GENERATED_FILES += generated/ramdisk_image.h" >> .dep/generated_config_outputs.mk
 
 echo "Happy ${SHORT_BOARDNAME}!"
 exit 0

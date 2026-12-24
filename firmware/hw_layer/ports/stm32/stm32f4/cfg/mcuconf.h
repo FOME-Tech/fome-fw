@@ -32,14 +32,11 @@
  */
 
 #define STM32F4xx_MCUCONF
+#define STM32F429_MCUCONF
 #define STM32F405_MCUCONF
 #define STM32F415_MCUCONF
 #define STM32F407_MCUCONF
 #define STM32F417_MCUCONF
-
-// Allows LSE init to timeout and configure fallback RTC clock source in case
-#define RUSEFI_STM32_LSE_WAIT_MAX           1000000
-#define RUSEFI_STM32_LSE_WAIT_MAX_RTCSEL    STM32_RTCSEL_LSI
 
 /*
  * HAL driver system settings.
@@ -51,7 +48,7 @@
 #ifndef STM32_HSE_ENABLED
     #define STM32_HSE_ENABLED               TRUE
 #endif
-// see RUSEFI_STM32_LSE_WAIT_MAX
+// The LSE and RTC clock source are set up by rtc_setup.cpp, not ChibiOS: see fome_stm32_hal_lld.c
 #define STM32_LSE_ENABLED                   TRUE
 #define STM32_CLOCK48_REQUIRED              TRUE
 #define STM32_SW                            STM32_SW_PLL
@@ -63,7 +60,7 @@
 #define STM32_HPRE                          STM32_HPRE_DIV1
 #define STM32_PPRE1                         STM32_PPRE1_DIV4
 #define STM32_PPRE2                         STM32_PPRE2_DIV2
-// see RUSEFI_STM32_LSE_WAIT_MAX_RTCSEL
+// If the LSE doesn't start, rtc_setup.cpp uses the LSI instead
 #define STM32_RTCSEL                        STM32_RTCSEL_LSE
 #ifndef STM32_RTCPRE_VALUE
 #define STM32_RTCPRE_VALUE                  8
@@ -78,22 +75,6 @@
 #define STM32_PVD_ENABLE                    FALSE
 #define STM32_PLS                           STM32_PLS_LEV0
 #define STM32_BKPRAM_ENABLE                 TRUE
-
-/*
- * GPT driver system settings.
- */
-#define STM32_GPT_TIM1_IRQ_PRIORITY         7
-#define STM32_GPT_TIM2_IRQ_PRIORITY         7
-#define STM32_GPT_TIM3_IRQ_PRIORITY         7
-#define STM32_GPT_TIM4_IRQ_PRIORITY         7
-#define STM32_GPT_TIM5_IRQ_PRIORITY         7
-// GPT TIM6 is in mcuconf_common_f4_f7.h
-#define STM32_GPT_TIM7_IRQ_PRIORITY         7
-#define STM32_GPT_TIM8_IRQ_PRIORITY         7
-#define STM32_GPT_TIM9_IRQ_PRIORITY         7
-#define STM32_GPT_TIM11_IRQ_PRIORITY        7
-#define STM32_GPT_TIM12_IRQ_PRIORITY        7
-#define STM32_GPT_TIM14_IRQ_PRIORITY        7
 
 /*
  * SDC driver system settings.

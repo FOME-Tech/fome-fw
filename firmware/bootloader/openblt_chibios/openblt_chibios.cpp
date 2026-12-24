@@ -16,12 +16,17 @@ void TimerUpdate() {}
 
 void DoWifiDisconnect();
 
-extern "C" void __core_init() {
-	// This overrides the built-in __core_init() function
+extern "C" void __cpu_init() {
+	// This overrides the built-in __cpu_init() function
 	// We do this to avoid enabling the D/I caches, which
 	// we'll immediately have to turn back off when jumping
 	// to the main firmware (which will then enable them itself)
 }
+
+#if CH_KERNEL_MAJOR < 7
+// The same function's name before ChibiOS 21.11
+extern "C" void __core_init() {}
+#endif
 
 void AssertFailure(blt_char* file, blt_int32u line) {
 	/* hang the software so that it requires a hard reset */

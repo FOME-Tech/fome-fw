@@ -21,6 +21,11 @@ void initMpu();
 uint8_t* bigBuffer();
 uint8_t* sdCardBlockBuffer();
 
+#ifdef EFI_SDC_DEVICE
+// For ChibiOS's SDC driver to use internally, see mmc_card_attach.cpp
+uint8_t* sdcDriverBuffer();
+#endif
+
 #if EFI_FILE_LOGGING
 FATFS* fs();
 FIL* logFileFd();

@@ -11,6 +11,7 @@
 #include "smart_gpio.h"
 #include "hardware.h"
 #include "mpu_util.h"
+#include "fome_hal_spi.h"
 #include "gpio_ext.h"
 #include "drivers/gpio/tle6240.h"
 #include "drivers/gpio/mc33972.h"
@@ -44,7 +45,7 @@ struct tle6240_config tle6240 = {
 		.spi_bus = NULL,
 		.spi_config =
 				{.circular = false,
-				 .end_cb = NULL,
+				 SPI_CONFIG_NO_CALLBACKS,
 				 .ssport = NULL,
 				 .sspad = 0,
 				 .cr1 = SPI_CR1_16BIT_MODE | SPI_CR1_SSM | SPI_CR1_SSI |
@@ -65,7 +66,7 @@ struct mc33972_config mc33972 = {
 		.spi_bus = NULL,
 		.spi_config =
 				{.circular = false,
-				 .end_cb = NULL,
+				 SPI_CONFIG_NO_CALLBACKS,
 				 .ssport = NULL,
 				 .sspad = 0,
 				 .cr1 = SPI_CR1_8BIT_MODE | SPI_CR1_SSM | SPI_CR1_SSI |
@@ -85,7 +86,7 @@ struct tle8888_config tle8888_cfg = {
 		.spi_bus = NULL,
 		.spi_config =
 				{.circular = false,
-				 .end_cb = NULL,
+				 SPI_CONFIG_NO_CALLBACKS,
 				 .ssport = NULL,
 				 .sspad = 0,
 				 .cr1 = SPI_CR1_16BIT_MODE | SPI_CR1_SSM | SPI_CR1_SSI | SPI_CR1_LSBFIRST | // LSB first
@@ -131,7 +132,7 @@ struct drv8860_config drv8860 = {
 		.spi_bus = NULL,
 		.spi_config =
 				{.circular = false,
-				 .end_cb = NULL,
+				 SPI_CONFIG_NO_CALLBACKS,
 				 .ssport = NULL,
 				 .sspad = 0,
 				 .cr1 = SPI_CR1_16BIT_MODE | SPI_CR1_SSM | SPI_CR1_SSI |

@@ -152,7 +152,6 @@ void initMax31855() {
 		return;
 	}
 
-	spiConfig.end_cb = nullptr;
 	spiConfig.ssport = nullptr;
 	spiConfig.sspad = 0;
 #ifdef STM32H7XX

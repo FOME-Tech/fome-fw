@@ -48,7 +48,7 @@ static constexpr PWMConfig timerConfig = {
 				 {PWM_OUTPUT_DISABLED, nullptr},
 				 {PWM_OUTPUT_DISABLED, nullptr}},
 		.cr2 = 0,
-#if STM32_PWM_USE_ADVANCED
+#if STM32_PWM_USE_ADVANCED || CH_HAL_MAJOR >= 9
 		.bdtr = 0,
 #endif
 		.dier = 0};

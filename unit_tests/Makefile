@@ -29,6 +29,7 @@ include $(PROJECT_DIR)/rusefi.mk
 CSRC += $(ALLCSRC) \
 	$(RUSEFI_LIB_C) \
 	$(HW_LAYER_DRIVERS_CORE) \
+	$(PROJECT_DIR)/hw_layer/mass_storage/lib_scsi/lib_scsi.c \
 	$(TEST_SRC_C)
 
 # C++ sources that can be compiled in ARM or THUMB mode depending on the global

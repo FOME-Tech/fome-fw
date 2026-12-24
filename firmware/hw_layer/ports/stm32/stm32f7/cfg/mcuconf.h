@@ -59,10 +59,6 @@
 
 #define STM32F7xx_MCUCONF
 
-// Allows LSE init to timeout and configure fallback RTC clock source in case
-#define RUSEFI_STM32_LSE_WAIT_MAX           1000000
-#define RUSEFI_STM32_LSE_WAIT_MAX_RTCSEL    STM32_RTCSEL_LSI
-
 /*
  * HAL driver system settings.
  */
@@ -73,7 +69,7 @@
 #define STM32_HSI_ENABLED                   TRUE
 #define STM32_LSI_ENABLED                   TRUE
 #define STM32_HSE_ENABLED                   TRUE
-// see RUSEFI_STM32_LSE_WAIT_MAX
+// The LSE and RTC clock source are set up by rtc_setup.cpp, not ChibiOS: see fome_stm32_hal_lld.c
 #define STM32_LSE_ENABLED                   TRUE
 #define STM32_CLOCK48_REQUIRED              TRUE
 #define STM32_SW                            STM32_SW_PLL
@@ -85,7 +81,7 @@
 #define STM32_HPRE                          STM32_HPRE_DIV1
 #define STM32_PPRE1                         STM32_PPRE1_DIV4
 #define STM32_PPRE2                         STM32_PPRE2_DIV2
-// see RUSEFI_STM32_LSE_WAIT_MAX_RTCSEL
+// If the LSE doesn't start, rtc_setup.cpp uses the LSI instead
 #define STM32_RTCSEL                        STM32_RTCSEL_LSE
 #define STM32_RTCPRE_VALUE                  8
 #define STM32_MCO1SEL                       STM32_MCO1SEL_HSI
@@ -124,27 +120,14 @@
 #define STM32_CK48MSEL                      STM32_CK48MSEL_PLL
 #define STM32_SDMMCSEL                      STM32_SDMMCSEL_PLL48CLK
 
-// ChibiOS puts this on MPU region 7, see hw_layer/ports/stm32/mpu_regions.h
+// Region numbers for every chip: hw_layer/ports/stm32/mpu_regions.h
 #ifndef STM32_SRAM2_NOCACHE
 #define STM32_SRAM2_NOCACHE                 TRUE
 #endif
-
-/*
- * GPT driver system settings.
- */
-#define STM32_IRQ_TIM1_BRK_TIM9_PRIORITY    7
-#define STM32_IRQ_TIM1_UP_TIM10_PRIORITY    7
-#define STM32_IRQ_TIM1_TRGCO_TIM11_PRIORITY 7
-#define STM32_IRQ_TIM1_CC_PRIORITY          7
-#define STM32_IRQ_TIM2_PRIORITY             7
-#define STM32_IRQ_TIM3_PRIORITY             7
-#define STM32_IRQ_TIM4_PRIORITY             7
-// TIM5/6 are in mcuconf_common_f4_f7.h
-#define STM32_IRQ_TIM7_PRIORITY             7
-#define STM32_IRQ_TIM8_BRK_TIM12_PRIORITY   7
-#define STM32_IRQ_TIM8_UP_TIM13_PRIORITY    7
-#define STM32_IRQ_TIM8_TRGCO_TIM14_PRIORITY 7
-#define STM32_IRQ_TIM8_CC_PRIORITY          7
+// ChibiOS 21.11's names for the same thing. It ignores the one above, and leaves everything cached unless told otherwise.
+#define STM32_NOCACHE_ENABLE                STM32_SRAM2_NOCACHE
+#define STM32_NOCACHE_RBAR                  SRAM2_BASE
+#define STM32_NOCACHE_RASR                  MPU_RASR_SIZE_16K
 
 /*
  * SDC driver system settings.

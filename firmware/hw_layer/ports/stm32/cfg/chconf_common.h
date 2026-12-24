@@ -75,6 +75,26 @@ extern "C" {
 #endif
 #endif /* _FROM_ASM_ */
 
+/*
+ * ChibiOS 21.11 (RT 7) renamed its main instance from ch to ch0. The version isn't defined when this is included
+ * from anything but ch.h, but then nothing uses ch0 either.
+ */
+#if defined(CH_KERNEL_MAJOR) && CH_KERNEL_MAJOR < 7
+#define ch0 ch
+#endif
+
+/*
+ * What ChibiOS 21.11 (RT 7) needs in addition to each chconf.h. 20.3 ignores all of this.
+ */
+#define _CHIBIOS_RT_CONF_VER_7_0_
+#define CH_CFG_SMP_MODE                     FALSE
+#define CH_CFG_USE_TIMESTAMP                FALSE
+#define CH_CFG_OS_INSTANCE_EXTRA_FIELDS
+// chSysInit() ends with an unlock that has no matching lock, so without this the unlock hook would measure from 0 and
+// leave a huge maxLockedDuration
+#define CH_CFG_OS_INSTANCE_INIT_HOOK(oip) { lastLockTime = (uint32_t)port_rt_get_counter_value(); }
+#define CH_CFG_RUNTIME_FAULTS_HOOK(mask) {}
+
 /*===========================================================================*/
 /**
  * @name Kernel hooks
@@ -153,7 +173,7 @@ extern "C" {
  * declared as a macro so that this code does not use stack
  * so that it would not crash the error handler in case of stack issues
  */
-#define hasOsPanicError() (ch.dbg.panic_msg != NULL)
+#define hasOsPanicError() (ch0.dbg.panic_msg != NULL)
 
 #ifndef __ASSEMBLER__
  #ifdef __cplusplus

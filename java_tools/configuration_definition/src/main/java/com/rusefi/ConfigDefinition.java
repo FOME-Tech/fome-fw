@@ -11,9 +11,6 @@ import com.rusefi.util.SystemOut;
 import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
-import java.io.PrintStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.text.SimpleDateFormat;
 import java.util.*;
@@ -66,7 +63,6 @@ public class ConfigDefinition {
         String tsIniDestination = null;
         String javaFieldsDestination = null;
         String makefileDepsDestination = null;
-        String stampFile = null;
         String fieldLookupFile = null;
         String fieldLookupMdFile = null;
         // we postpone reading so that in case of cache hit we do less work
@@ -152,9 +148,6 @@ public class ConfigDefinition {
                 case "-makefileDep":
                     makefileDepsDestination = args[i + 1];
                     break;
-                case "-stampFile":
-                    stampFile = args[i + 1];
-                    break;
             }
         }
 
@@ -181,21 +174,16 @@ public class ConfigDefinition {
         }
 
         if (makefileDepsDestination != null) {
-            // Use stamp file as target if provided, otherwise fall back to cHeaderDestination
-            String depTarget = stampFile != null ? stampFile : cHeaderDestination;
-            if (depTarget != null) {
-                // Build list of output files
-                if (cHeaderDestination != null) {
-                    outputFiles.add(cHeaderDestination);
-                }
-                if (destCDefinesFileName != null) {
-                    outputFiles.add(destCDefinesFileName);
-                }
-                if (fieldLookupFile != null) {
-                    outputFiles.add(fieldLookupFile);
-                }
-                writeMakefileDependencyFile(inputFiles, depTarget, makefileDepsDestination, outputFiles);
+            if (cHeaderDestination != null) {
+                outputFiles.add(cHeaderDestination);
             }
+            if (destCDefinesFileName != null) {
+                outputFiles.add(destCDefinesFileName);
+            }
+            if (fieldLookupFile != null) {
+                outputFiles.add(fieldLookupFile);
+            }
+            MakefileManifest.write(makefileDepsDestination, "CONFIG", inputFiles, outputFiles);
         }
 
         new TriggerWheelTSLogic().execute(triggersInputFolder, variableRegistry, parseState);
@@ -277,43 +265,5 @@ public class ConfigDefinition {
         SimpleDateFormat df = new SimpleDateFormat("yyyy.MM.dd");
 
         return "\"rusEFI (FOME) " + branch + "." + df.format(new Date()) + "."+ boardName + "." + inputFilesHash + "\"";
-    }
-
-    private static void writeMakefileDependencyFile(List<String> inputFiles, String targetFile, String makefileDepsDestination, List<String> outputFiles) throws IOException {
-        Path path = Paths.get(makefileDepsDestination);
-        Files.createDirectories(path.getParent());
-        PrintStream f = new PrintStreamAlwaysUnix(Files.newOutputStream(path));
-
-        // The target (stamp file or generated header) depends on all inputs
-        f.print(targetFile + ": ");
-        for (String input : inputFiles) {
-            f.print(input);
-            f.print(" ");
-        }
-        f.println();
-
-        // Inform make of all inputs, these have no dependencies
-        for (String input : inputFiles) {
-            f.println(input + ":");
-            f.println();
-        }
-
-        f.close();
-
-        // Write the outputs .mk file for make to know about generated files
-        writeOutputsMkFile(path.getParent(), outputFiles);
-    }
-
-    private static void writeOutputsMkFile(Path depDir, List<String> outputFiles) throws IOException {
-        Path mkPath = depDir.resolve("generated_config_outputs.mk");
-        PrintStream f = new PrintStreamAlwaysUnix(Files.newOutputStream(mkPath));
-
-        f.print("CONFIG_GENERATED_FILES +=");
-        for (String output : outputFiles) {
-            f.print(" \\\n\t" + output);
-        }
-        f.println();
-
-        f.close();
     }
 }

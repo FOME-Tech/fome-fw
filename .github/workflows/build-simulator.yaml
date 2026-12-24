@@ -1,6 +1,13 @@
 name: Simulator
 
-on: [push, pull_request]
+on:
+  # Other branches are built by their PR: building pushes to them too would do everything twice
+  push:
+    branches:
+      - master
+    tags:
+      - 'release_*'
+  pull_request:
 
 jobs:
   # This is just to ensure the simulator compiles on Linux
@@ -13,7 +20,6 @@ jobs:
     - name: Checkout Submodules
       run: |
         git submodule update --init --depth=1 firmware/ext/ChibiOS
-        git submodule update --init --depth=1 firmware/ext/ChibiOS-Contrib
         git submodule update --init --depth=1 firmware/ext/libfirmware
         git submodule update --init --depth=1 firmware/ext/lua
         git submodule update --init --depth=1 firmware/ext/luaaa

@@ -17,10 +17,10 @@
 
 #include "pch.h"
 
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 #include "mmc_card.h"
 #include "mass_storage_device.h"
-#endif // HAL_USE_USB_MSD
+#endif // EFI_USB_MASS_STORAGE
 
 #if HAL_USE_SERIAL_USB
 
@@ -43,7 +43,7 @@ SerialUSBDriver SDU1;
 #define USBD1_DATA_AVAILABLE_EP         2
 #define USBD1_INTERRUPT_REQUEST_EP      3
 
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 	// Descriptor that includes MSD is larger and has an extra interface
 	#define DESCRIPTOR_SIZE 98
 	#define NUM_INTERFACES 3
@@ -97,7 +97,7 @@ static const uint8_t vcom_configuration_descriptor_data[DESCRIPTOR_SIZE] = {
                          0,             /* iConfiguration.                  */
                          0x80,          /* bmAttributes (bus powered).      */
                          200),          /* bMaxPower (400mA).               */
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
   USB_DESC_INTERFACE    (MSD_IF,        /* bInterfaceNumber.                */
                          0x00,          /* bAlternateSetting.               */
                          0x02,          /* bNumEndpoints.                   */
@@ -116,7 +116,7 @@ static const uint8_t vcom_configuration_descriptor_data[DESCRIPTOR_SIZE] = {
                          0x02,          /* bmAttributes (Bulk).             */
                          64,            /* wMaxPacketSize.                  */
                          0x00),         /* bInterval. 1ms                   */
-#endif // HAL_USE_USB_MSD
+#endif // EFI_USB_MASS_STORAGE
   // CDC
   /* IAD Descriptor - describes that EP2+3 belong to CDC */
   USB_DESC_INTERFACE_ASSOCIATION(CDC_INT_IF, /* bFirstInterface.                  */
@@ -303,7 +303,7 @@ static const USBDescriptor *get_descriptor(USBDriver*,
 	return nullptr;
 }
 
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 	/**
 	 * @brief   IN MSD state
 	 */
@@ -389,7 +389,7 @@ static void usb_event(USBDriver *usbp, usbevent_t event) {
 		/* Enables the endpoints specified into the configuration.
 		Note, this callback is invoked from an ISR so I-Class functions
 		must be used.*/
-	#if HAL_USE_USB_MSD
+	#if EFI_USB_MASS_STORAGE
 		usbInitEndpointI(usbp, USB_MSD_DATA_EP, &msdEpConfig);
 	#endif
 
@@ -403,7 +403,7 @@ static void usb_event(USBDriver *usbp, usbevent_t event) {
 		sduConfigureHookI(&SDU1);
 #endif
 
-		#if HAL_USE_USB_MSD
+		#if EFI_USB_MASS_STORAGE
 			// Tell the MMC thread to wake up and mount the card as a USB device
 			onUsbConnectedNotifyMmcI();
 		#endif
@@ -457,12 +457,12 @@ static void sof_handler(USBDriver*) {
 
 // We need a custom hook to handle both MSD and CDC at the same time
 static bool hybridRequestHook(USBDriver *usbp) {
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 	// Try the MSD driver first
 	if (msd_request_hook_new(usbp)) {
 		return true;
 	}
-#endif // HAL_USE_USB_MSD
+#endif // EFI_USB_MASS_STORAGE
 
 	// if not MSD, it must be serial
 	return sduRequestsHook(usbp);

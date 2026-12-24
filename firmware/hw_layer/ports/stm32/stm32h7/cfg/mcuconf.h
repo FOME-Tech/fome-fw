@@ -42,10 +42,6 @@
 #define STM32H747_MCUCONF
 #define STM32H757_MCUCONF
 
-// Allows LSE init to timeout and configure fallback RTC clock source in case
-#define RUSEFI_STM32_LSE_WAIT_MAX           1000000
-#define RUSEFI_STM32_LSE_WAIT_MAX_RTCSEL    STM32_RTCSEL_LSI_CK
-
 /*
  * General settings.
  */
@@ -63,6 +59,11 @@
 #ifndef STM32_NOCACHE_SRAM3
 #define STM32_NOCACHE_SRAM3                 TRUE
 #endif // STM32_NOCACHE_SRAM3
+// ChibiOS 21.11 ignores the two above, and leaves everything cached unless told otherwise. This is the same region as
+// STM32_NOCACHE_SRAM3 gives on 20.3: NO_CACHE variables are there, so DMA to them is corrupted if it's cached.
+#define STM32_NOCACHE_ENABLE                STM32_NOCACHE_SRAM3
+#define STM32_NOCACHE_RBAR                  0x30040000U
+#define STM32_NOCACHE_RASR                  MPU_RASR_SIZE_16K
 
 /*
  * PWR system settings.
@@ -85,7 +86,7 @@
 #define STM32_CSI_ENABLED                   TRUE
 #define STM32_HSI48_ENABLED                 TRUE
 #define STM32_HSE_ENABLED                   TRUE
-// see RUSEFI_STM32_LSE_WAIT_MAX
+// The LSE and RTC clock source are set up by rtc_setup.cpp, not ChibiOS: see fome_stm32_hal_lld.c
 #define STM32_LSE_ENABLED                   TRUE
 #define STM32_HSIDIV                        STM32_HSIDIV_DIV1
 
@@ -135,7 +136,7 @@
  * Reading STM32 Reference Manual is required.
  */
 #define STM32_SW                            STM32_SW_PLL1_P_CK
-// see RUSEFI_STM32_LSE_WAIT_MAX_RTCSEL
+// If the LSE doesn't start, rtc_setup.cpp uses the LSI instead
 #define STM32_RTCSEL                        STM32_RTCSEL_LSE_CK
 #define STM32_D1CPRE                        STM32_D1CPRE_DIV1
 #define STM32_D1HPRE                        STM32_D1HPRE_DIV2
@@ -251,6 +252,8 @@
 #endif /* STM32_ADC_USE_ADC3 */
 
 #define STM32_ADC_ADC12_DMA_STREAM          STM32_DMA_STREAM_ID_ANY
+// ChibiOS 21.11 only, 20.3 always uses BDMA. The normal DMA would write 32 bit samples, see stm32_adc_v4.cpp
+#define STM32_ADC_ADC3_USE_BDMA             TRUE
 #define STM32_ADC_ADC3_BDMA_STREAM          STM32_BDMA_STREAM_ID_ANY
 #define STM32_ADC_ADC12_DMA_PRIORITY        2
 #define STM32_ADC_ADC3_DMA_PRIORITY         2
@@ -325,9 +328,10 @@
 #define STM32_SDC_USE_SDMMC1                TRUE
 #define STM32_SDC_USE_SDMMC2                FALSE
 #define STM32_SDC_SDMMC_UNALIGNED_SUPPORT   TRUE
-// Timeout of ~100ms at 24MHz
-#define STM32_SDC_SDMMC_WRITE_TIMEOUT       2400000
-#define STM32_SDC_SDMMC_READ_TIMEOUT        2400000
+// In card clock cycles in ChibiOS 20.3, but milliseconds in 21.11. At full speed 21.11 assumes half of the real clock,
+// so these are the same there: 200ms at 12MHz.
+#define STM32_SDC_SDMMC_WRITE_TIMEOUT       (CH_HAL_MAJOR < 9 ? 2400000 : 400)
+#define STM32_SDC_SDMMC_READ_TIMEOUT        (CH_HAL_MAJOR < 9 ? 2400000 : 400)
 #define STM32_SDC_SDMMC_CLOCK_DELAY         10
 #define STM32_SDC_SDMMC_PWRSAV              TRUE
 
@@ -455,7 +459,5 @@
 #define STM32_SYSCLK STM32_SYS_CK
 
 #define ENABLE_AUTO_DETECT_HSE              TRUE
-
-#include "mcuconf_community.h"
 
 #endif /* MCUCONF_H */

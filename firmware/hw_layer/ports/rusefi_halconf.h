@@ -4,6 +4,10 @@
 #include "rusefi_generated.h"
 #include "thread_priority.h"
 
+// What ChibiOS 21.11 (HAL 9.1) needs in addition to each halconf.h. 20.3 ignores these.
+#define _CHIBIOS_HAL_CONF_VER_9_1_
+#define HAL_USE_SAFETY FALSE
+
 /*===========================================================================*/
 /* Conditional EFI feature settings                                          */
 /*===========================================================================*/
@@ -29,10 +33,10 @@
 #define HAL_USE_MMC_SPI FALSE
 #endif
 
-// If USB and File logging, enable USB Mass Storage & community
-#ifndef HAL_USE_USB_MSD
-#define HAL_USE_USB_MSD (EFI_FILE_LOGGING && EFI_USB_SERIAL)
-#endif // HAL_USE_USB_MSD
+// If USB and File logging, enable USB Mass Storage
+#ifndef EFI_USB_MASS_STORAGE
+#define EFI_USB_MASS_STORAGE (EFI_FILE_LOGGING && EFI_USB_SERIAL)
+#endif // EFI_USB_MASS_STORAGE
 #define USB_MSD_LUN_COUNT 2
 
 // only the MSD driver requires USB_USE_WAIT
@@ -70,6 +74,10 @@
 
 // MMC SPI
 #define MMC_NICE_WAITING TRUE
+// ChibiOS 21.11 only: how long to let the card be busy, the same as what FOME's patch to 20.3 does
+#define MMC_IDLE_TIMEOUT_MS 3000
+// ChibiOS 21.11 only: mmc_card_attach.cpp already holds the SPI bus for as long as the card is connected
+#define MMC_USE_MUTUAL_EXCLUSION FALSE
 
 // PAL
 #define PAL_USE_CALLBACKS TRUE
@@ -95,9 +103,6 @@
 #define MAC_USE_ZERO_COPY FALSE
 #define MAC_USE_EVENTS TRUE
 
-// Used by CRC
-#define HAL_USE_COMMUNITY TRUE
-
 // RTC initialization
-// Allows LSE init to timeout and configure fallback RTC clock source in case
+// How long rtc_setup.cpp waits for the LSE before falling back to the LSI, in loops
 #define FOME_STM32_LSE_WAIT_MAX 1000000

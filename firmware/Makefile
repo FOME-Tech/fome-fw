@@ -20,9 +20,6 @@ GENERATED_DIR = $(PROJECT_DIR)/generated
 # Configure precompiled header
 PCH_DIR = $(PROJECT_DIR)/pch
 PCHSRC = $(PCH_DIR)/pch.h
-PCHSUB = firmware
-
-CHIBIOS_CONTRIB = $(PROJECT_DIR)/ext/ChibiOS-Contrib
 
 # Configure libfirmware Paths/Includes
 RUSEFI_LIB = $(PROJECT_DIR)/ext/libfirmware
@@ -157,12 +154,18 @@ include $(CHIBIOS)/os/license/license.mk
 # Startup files.
 include $(CPU_STARTUP_DIR)
 # HAL-OSAL files (optional).
-include $(CHIBIOS_CONTRIB)/os/hal/hal.mk
+include $(CHIBIOS)/os/hal/hal.mk
 include $(CPU_PLATFORM)
 include $(CHIBIOS)/os/hal/osal/rt-nil/osal.mk
 # RTOS files (optional).
 include $(CHIBIOS)/os/rt/rt.mk
-include $(CHIBIOS)/os/common/ports/ARMCMx/compilers/GCC/mk/port_v7m.mk
+# ChibiOS 21.11 moved the port, and moved syscalls.c out of chcpp.mk. Only the ARMCMx path exists in 20.3.
+ifneq ($(wildcard $(CHIBIOS)/os/common/ports/ARMv7-M),)
+  include $(CHIBIOS)/os/common/ports/ARMv7-M/compilers/GCC/mk/port.mk
+  include $(CHIBIOS)/os/various/newlib_bindings/newlib.mk
+else
+  include $(CHIBIOS)/os/common/ports/ARMCMx/compilers/GCC/mk/port_v7m.mk
+endif
 include $(CHIBIOS)/os/various/cpp_wrappers/chcpp.mk
 # FOME's replacements for some of the above
 include $(PROJECT_DIR)/hw_layer/chibios/chibios.mk
@@ -186,11 +189,7 @@ ifeq ($(USE_WIFI),yes)
 endif
 
 ifeq ($(LWIP),yes)
-  include $(CHIBIOS)/os/various/lwip_bindings/lwip.mk
-  # ChibiOS' sys_arch.c is replaced by a wrapper with a wrap-safe sys_now(), see net/lwip_sys_arch.c
-  CHIBIOS_REPLACED_CSRC += $(CHIBIOS)/os/various/lwip_bindings/arch/sys_arch.c
-  ALLCSRC += $(PROJECT_DIR)/net/lwip_sys_arch.c
-  ALLCPPSRC += $(PROJECT_DIR)/net/lwip_sys_now.cpp
+  include $(PROJECT_DIR)/net/lwip.mk
 endif
 
 include $(PROJECT_DIR)/hw_layer/mass_storage/mass_storage.mk
@@ -266,9 +265,6 @@ ASMXSRC = $(ALLXASMSRC) \
   $(RUSEFIASM) \
   $(PROJECT_DIR)/hw_layer/main_hardfault_asm.S
 
-#
-# WARNING! order of variables is important here - for instance hw layer ports own folders should go before default folders
-#
 INCDIR = \
   $(PCH_DIR) \
   $(BOARDINC) \
@@ -283,9 +279,7 @@ INCDIR = \
   $(PROJECT_DIR)/hw_layer/mass_storage \
   $(HW_INC) \
   development/hw_layer \
-  development/test \
-  $(CHIBIOS_CONTRIB)/os/various
-# contrib/os/various must go at the end because it also contains pid.h which conflicts with our pid.h
+  development/test
 
 #
 # Project, sources and paths
@@ -361,6 +355,6 @@ include $(PROJECT_DIR)/fome_generated.mk
 include $(PROJECT_DIR)/gitversion.mk
 include $(PROJECT_DIR)/controllers/modules/modules_header_gen.mk
 
-.PHONY: CLEAN_RULE_HOOK CLEAN_PCH_HOOK CLEAN_BUNDLE_HOOK
+.PHONY: CLEAN_RULE_HOOK CLEAN_BUNDLE_HOOK
 
-CLEAN_RULE_HOOK: CLEAN_PCH_HOOK CLEAN_GENERATED_HOOK
+CLEAN_RULE_HOOK: CLEAN_GENERATED_HOOK
