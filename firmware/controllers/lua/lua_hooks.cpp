@@ -225,8 +225,8 @@ static P luaL_checkPwmIndex(lua_State* l, int pos) {
 
 static int lua_startPwm(lua_State* l) {
 	auto p = luaL_checkPwmIndex(l, 1);
-	auto freq = luaL_checknumber(l, 2);
-	auto duty = luaL_checknumber(l, 3);
+	auto freq = luaL_checkFiniteNumber(l, 2);
+	auto duty = luaL_checkFiniteNumber(l, 3);
 
 	// clamp to 1..1000 hz
 	freq = std::clamp<float>(freq, 1, 1000);
@@ -246,7 +246,7 @@ void luaDeInitPins() {
 
 static int lua_setPwmDuty(lua_State* l) {
 	auto p = luaL_checkPwmIndex(l, 1);
-	auto duty = luaL_checknumber(l, 2);
+	auto duty = luaL_checkFiniteNumber(l, 2);
 
 	// clamp to 0..1
 	duty = std::clamp<float>(duty, 0, 1);
@@ -258,7 +258,7 @@ static int lua_setPwmDuty(lua_State* l) {
 
 static int lua_setPwmFreq(lua_State* l) {
 	auto p = luaL_checkPwmIndex(l, 1);
-	auto freq = luaL_checknumber(l, 2);
+	auto freq = luaL_checkFiniteNumber(l, 2);
 
 	// clamp to 1..1000 hz
 	freq = std::clamp<float>(freq, 1, 1000);
@@ -360,8 +360,8 @@ static int lua_getAirmass(lua_State* l) {
 }
 
 static int lua_setAirmass(lua_State* l) {
-	float airmass = luaL_checknumber(l, 1);
-	float engineLoadPercent = luaL_checknumber(l, 2);
+	float airmass = luaL_checkFiniteNumber(l, 1);
+	float engineLoadPercent = luaL_checkFiniteNumber(l, 2);
 
 	airmass = std::clamp<float>(airmass, 0, 10);
 	engineLoadPercent = std::clamp<float>(engineLoadPercent, 0, 1000);
@@ -405,7 +405,7 @@ static int lua_storePersistentValue(lua_State* l) {
 		luaL_error(l, "invalid backup ram index: %d", idx);
 	}
 
-	auto value = luaL_checknumber(l, 2);
+	auto value = luaL_checkFiniteNumber(l, 2);
 
 	backupRam.LuaPersistentData[idx - 1] = value;
 
@@ -688,7 +688,7 @@ void configureRusefiLuaHooks(lua_State* l) {
 
 #if EFI_LAUNCH_CONTROL
 	lua_register(l, "setSparkSkipRatio", [](lua_State* l2) {
-		auto targetSkipRatio = luaL_checknumber(l2, 1);
+		auto targetSkipRatio = luaL_checkFiniteNumber(l2, 1);
 		engine->softSparkLimiter.setTargetSkipRatio(targetSkipRatio);
 		return 1;
 	});
@@ -749,25 +749,25 @@ void configureRusefiLuaHooks(lua_State* l) {
 
 #if EFI_ENGINE_CONTROL
 	lua_register(l, "setBoostTargetAdd", [](lua_State* l2) {
-		engine->module<BoostController>().unmock().luaTargetAdd = luaL_checknumber(l2, 1);
+		engine->module<BoostController>().unmock().luaTargetAdd = luaL_checkFiniteNumber(l2, 1);
 		return 0;
 	});
 	lua_register(l, "setBoostTargetMult", [](lua_State* l2) {
-		engine->module<BoostController>().unmock().luaTargetMult = luaL_checknumber(l2, 1);
+		engine->module<BoostController>().unmock().luaTargetMult = luaL_checkFiniteNumber(l2, 1);
 		return 0;
 	});
 	lua_register(l, "setBoostDutyAdd", [](lua_State* l2) {
-		engine->module<BoostController>().unmock().luaOpenLoopAdd = luaL_checknumber(l2, 1);
+		engine->module<BoostController>().unmock().luaOpenLoopAdd = luaL_checkFiniteNumber(l2, 1);
 		return 0;
 	});
 #endif // EFI_ENGINE_CONTROL
 #if EFI_IDLE_CONTROL
 	lua_register(l, "setIdleAdd", [](lua_State* l2) {
-		engine->module<IdleController>().unmock().luaAdd = luaL_checknumber(l2, 1);
+		engine->module<IdleController>().unmock().luaAdd = luaL_checkFiniteNumber(l2, 1);
 		return 0;
 	});
 	lua_register(l, "setIdleAddRpm", [](lua_State* l2) {
-		engine->module<IdleTargetController>().unmock().luaAddRpm = luaL_checknumber(l2, 1);
+		engine->module<IdleTargetController>().unmock().luaAddRpm = luaL_checkFiniteNumber(l2, 1);
 		return 0;
 	});
 	lua_register(l, "getIdlePosition", [](lua_State* l2) {
@@ -776,24 +776,24 @@ void configureRusefiLuaHooks(lua_State* l) {
 	});
 #endif
 	lua_register(l, "setTimingAdd", [](lua_State* l2) {
-		engine->ignitionState.luaTimingAdd = luaL_checknumber(l2, 1);
+		engine->ignitionState.luaTimingAdd = luaL_checkFiniteNumber(l2, 1);
 		return 0;
 	});
 	lua_register(l, "setTimingMult", [](lua_State* l2) {
-		engine->ignitionState.luaTimingMult = luaL_checknumber(l2, 1);
+		engine->ignitionState.luaTimingMult = luaL_checkFiniteNumber(l2, 1);
 		return 0;
 	});
 	lua_register(l, "setFuelAdd", [](lua_State* l2) {
-		engine->engineState.lua.fuelAdd = luaL_checknumber(l2, 1);
+		engine->engineState.lua.fuelAdd = luaL_checkFiniteNumber(l2, 1);
 		return 0;
 	});
 	lua_register(l, "setFuelMult", [](lua_State* l2) {
-		engine->engineState.lua.fuelMult = luaL_checknumber(l2, 1);
+		engine->engineState.lua.fuelMult = luaL_checkFiniteNumber(l2, 1);
 		return 0;
 	});
 #if EFI_PROD_CODE
 	lua_register(l, "setEtbAdd", [](lua_State* l2) {
-		auto luaAdjustment = luaL_checknumber(l2, 1);
+		auto luaAdjustment = luaL_checkFiniteNumber(l2, 1);
 
 		setEtbLuaAdjustment(luaAdjustment);
 
@@ -887,7 +887,7 @@ void configureRusefiLuaHooks(lua_State* l) {
 
 	lua_register(l, "setCalibration", [](lua_State* l2) {
 		auto propertyName = luaL_checklstring(l2, 1, nullptr);
-		auto value = luaL_checknumber(l2, 2);
+		auto value = luaL_checkFiniteNumber(l2, 2);
 		auto incrementVersion = lua_toboolean(l2, 3);
 		setConfigValueByName(propertyName, value);
 		if (incrementVersion) {

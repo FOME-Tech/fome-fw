@@ -227,6 +227,63 @@ TEST(LuaHooks, TestPersistentValues) {
 	EXPECT_EQ(testLuaReturnsNumber(storeRetrieveCode), 1.5);
 }
 
+// NaN or infinity, such as from a divide by zero in the script, must not get in to engine control
+TEST(LuaHooks, SettersRejectNonFinite) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	// Everything up to the number to set
+	const char* setters[] = {
+			"setTickRate(",
+			"storePersistentValue(1, ",
+			"setSparkSkipRatio(",
+			"setBoostTargetAdd(",
+			"setBoostTargetMult(",
+			"setBoostDutyAdd(",
+			"setIdleAdd(",
+			"setIdleAddRpm(",
+			"setTimingAdd(",
+			"setTimingMult(",
+			"setFuelAdd(",
+			"setFuelMult(",
+			"setCalibration(\"cranking.rpm\", ",
+	};
+
+	for (auto setter : setters) {
+		for (auto bad : {"0/0", "-(0/0)", "1/0", "-1/0"}) {
+			auto script = std::string(setter) + bad + ")";
+			EXPECT_ANY_THROW(testLuaExecString(script.c_str())) << script;
+		}
+
+		auto script = std::string(setter) + "1)";
+		EXPECT_NO_THROW(testLuaExecString(script.c_str())) << script;
+	}
+
+	// The last good value stays
+	testLuaExecString("setFuelMult(1.25)");
+	EXPECT_ANY_THROW(testLuaExecString("setFuelMult(0/0)"));
+	EXPECT_FLOAT_EQ(1.25f, engine->engineState.lua.fuelMult);
+}
+
+TEST(LuaHooks, SensorNonFiniteIsInvalid) {
+	const char* script = R"(
+	function testFunc()
+		local sensor = Sensor.new("clt")
+		sensor:set(33)
+		if getSensor("clt") ~= 33 then
+			return 1
+		end
+
+		sensor:set(0/0)
+		if getSensor("clt") ~= nil then
+			return 2
+		end
+
+		return 0
+	end
+	)";
+	EXPECT_EQ(testLuaReturnsNumber(script), 0);
+}
+
 TEST(LuaHooks, TestGetChannel_InjectorPulseWidth) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
