@@ -561,7 +561,7 @@ int TunerStudio::handleCrcCommand(TsChannelBase* tsChannel, uint8_t* data, int i
 						sendErrorCode(tsChannel, TS_RESPONSE_OUT_OF_RANGE);
 					}
 				} break;
-#ifdef TRIGGER_SCOPE
+#if TRIGGER_SCOPE
 				case TS_TRIGGER_SCOPE_ENABLE:
 					triggerScopeEnable();
 					break;
