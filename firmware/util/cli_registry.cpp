@@ -129,10 +129,6 @@ void addConsoleActionSSSSS(const char* token, VoidCharPtrCharPtrCharPtrCharPtrCh
 	doAddAction(token, STRING5_PARAMETER, (Void)callback, NULL);
 }
 
-void addConsoleActionNANF(const char* token, VoidFloat callback) {
-	doAddAction(token, FLOAT_PARAMETER_NAN_ALLOWED, (Void)callback, NULL);
-}
-
 void addConsoleActionF(const char* token, VoidFloat callback) {
 	doAddAction(token, FLOAT_PARAMETER, (Void)callback, NULL);
 }
@@ -291,6 +287,18 @@ static int setargs(char** next_arg, char** argv, int max_args) {
 	return count;
 }
 
+static bool parseFloats(char* argv[], float* values, int count) {
+	for (int i = 0; i < count; i++) {
+		auto value = atoff(argv[i]);
+		if (!value) {
+			efiPrintf("invalid float [%s]", argv[i]);
+			return false;
+		}
+		values[i] = value.Value;
+	}
+	return true;
+}
+
 int handleActionWithParameter(TokenCallback* current, char* argv[], int argc) {
 	(void)argc;
 
@@ -351,17 +359,9 @@ int handleActionWithParameter(TokenCallback* current, char* argv[], int argc) {
 			(*callbackS)(value[0], value[1]);
 			return 0;
 		}
-		case FLOAT_PARAMETER_NAN_ALLOWED: {
-			float value = atoff(argv[0]);
-			VoidFloat callbackF = (VoidFloat)current->callback;
-			(*callbackF)(value);
-			return 0;
-		}
-
 		case FLOAT_PARAMETER: {
-			float value = atoff(argv[0]);
-			if (std::isnan(value)) {
-				efiPrintf("invalid float [%s]", argv[0]);
+			float value;
+			if (!parseFloats(argv, &value, 1)) {
 				return -1;
 			}
 			VoidFloat callbackF = (VoidFloat)current->callback;
@@ -372,12 +372,8 @@ int handleActionWithParameter(TokenCallback* current, char* argv[], int argc) {
 		case FLOAT_FLOAT_PARAMETER:
 		case FLOAT_FLOAT_PARAMETER_P: {
 			float value[2];
-			for (int i = 0; i < 2; i++) {
-				value[i] = atoff(argv[i]);
-				if (std::isnan(value[i])) {
-					efiPrintf("invalid float [%s]", argv[i]);
-					return -1;
-				}
+			if (!parseFloats(argv, value, 2)) {
+				return -1;
 			}
 			if (current->parameterType == FLOAT_FLOAT_PARAMETER) {
 				VoidFloatFloat callbackS = (VoidFloatFloat)current->callback;
@@ -390,12 +386,8 @@ int handleActionWithParameter(TokenCallback* current, char* argv[], int argc) {
 		}
 		case FLOAT_FLOAT_FLOAT_PARAMETER: {
 			float value[3];
-			for (int i = 0; i < 3; i++) {
-				value[i] = atoff(argv[i]);
-				if (std::isnan(value[i])) {
-					efiPrintf("invalid float [%s]", argv[i]);
-					return -1;
-				}
+			if (!parseFloats(argv, value, 3)) {
+				return -1;
 			}
 			VoidFloatFloatFloat callbackS = (VoidFloatFloatFloat)current->callback;
 			(*callbackS)(value[0], value[1], value[2]);
@@ -403,12 +395,8 @@ int handleActionWithParameter(TokenCallback* current, char* argv[], int argc) {
 		}
 		case FLOAT_FLOAT_FLOAT_FLOAT_PARAMETER: {
 			float value[4];
-			for (int i = 0; i < 4; i++) {
-				value[i] = atoff(argv[i]);
-				if (std::isnan(value[i])) {
-					efiPrintf("invalid float [%s]", argv[i]);
-					return -1;
-				}
+			if (!parseFloats(argv, value, 4)) {
+				return -1;
 			}
 			VoidFloatFloatFloatFloat callbackS = (VoidFloatFloatFloatFloat)current->callback;
 			(*callbackS)(value[0], value[1], value[2], value[3]);
@@ -422,9 +410,8 @@ int handleActionWithParameter(TokenCallback* current, char* argv[], int argc) {
 #endif
 				return -1;
 			}
-			float value2 = atoff(argv[1]);
-			if (std::isnan(value2)) {
-				efiPrintf("invalid float [%s]", argv[1]);
+			float value2;
+			if (!parseFloats(argv + 1, &value2, 1)) {
 				return -1;
 			}
 			VoidIntFloat callback = (VoidIntFloat)current->callback;

@@ -8,8 +8,6 @@
 
 #include "pch.h"
 
-#if !EFI_UNIT_TEST
-
 #include "eficonsole.h"
 #include "trigger_decoder.h"
 #include "console_io.h"
@@ -380,6 +378,10 @@ const command_f_s commandsF[] = {
 		{"cranking_iac", setCrankingIACExtra},
 		{"cranking_timing_angle", setCrankingTimingAngle},
 #endif // EFI_ENGINE_CONTROL
+		{"dwell", setConstantDwell},
+		{"wwaeTau", [](float value) { engineConfiguration->wwaeTau = value; }},
+		{"wwaeBeta", [](float value) { engineConfiguration->wwaeBeta = value; }},
+		{"cranking_dwell", [](float value) { engineConfiguration->ignitionDwellForCrankingMs = value; }},
 
 };
 
@@ -410,13 +412,17 @@ const command_i_s commandsI[] = {
 };
 
 static void setValue(const char* paramStr, const char* valueStr) {
-	float valueF = atoff(valueStr);
 	int valueI = atoi(valueStr);
 
 	const command_f_s* currentF = &commandsF[0];
 	while (currentF < commandsF + efi::size(commandsF)) {
 		if (strEqualCaseInsensitive(paramStr, currentF->token)) {
-			currentF->callback(valueF);
+			if (auto valueF = atoff(valueStr)) {
+				currentF->callback(valueF.Value);
+			} else {
+				efiPrintf("invalid float [%s]", valueStr);
+				failConsoleCommand();
+			}
 			return;
 		}
 		currentF++;
@@ -431,20 +437,12 @@ static void setValue(const char* paramStr, const char* valueStr) {
 		currentI++;
 	}
 
-	if (strEqualCaseInsensitive(paramStr, "dwell")) {
-		setConstantDwell(valueF);
-	} else if (strEqualCaseInsensitive(paramStr, CMD_ENGINESNIFFERRPMTHRESHOLD)) {
+	if (strEqualCaseInsensitive(paramStr, CMD_ENGINESNIFFERRPMTHRESHOLD)) {
 		engineConfiguration->engineSnifferRpmThreshold = valueI;
 #if EFI_EMULATE_POSITION_SENSORS
 	} else if (strEqualCaseInsensitive(paramStr, CMD_RPM)) {
 		setTriggerEmulatorRPM(valueI);
 #endif // EFI_EMULATE_POSITION_SENSORS
-	} else if (strEqualCaseInsensitive(paramStr, "wwaeTau")) {
-		engineConfiguration->wwaeTau = valueF;
-	} else if (strEqualCaseInsensitive(paramStr, "wwaeBeta")) {
-		engineConfiguration->wwaeBeta = valueF;
-	} else if (strEqualCaseInsensitive(paramStr, "cranking_dwell")) {
-		engineConfiguration->ignitionDwellForCrankingMs = valueF;
 #if EFI_PROD_CODE
 	} else if (strEqualCaseInsensitive(paramStr, CMD_VSS_PIN)) {
 		setVssPin(valueStr);
@@ -546,8 +544,6 @@ void setDateTime(const char* const isoDateTime) {
 #endif // EFI_RTC
 }
 
-#endif // ! EFI_UNIT_TEST
-
 void setEngineType(int value) {
 	setEngineType((engine_type_e)value);
 }
@@ -570,6 +566,4 @@ void setEngineType(engine_type_e value) {
 #endif // EFI_INTERNAL_FLASH
 
 	incrementGlobalConfigurationVersion();
-#if !EFI_UNIT_TEST
-#endif // ! EFI_UNIT_TEST
 }
