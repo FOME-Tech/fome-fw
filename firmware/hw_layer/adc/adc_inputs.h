@@ -88,4 +88,13 @@ void resetFastAdcChannels();
 float getFastAdc(FastAdcToken token);
 const ADCConversionGroup* getKnockConversionGroup(uint8_t channelIdx);
 void onKnockSamplingComplete();
+
+#if TRIGGER_SCOPE
+// Fill the buffer with sampleCount 8 bit samples of each of the two trigger scope channels, alternating between them.
+// Call with the system locked, and the ADC ready.
+void startTriggerScopeSampling(uint8_t* buffer, size_t sampleCount);
+// One of these is called when it's done, from the ADC's interrupt
+void onTriggerScopeSamplingComplete();
+void onTriggerScopeSamplingError();
+#endif // TRIGGER_SCOPE
 #endif // HAL_USE_ADC
