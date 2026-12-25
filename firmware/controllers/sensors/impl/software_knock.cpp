@@ -200,13 +200,7 @@ static void processLastKnockEvent() {
 	knockFilter.cookSteadyState(vcc / 2);
 
 	// Compute the sum of squares
-	for (size_t i = 0; i < localCount; i++) {
-		float volts = ratio * knockSampleBuffer[i];
-
-		float filtered = knockFilter.filter(volts);
-
-		sumSq += filtered * filtered;
-	}
+	sumSq = knockFilter.filterSumOfSquares(knockSampleBuffer, localCount, ratio);
 
 	// mean of squares (not yet root)
 	float meanSquares = sumSq / localCount;
