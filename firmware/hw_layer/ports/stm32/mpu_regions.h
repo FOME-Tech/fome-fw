@@ -7,7 +7,7 @@
  *   0, 1  free
  *   2     The tune copies in flash: strongly ordered, XN, no access except inside a ScopeFlashAccess
  *         (flash_int_common.cpp). All chips.
- *   3     Fast ADC (knock) sample buffer, non-cacheable. H7.
+ *   3     SRAM4, non-cacheable: knock and trigger scope sample buffers (stm32_adc_v4.cpp). H7.
  *   4     System memory (ST bootloader, OTP, UID, option bytes): strongly ordered, XN, read-only. All
  *         chips.
  *   5     DMA buffers, non-cacheable (dma_buffers.cpp). F7, H7.
@@ -24,7 +24,7 @@
 #pragma once
 
 #define MPU_REGION_FLASH_CONFIG MPU_REGION_2
-#define MPU_REGION_FAST_ADC MPU_REGION_3
+#define MPU_REGION_SRAM4 MPU_REGION_3
 #define MPU_REGION_SYSTEM_MEMORY MPU_REGION_4
 #define MPU_REGION_DMA_BUFFERS MPU_REGION_5
 

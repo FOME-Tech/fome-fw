@@ -94,6 +94,7 @@ TESTS_SRC_CPP = \
 	tests/test_deadband.cpp \
 	tests/test_knock.cpp \
 	tests/test_knock_spectrum.cpp \
+	tests/test_trigger_scope.cpp \
 	tests/test_lambda_monitor.cpp \
 	tests/sensor/basic_sensor.cpp \
 	tests/sensor/func_sensor.cpp \
