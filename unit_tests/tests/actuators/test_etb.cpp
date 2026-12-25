@@ -656,6 +656,14 @@ TEST_P(EtbOutput, limpOverrideDoesNotAllowInvalidOutput) {
 	controller.setOutput(unexpected);
 }
 
+TEST_P(EtbOutput, nonFiniteDisablesMotor) {
+	EXPECT_CALL(motor, disable(_)).Times(3);
+	controller.setOutput(NAN);
+	controller.setOutput(INFINITY);
+	controller.setOutput(-INFINITY);
+	EXPECT_FLOAT_EQ(0, controller.m_outputDuty);
+}
+
 INSTANTIATE_TEST_SUITE_P(ActuatorModes, EtbOutput, ::testing::Values(DC_Throttle1, DC_Throttle2, DC_Wastegate));
 
 TEST(etb, wastegateFeedbackLossAndRecovery) {
@@ -695,6 +703,49 @@ TEST(etb, wastegateFeedbackLossAndRecovery) {
 	Sensor::setMockValue(SensorType::WastegatePosition, 75);
 	controller.update();
 	EXPECT_FLOAT_EQ(-25, controller.m_outputDuty);
+}
+
+// One NaN getting in to the controller must not stick in the PID after the inputs are good again
+TEST(etb, recoversFromNanInput) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	StrictMock<MockMotor> motor;
+	StrictMock<MockVp3d> pedalMap;
+	EXPECT_CALL(pedalMap, getValue(_, _)).WillRepeatedly(Return(50));
+
+	engineConfiguration->disableEtbWhenEngineStopped = false;
+	setArrayValues(config->etbBiasValues, 0);
+
+	Sensor::setMockValue(SensorType::Tps1Primary, 0);
+	Sensor::setMockValue(SensorType::Tps1, 40, true);
+	Sensor::setMockValue(SensorType::AcceleratorPedal, 50, true);
+
+	pid_s pid = {};
+	pid.pFactor = 1;
+	pid.iFactor = 1;
+	pid.minValue = -100;
+	pid.maxValue = 100;
+
+	EtbController etb;
+	ASSERT_TRUE(etb.init(DC_Throttle1, &motor, &pid, &pedalMap, true));
+
+	::testing::InSequence sequence;
+
+	// 10% error: P gives 10% duty, plus a little from I
+	EXPECT_CALL(motor, enable());
+	EXPECT_CALL(motor, set(::testing::FloatNear(0.1f, 0.001f)));
+	etb.update();
+
+	EXPECT_CALL(motor, disable(_));
+	etb.setLuaAdjustment(NAN);
+	etb.update();
+	EXPECT_FLOAT_EQ(0, etb.m_outputDuty);
+
+	// Back to normal as soon as the input is
+	EXPECT_CALL(motor, enable());
+	EXPECT_CALL(motor, set(::testing::FloatNear(0.1f, 0.001f)));
+	etb.setLuaAdjustment(0);
+	etb.update();
+	EXPECT_TRUE(std::isfinite(etb.getPidState().iTerm));
 }
 
 // A throttle that was configured and then isn't must stop driving its motor

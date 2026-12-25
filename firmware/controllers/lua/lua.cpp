@@ -7,6 +7,7 @@
 
 #include "lua.hpp"
 #include "lua_hooks.h"
+#include "lua_hooks_util.h"
 #include "lparser_stackcheck.h"
 #include "can_filter.h"
 
@@ -134,7 +135,7 @@ static void* myAlloc(void* /*ud*/, void* ptr, size_t /*osize*/, size_t nsize) {
 static int luaTickPeriodUs;
 
 static int lua_setTickRate(lua_State* l) {
-	float freq = luaL_checknumber(l, 1);
+	float freq = luaL_checkFiniteNumber(l, 1);
 
 	// For instance BMW does 100 CAN messages per second on some IDs, let's allow at least twice that speed
 	// Limit to 1..200 hz

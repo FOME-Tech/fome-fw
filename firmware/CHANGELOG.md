@@ -39,6 +39,8 @@ or
  - Knock spectrogram: a new "Knock Spectrogram" tab in the FOME console shows the frequency content of the knock sensor signal after each spark. Capture a run with knock and one without, and it shows which knock filter frequency tells them apart best. STM32F7 and H7 ECUs only, with software knock enabled.
 
 ### Fixed
+ - A bad calculation in a Lua script, such as dividing by zero, can no longer upset engine control. Previously one such value could stop throttle control or injection, or cause a critical error. Now functions like `setTimingAdd` report a Lua error and keep the previous value, and Lua sensors and gauges read as invalid.
+ - Electronic throttle control now turns off the motor and recovers if its output can't be calculated, instead of staying stuck until restart.
  - Charge temperature rate limits below 2.5 deg/s now work as set. Previously, limits below 1.25 deg/s stopped the charge temperature estimate from moving at all.
  - Closed loop boost corrections larger than about 63% no longer wrap around to the opposite direction. This could only happen with "Min adjustment" or "Max adjustment" set beyond that, and could add wastegate duty during a large overboost.
  - DFCO no longer cuts fuel while after-start enrichment is still active #820
