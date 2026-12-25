@@ -1,6 +1,13 @@
 name: HW CI
 
-on: [push, pull_request]
+on:
+  # Other branches are built by their PR: building pushes to them too would do everything twice
+  push:
+    branches:
+      - master
+    tags:
+      - 'release_*'
+  pull_request:
 
 jobs:
   build-firmware:

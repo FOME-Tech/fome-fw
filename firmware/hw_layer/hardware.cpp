@@ -167,7 +167,7 @@ void initHardware() {
 		return;
 	}
 
-#ifdef TRIGGER_SCOPE
+#if TRIGGER_SCOPE
 	initTriggerScope();
 #endif // TRIGGER_SCOPE
 

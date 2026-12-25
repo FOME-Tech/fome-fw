@@ -512,6 +512,14 @@ void EtbController::setOutput(expected<percent_t> outputValue) {
 		return;
 	}
 
+	if (outputValue && !std::isfinite(outputValue.Value)) {
+		// Something fed in to the controller was NaN. The PID's integrator holds on to that forever, so
+		// reset it to recover once the inputs are good again.
+		warning(ObdCode::CUSTOM_ERR_ETB_TARGET, "ETB output not finite, motor disabled");
+		m_shouldResetPid = true;
+		outputValue = unexpected;
+	}
+
 	bool limpAllowThrottle = getLimpManager()->allowElectronicThrottle() || engine->etbIgnoreJamProtection;
 
 	// All actuators require a valid output. Throttles also require limp permission and unpaused control.

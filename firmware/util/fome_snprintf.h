@@ -17,13 +17,20 @@
 #include <stdarg.h>
 #include <stddef.h>
 
+// When building for Windows (the simulator), plain "printf" makes GCC check against Microsoft's printf, which has no %z
+#ifdef __MINGW32__
+#define FOME_PRINTF_FORMAT(fmtIdx, argIdx) __attribute__((format(gnu_printf, fmtIdx, argIdx)))
+#else
+#define FOME_PRINTF_FORMAT(fmtIdx, argIdx) __attribute__((format(printf, fmtIdx, argIdx)))
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 // Always null terminates, unless size is 0. Returns the length of the whole string, even if it didn't all fit.
-int fomeSnprintf(char* str, size_t size, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
-int fomeVsnprintf(char* str, size_t size, const char* fmt, va_list ap) __attribute__((format(printf, 3, 0)));
+int fomeSnprintf(char* str, size_t size, const char* fmt, ...) FOME_PRINTF_FORMAT(3, 4);
+int fomeVsnprintf(char* str, size_t size, const char* fmt, va_list ap) FOME_PRINTF_FORMAT(3, 0);
 
 #ifdef __cplusplus
 }

@@ -1,7 +1,12 @@
 name: Firmware at GHA
 
 on:
+  # Other branches are built by their PR: building pushes to them too would do everything twice
   push:
+    branches:
+      - master
+    tags:
+      - 'release_*'
   pull_request:
   workflow_dispatch:
     inputs:
