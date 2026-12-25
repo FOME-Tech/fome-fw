@@ -1,0 +1,15 @@
+name: Lua Definitions
+
+on: [push, pull_request]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        # We don't need submodules - all code to check is in the fome-fw repo
+        submodules: false
+
+    - name: Check that fome.d.lua matches the firmware
+      run: python3 misc/actions/check_lua_definitions.py
