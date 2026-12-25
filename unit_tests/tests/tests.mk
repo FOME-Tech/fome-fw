@@ -59,6 +59,7 @@ TESTS_SRC_CPP = \
 	tests/lua/test_can_filter.cpp \
 	tests/util/test_biquad.cpp \
 	tests/util/test_fome_snprintf.cpp \
+	tests/util/test_option_byte_repair.cpp \
 	tests/util/test_scaled_channel.cpp \
 	tests/util/test_timer.cpp \
 	tests/system/test_periodic_thread_controller.cpp \
