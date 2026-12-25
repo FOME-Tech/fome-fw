@@ -1,12 +1,12 @@
 package com.rusefi;
 
 import com.rusefi.enum_reader.Value;
+import com.rusefi.util.IoUtils;
+import com.rusefi.util.LazyFile;
 import com.rusefi.util.SystemOut;
 
-import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -36,9 +36,7 @@ public class ToJavaEnum {
             String java = generate(sb.toString(), registry, e.getKey(), e.getValue());
 
             String fullFileName = outputPath + File.separator + e.getKey() + ".java";
-            BufferedWriter br = new BufferedWriter(new FileWriter(fullFileName));
-            br.write(java);
-            br.close();
+            LazyFile.writeIfChanged(fullFileName, java.getBytes(IoUtils.CHARSET));
         }
     }
 

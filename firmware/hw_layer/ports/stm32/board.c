@@ -24,6 +24,9 @@
 #include "bootloader_handoff.h"
 
 void stm32_rtc_init(void);
+#ifdef STM32H7XX
+void stm32_backup_ram_init(void);
+#endif
 
 /*===========================================================================*/
 /* Driver local definitions.                                                 */
@@ -279,6 +282,10 @@ void __early_init(void) {
 	stm32_rtc_init();
 
 	stm32_clock_init();
+
+#ifdef STM32H7XX
+	stm32_backup_ram_init();
+#endif
 }
 
 #if HAL_USE_SDC || defined(__DOXYGEN__)

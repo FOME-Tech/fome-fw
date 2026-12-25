@@ -104,7 +104,6 @@
 #include "hardware.h"
 
 #include "rusefi.h"
-#include "memstreams.h"
 
 #include "eficonsole.h"
 #include "status_loop.h"
@@ -202,7 +201,7 @@ void runRusEfi() {
 	startUsbConsole();
 #endif
 
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 	initUsbMsd();
 #endif
 

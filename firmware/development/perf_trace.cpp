@@ -113,7 +113,7 @@ void perfEventInstantGlobalImpl(PE event) {
 	perfEventImpl(event, EPhase::InstantGlobal);
 }
 
-// For ON_LOCK_HOOK and ON_UNLOCK_HOOK in chconf_common.h, which only call these while tracing
+// For FOME_ON_LOCK_HOOK and FOME_ON_UNLOCK_HOOK in chconf_common.h, which only call these while tracing
 void perfTraceOnLock() {
 	perfEventInstantGlobalImpl(PE::GlobalLock);
 }

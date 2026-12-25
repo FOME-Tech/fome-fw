@@ -19,7 +19,6 @@
 #include "boards.h"
 
 #ifdef __cplusplus
-#include "chprintf.h"
 #include "cli_registry.h"
 #include "eficonsole.h"
 #include <ch.hpp>

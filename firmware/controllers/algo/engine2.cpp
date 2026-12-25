@@ -100,8 +100,6 @@ void EngineState::periodicFastCallback() {
 	// todo: move this into slow callback, no reason for CLT corr to be here
 	engine->fuelComputer.running.coolantTemperatureCoefficient = getCltFuelCorrection();
 
-	engine->module<DfcoController>()->update();
-
 	// post-cranking fuel enrichment.
 	if (engineConfiguration->postCrankingFuelUseTable) {
 		float postCrankingCorr = interpolate3d(
@@ -126,6 +124,9 @@ void EngineState::periodicFastCallback() {
 			engine->fuelComputer.running.postCrankingFuelCorrection = 1.0f;
 		}
 	}
+
+	// After post-cranking enrichment, since DFCO is inhibited while that enrichment is active
+	engine->module<DfcoController>()->update();
 
 	baroCorrection = getBaroCorrection();
 
@@ -220,14 +221,20 @@ void EngineState::updateTChargeK(float rpm, float tps) {
 		// control the rate of change or just fill with the initial value
 		efitick_t nowNt = getTimeNowNt();
 		float secsPassed = timeSinceLastTChargeK.getElapsedSeconds(nowNt);
-		sd.tCharge = (sd.tChargeK == 0) ? newTCharge
-										: limitRateOfChange(
-												  newTCharge,
-												  sd.tCharge,
-												  engineConfiguration->tChargeAirIncrLimit,
-												  engineConfiguration->tChargeAirDecrLimit,
-												  secsPassed);
-		sd.tChargeK = convertCelsiusToKelvin(sd.tCharge);
+		float newTChargeK = convertCelsiusToKelvin(newTCharge);
+
+		// The limiter's state must be the full precision float: sd.tCharge is a scaled integer, so small steps would
+		// round away and the estimate would never move
+		sd.tChargeK = (sd.tChargeK == 0) ? newTChargeK
+										 : limitRateOfChange(
+												   newTChargeK,
+												   sd.tChargeK,
+												   engineConfiguration->tChargeAirIncrLimit,
+												   engineConfiguration->tChargeAirDecrLimit,
+												   secsPassed);
+
+		// Only for display/logging
+		sd.tCharge = convertKelvinToCelcius(sd.tChargeK);
 		timeSinceLastTChargeK.reset(nowNt);
 	}
 #endif

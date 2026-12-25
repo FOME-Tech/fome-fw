@@ -113,6 +113,41 @@ TEST(BoostControl, TestClosedLoop) {
 	EXPECT_FLOAT_EQ(0, bc.getClosedLoop(150, 175).value_or(-1000));
 }
 
+// The logged closed loop part is a scaled integer, which must not limit the range or resolution of the real output
+TEST(BoostControl, ClosedLoopFullRange) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	BoostController bc;
+
+	pid_s pidCfg = {
+			1,
+			0,
+			0, // P controller, easier to test
+			0, // no offset
+			-100,
+			100, // min/max output
+			0	 // alignment pad
+	};
+
+	bc.init(nullptr, nullptr, nullptr, &pidCfg);
+	engineConfiguration->boostType = CLOSED_LOOP;
+	engineConfiguration->minimumBoostClosedLoopMap = 75;
+	Sensor::setMockValue(SensorType::Rpm, 3000);
+
+	// Far below target: full positive correction
+	EXPECT_FLOAT_EQ(100, bc.getClosedLoop(300, 150).value_or(-1000));
+	EXPECT_FLOAT_EQ(100, bc.boostControllerClosedLoopPart);
+
+	// Far above target: the correction must not wrap around to positive
+	EXPECT_FLOAT_EQ(-70, bc.getClosedLoop(150, 220).value_or(-1000));
+	EXPECT_FLOAT_EQ(-70, bc.boostControllerClosedLoopPart);
+	EXPECT_FLOAT_EQ(-100, bc.getClosedLoop(150, 300).value_or(-1000));
+	EXPECT_FLOAT_EQ(-100, bc.boostControllerClosedLoopPart);
+
+	// Small corrections aren't rounded away
+	EXPECT_NEAR(0.2f, bc.getClosedLoop(150, 149.8f).value_or(-1000), 1e-3);
+}
+
 // Averaged MAP updates slower than the boost loop, so D comes from MAP's own rate of change
 TEST(BoostControl, DTermFromMapRate) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);

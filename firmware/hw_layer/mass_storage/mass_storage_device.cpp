@@ -11,7 +11,7 @@
 
 #include "mass_storage_device.h"
 
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 
 #define MSD_REQ_RESET 0xFF
 #define MSD_REQ_GET_MAX_LUN 0xFE
@@ -211,4 +211,4 @@ bool msd_request_hook_new(USBDriver* usbp) {
 	return false;
 }
 
-#endif // HAL_USE_USB_MSD
+#endif // EFI_USB_MASS_STORAGE

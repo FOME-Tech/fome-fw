@@ -47,8 +47,12 @@ struct DmaBufferContents {
 #endif
 #endif
 
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 	uint8_t sdBlockBuffer[MMCSD_BLOCK_SIZE];
+#endif
+
+#ifdef EFI_SDC_DEVICE
+	alignas(4) uint8_t sdcDriverBuffer[MMCSD_BLOCK_SIZE];
 #endif
 };
 
@@ -88,12 +92,18 @@ uint8_t* bigBuffer() {
 }
 
 uint8_t* sdCardBlockBuffer() {
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 	return dmaBufferRegion.contents.sdBlockBuffer;
 #else
 	return nullptr;
 #endif
 }
+
+#ifdef EFI_SDC_DEVICE
+uint8_t* sdcDriverBuffer() {
+	return dmaBufferRegion.contents.sdcDriverBuffer;
+}
+#endif
 
 #if EFI_FILE_LOGGING
 FATFS* fs() {

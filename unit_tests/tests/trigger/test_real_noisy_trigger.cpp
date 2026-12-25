@@ -53,3 +53,7 @@ TEST(RealNoisyTrigger, AvoidOverdwell1) {
 TEST(RealNoisyTrigger, AvoidOverdwell2) {
 	testNoOverdwell("tests/trigger/resources/noisy-trigger-2.csv");
 }
+
+TEST(RealNoisyTrigger, AvoidOverdwell3) {
+	testNoOverdwell("tests/trigger/resources/noisy-trigger-3.csv");
+}

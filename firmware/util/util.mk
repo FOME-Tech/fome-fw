@@ -9,6 +9,7 @@ UTILSRC_CPP = \
 	$(UTIL_DIR)/math/biquad.cpp \
 	$(UTIL_DIR)/math/efi_pid.cpp \
 	$(UTIL_DIR)/math/interpolation.cpp \
+	$(UTIL_DIR)/fome_snprintf.cpp \
 	$(PROJECT_DIR)/util/datalogging.cpp \
 	$(PROJECT_DIR)/util/loggingcentral.cpp \
 	$(PROJECT_DIR)/util/cli_registry.cpp \

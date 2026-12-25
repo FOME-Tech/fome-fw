@@ -67,6 +67,3 @@ struct virtual_timer_t;
 
 #define UNIT_TEST_BUSY_WAIT_CALLBACK()                                                                                 \
 	{ advanceTimeUs(1); }
-
-#define chsnprintf snprintf
-#define chvsnprintf vsnprintf

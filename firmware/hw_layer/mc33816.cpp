@@ -20,10 +20,11 @@
 
 #include "hardware.h"
 #include "mpu_util.h"
+#include "fome_hal_spi.h"
 
 static SPIConfig spiCfg = {
 		.circular = false,
-		.end_cb = NULL,
+		SPI_CONFIG_NO_CALLBACKS,
 		.ssport = NULL,
 		.sspad = 0,
 		.cr1 = SPI_CR1_16BIT_MODE | SPI_CR1_MSTR |

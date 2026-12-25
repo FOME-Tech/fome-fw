@@ -10,7 +10,6 @@ INCDIR += 	$(UNIT_TESTS_DIR)/googletest/googlemock/include \
 
 PCH_DIR = ../firmware/pch
 PCHSRC = $(PCH_DIR)/pch.h
-PCHSUB = unit_tests
 
 include $(PROJECT_DIR)/rusefi_rules.mk
 
@@ -198,10 +197,13 @@ endif
 
 include $(UNIT_TESTS_DIR)/rules.mk
 include $(PROJECT_DIR)/rusefi_pch.mk
+# Running the tests rewrites triggers.txt, and a filtered run changes it. Don't rebuild everything after each one:
+# it's only used for the TunerStudio ini.
+CONFIG_INPUT_IGNORE = %/triggers.txt
 include $(PROJECT_DIR)/fome_generated.mk
 include $(PROJECT_DIR)/gitversion.mk
 include $(PROJECT_DIR)/controllers/modules/modules_header_gen.mk
 
-.PHONY: CLEAN_RULE_HOOK CLEAN_PCH_HOOK CLEAN_BUNDLE_HOOK
+.PHONY: CLEAN_RULE_HOOK CLEAN_BUNDLE_HOOK
 
-CLEAN_RULE_HOOK: CLEAN_PCH_HOOK CLEAN_GENERATED_HOOK
+CLEAN_RULE_HOOK: CLEAN_GENERATED_HOOK

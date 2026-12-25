@@ -988,7 +988,6 @@ EXCLUDE_SYMLINKS       = NO
 # exclude all test directories for example use the pattern */test/*
 
 EXCLUDE_PATTERNS       = */ChibiOS/* \
-                         */ChibiOS-Contrib/* \
                          */ext/* \
                          */controllers/can/wideband_firmware* \
                          */controllers/lua/luaaa* \

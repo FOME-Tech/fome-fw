@@ -32,12 +32,20 @@ the whole answer.
 
 Only after a clean build still fails is it worth investigating the build system itself.
 
-Firmware, unit tests and simulator share some build state that no single `make clean` removes: the
-precompiled header directory `firmware/pch/pch.h.gch/` holds one variant per build, and each build's
-clean deletes only its own. After building unit tests or the simulator, a firmware build can fail with
-`-Werror=invalid-pch` ("created by a different GCC executable"). Delete `firmware/pch/pch.h.gch` as
-well as running `make clean`. Overriding `BUILDDIR` doesn't isolate two builds either: they still share
-the PCH, `.dep` and the generated headers.
+Firmware, bootloader, unit tests and simulator can be built one after another in the same tree without
+cleaning. They do share the generated files (`firmware/generated/`, `firmware/.dep/generated_*_outputs.mk`),
+so don't run two of them at once. Overriding `BUILDDIR` doesn't isolate two builds of the same kind
+either: they also share `.dep`.
+
+What make doesn't notice is that a build directory was last used for something else. The board compile scripts
+always start clean, so they're safe, but `make clean` first before a:
+
+- **Bare `make` in `firmware/` after a compile script.** They share `firmware/build`, but the script's board can
+  differ and most scripts set `USE_OPENBLT`. You can get "nothing to be done" with the script's image still in
+  place, or undefined references to things like `updateBootloader()`.
+- **Unit test or simulator build after building another board.** They use the default board's config, but take
+  whatever `firmware/generated/` was last generated for.
+- **Build with a different compiler or flags**, such as `SANITIZE=no` or `COVERAGE=yes` for the unit tests.
 
 ### Building Firmware
 
@@ -90,9 +98,11 @@ problem above - `make clean` first. In general, there should be no reason to man
 code scripts.
 
 The exception is working *on* the generator itself, where regenerating directly is a much faster
-feedback loop than a full build:
+feedback loop than a full build. `make` rebuilds the generator when its source changes, but these
+scripts don't:
 
 ```bash
+(cd java_tools && ./build_tools.sh)
 cd firmware
 ./gen_config_board.sh config/boards/atlas atlas
 ```

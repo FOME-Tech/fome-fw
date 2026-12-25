@@ -86,16 +86,10 @@ void brain_pin_markUnused(brain_pin_e brainPin) {
 }
 
 #if EFI_PROD_CODE
-#include "memstreams.h"
-static MemoryStream portNameStream;
 static char portNameBuffer[20];
 #endif /* EFI_PROD_CODE */
 
 PinRepository::PinRepository() {
-#if EFI_PROD_CODE
-	msObjectInit(&portNameStream, (uint8_t*)portNameBuffer, sizeof(portNameBuffer), 0);
-#endif /* EFI_PROD_CODE */
-
 	memset(PIN_USED, 0, sizeof(PIN_USED));
 }
 
@@ -109,9 +103,9 @@ PinRepository::PinRepository() {
 void pinDiag2string(char* buffer, size_t size, brain_pin_diag_e pin_diag) {
 	/* use autogeneraged helpers here? */
 	if (pin_diag == PIN_OK) {
-		chsnprintf(buffer, size, "Ok");
+		fomeSnprintf(buffer, size, "Ok");
 	} else if (pin_diag != PIN_INVALID) {
-		chsnprintf(
+		fomeSnprintf(
 				buffer,
 				size,
 				"%s%s%s%s%s%s",
@@ -122,7 +116,7 @@ void pinDiag2string(char* buffer, size_t size, brain_pin_diag_e pin_diag) {
 				pin_diag & PIN_OVERLOAD ? "overload " : "",
 				pin_diag & PIN_DRIVER_OVERTEMP ? "overtemp" : "");
 	} else {
-		chsnprintf(buffer, size, "INVALID");
+		fomeSnprintf(buffer, size, "INVALID");
 	}
 }
 
@@ -206,7 +200,7 @@ const char* hwPortname(brain_pin_e brainPin) {
 		return boardSpecificPinName;
 	}
 
-	portNameStream.eos = 0; // reset
+	portNameBuffer[0] = 0;
 	if (brain_pin_is_onchip(brainPin)) {
 
 		ioportid_t hwPort = getHwPort("hostname", brainPin);
@@ -214,24 +208,24 @@ const char* hwPortname(brain_pin_e brainPin) {
 			return "NONE";
 		}
 		int hwPin = getHwPin("hostname", brainPin);
-		chprintf((BaseSequentialStream*)&portNameStream, "%s%d", portname(hwPort), hwPin);
+		fomeSnprintf(portNameBuffer, sizeof(portNameBuffer), "%s%d", portname(hwPort), hwPin);
 	}
 #if (BOARD_EXT_GPIOCHIPS > 0)
 	else {
 		const char* pin_name = gpiochips_getPinName(brainPin);
 
 		if (pin_name) {
-			chprintf((BaseSequentialStream*)&portNameStream, "ext:%s", pin_name);
+			fomeSnprintf(portNameBuffer, sizeof(portNameBuffer), "ext:%s", pin_name);
 		} else {
-			chprintf(
-					(BaseSequentialStream*)&portNameStream,
+			fomeSnprintf(
+					portNameBuffer,
+					sizeof(portNameBuffer),
 					"ext:%s.%d",
 					gpiochips_getChipName(brainPin),
 					gpiochips_getPinOffset(brainPin));
 		}
 	}
 #endif
-	portNameStream.buffer[portNameStream.eos] = 0; // need to terminate explicitly
 
 	return portNameBuffer;
 }

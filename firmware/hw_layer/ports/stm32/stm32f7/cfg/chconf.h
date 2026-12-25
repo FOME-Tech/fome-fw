@@ -727,7 +727,8 @@
 
 #define PORT_ENABLE_GUARD_PAGES TRUE
 // Region numbers for every chip: hw_layer/ports/stm32/mpu_regions.h
-#define PORT_USE_GUARD_MPU_REGION       MPU_REGION_6
+// ChibiOS 20.3 fixes the no-cache region at 7. 21.11 has it on 6, so there the guard can outrank it.
+#define PORT_USE_GUARD_MPU_REGION       (CH_KERNEL_MAJOR < 7 ? MPU_REGION_6 : MPU_REGION_7)
 
 /**
  * @brief   Stack size for the idle thread, on top of what ChibiOS adds for context and interrupts.

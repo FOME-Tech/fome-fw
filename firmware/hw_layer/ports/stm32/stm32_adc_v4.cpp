@@ -51,6 +51,7 @@ static constexpr int H7_ADC_SHIFT_BITS = log2_int(H7_ADC_OVERSAMPLE);
 // BDMA can only access AHB4, which means we have to put the buffers in SRAM4
 // knocksample_t is 16-bit on H7, see software_knock.h for why. That only holds while dual mode is on.
 static_assert(STM32_ADC_DUAL_MODE && STM32_ADC_SAMPLES_SIZE == 32, "knocksample_t must match ADC3 BDMA width");
+static_assert(STM32_ADC_ADC3_USE_BDMA, "ADC3 must use BDMA");
 __attribute__((section(".ram4"))) __attribute__((aligned(4096))) knocksample_t knockSampleBuffer[2048];
 
 void portInitAdc() {

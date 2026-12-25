@@ -2,7 +2,7 @@
 
 #include "hal.h"
 
-#if HAL_USE_USB_MSD
+#if EFI_USB_MASS_STORAGE
 void initUsbMsd();
 void attachMsdSdCard(BaseBlockDevice* blkdev);
 

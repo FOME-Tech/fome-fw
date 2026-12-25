@@ -35,7 +35,6 @@
 #if !EFI_UNIT_TEST
 
 #include "chmtx.h"
-#include "memstreams.h"
 #include "console_io.h"
 #endif // EFI_UNIT_TEST
 
@@ -82,10 +81,10 @@ void Logging::appendPrintf(const char* fmt, ...) {
 
 	va_list ap;
 	va_start(ap, fmt);
-	size_t written = chvsnprintf(m_linePointer, available, fmt, ap);
+	size_t written = fomeVsnprintf(m_linePointer, available, fmt, ap);
 	va_end(ap);
 
-	// chvnsprintf returns how many bytes WOULD HAVE been written if it fit,
+	// fomeVsnprintf returns how many bytes WOULD HAVE been written if it fit,
 	// so clip it to the available space if necessary
 	m_linePointer += (written > available) ? available : written;
 	// ensure buffer is always null terminated

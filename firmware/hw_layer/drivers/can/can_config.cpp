@@ -84,68 +84,22 @@ static const CANConfig canConfig500 = {.mcr = CAN_MCR_ABOM | CAN_MCR_AWUM | CAN_
 
 static const CANConfig canConfig1000 = {CAN_MCR_ABOM | CAN_MCR_AWUM | CAN_MCR_TXFP, CAN_BTR_1k0};
 #elif defined(STM32H7XX)
-static const CANConfig canConfig50 = {
-		.op_mode = OPMODE_CAN,
-		.NBTP = CAN_NBTP_50,
-		.DBTP = CAN_DBTP_50,
-		.CCCR = 0,
-		.TEST = 0,
-		.RXGFC = 0,
-};
+// Everything but the bit timing is 0
+static constexpr CANConfig makeCanConfig(uint32_t nbtp, uint32_t dbtp) {
+	CANConfig result = {};
+	result.op_mode = OPMODE_CAN;
+	result.NBTP = nbtp;
+	result.DBTP = dbtp;
+	return result;
+}
 
-static const CANConfig canConfig83 = {
-		.op_mode = OPMODE_CAN,
-		.NBTP = CAN_NBTP_83,
-		.DBTP = CAN_DBTP_83,
-		.CCCR = 0,
-		.TEST = 0,
-		.RXGFC = 0,
-};
-
-static const CANConfig canConfig100 = {
-		.op_mode = OPMODE_CAN,
-		.NBTP = CAN_NBTP_100,
-		.DBTP = CAN_DBTP_100,
-		.CCCR = 0,
-		.TEST = 0,
-		.RXGFC = 0,
-};
-
-static const CANConfig canConfig125 = {
-		.op_mode = OPMODE_CAN,
-		.NBTP = CAN_NBTP_125,
-		.DBTP = CAN_DBTP_125,
-		.CCCR = 0,
-		.TEST = 0,
-		.RXGFC = 0,
-};
-
-static const CANConfig canConfig250 = {
-		.op_mode = OPMODE_CAN,
-		.NBTP = CAN_NBTP_250,
-		.DBTP = CAN_DBTP_250,
-		.CCCR = 0,
-		.TEST = 0,
-		.RXGFC = 0,
-};
-
-static const CANConfig canConfig500 = {
-		.op_mode = OPMODE_CAN,
-		.NBTP = CAN_NBTP_500,
-		.DBTP = CAN_DBTP_500,
-		.CCCR = 0,
-		.TEST = 0,
-		.RXGFC = 0,
-};
-
-static const CANConfig canConfig1000 = {
-		.op_mode = OPMODE_CAN,
-		.NBTP = CAN_NBTP_1k0,
-		.DBTP = CAN_DBTP_1k0,
-		.CCCR = 0,
-		.TEST = 0,
-		.RXGFC = 0,
-};
+static const CANConfig canConfig50 = makeCanConfig(CAN_NBTP_50, CAN_DBTP_50);
+static const CANConfig canConfig83 = makeCanConfig(CAN_NBTP_83, CAN_DBTP_83);
+static const CANConfig canConfig100 = makeCanConfig(CAN_NBTP_100, CAN_DBTP_100);
+static const CANConfig canConfig125 = makeCanConfig(CAN_NBTP_125, CAN_DBTP_125);
+static const CANConfig canConfig250 = makeCanConfig(CAN_NBTP_250, CAN_DBTP_250);
+static const CANConfig canConfig500 = makeCanConfig(CAN_NBTP_500, CAN_DBTP_500);
+static const CANConfig canConfig1000 = makeCanConfig(CAN_NBTP_1k0, CAN_DBTP_1k0);
 #endif
 
 #else // not EFI_PROD_CODE

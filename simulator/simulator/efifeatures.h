@@ -118,4 +118,7 @@
 
 #define ENABLE_AUTO_DETECT_HSE FALSE
 
+// This has to be defined FALSE, not just undefined: GCC forgets the #undef of something defined on the command line
+// when it happened in a precompiled header
 #undef TRIGGER_SCOPE
+#define TRIGGER_SCOPE FALSE

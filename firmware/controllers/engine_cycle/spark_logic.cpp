@@ -147,6 +147,14 @@ void fireSparkAndPrepareNextSchedule(IgnitionContext ctx) {
 	efitick_t nowNt = getTimeNowNt();
 	auto& event = engine->ignitionEvents.elements[ctx.eventIndex];
 
+	if (event.dwellStartTimer.action) {
+		// The engine sped up enough that this spark's angle arrived before its charge started. Firing now
+		// would do nothing, then the charge would start with nothing left scheduled to end it. Charge right
+		// away instead, and the underdwell check below delays the spark until there's enough energy.
+		engine->scheduler.cancel(&event.dwellStartTimer);
+		turnSparkPinHigh(ctx);
+	}
+
 	float actualDwellMs = event.actualDwellTimer.getElapsedSeconds(nowNt) * 1e3;
 	// Compare against the dwell this spark was charged for: the main spark's from the dwell table,
 	// or the (usually much shorter) multispark dwell for an extra spark
@@ -264,6 +272,13 @@ static void scheduleSparkEvent(
 		EngPhase dwellAngle,
 		EngPhase sparkAngle,
 		const EnginePhaseInfo& phase) {
+	if (event.sparkEvent.scheduling.action) {
+		// This event's previous spark is still waiting on its timer, which the new spark needs too. Charging
+		// now could leave the coil on with nothing scheduled to turn it off, so let the old spark finish and
+		// skip this one.
+		return;
+	}
+
 	float angleOffset = dwellAngle - phase.currentEngPhase;
 	if (angleOffset < 0) {
 		angleOffset += engine->engineState.engineCycle;

@@ -6,15 +6,6 @@ $(info Invoked "git submodule update --init")
 # make is not happy about newly checked out module for some reason but next invocation would work
 $(error Please run 'make' again. Please make sure you have 'git' command in PATH)
 endif
-
-CHIBIOS_CONTRIB_FILE=$(CHIBIOS_CONTRIB)/os/hal/hal.mk
-ifeq ("$(wildcard $(CHIBIOS_CONTRIB_FILE))","")
-$(info $(CHIBIOS_CONTRIB_FILE) not found. Contrib: Invoking "git submodule update --init")
-$(shell git submodule update --init)
-$(info Invoked "git submodule update --init")
-# make is not happy about newly checked out module for some reason but next invocation would work
-$(error Please run 'make' again. Please make sure you have 'git' command in PATH)
-endif
 endif
 
 ifeq ($(PROJECT_BOARD),)
@@ -45,21 +36,15 @@ endif
 # CPU-dependent defs
 ifeq ($(PROJECT_CPU),ARCH_STM32F7)
 	CPU_STARTUP = startup_stm32f7xx.mk
-	# next file is included through Contrib's platform.ml
-	#CPU_PLATFORM = $(CHIBIOS)/os/hal/ports/STM32/STM32F7xx/platform.mk
-	CPU_PLATFORM = ${CHIBIOS_CONTRIB}/os/hal/ports/STM32/STM32F7xx/platform.mk
+	CPU_PLATFORM = $(CHIBIOS)/os/hal/ports/STM32/STM32F7xx/platform.mk
 	CPU_HWLAYER = ports/stm32/stm32f7
 else ifeq ($(PROJECT_CPU),ARCH_STM32F4)
 	CPU_STARTUP = startup_stm32f4xx.mk
-	# next file is included through Contrib's platform.ml
-	#CPU_PLATFORM = $(CHIBIOS)/os/hal/ports/STM32/STM32F4xx/platform.mk
-	CPU_PLATFORM = ${CHIBIOS_CONTRIB}/os/hal/ports/STM32/STM32F4xx/platform.mk
+	CPU_PLATFORM = $(CHIBIOS)/os/hal/ports/STM32/STM32F4xx/platform.mk
 	CPU_HWLAYER = ports/stm32/stm32f4
 else ifeq ($(PROJECT_CPU),ARCH_STM32H7)
 	CPU_STARTUP = startup_stm32h7xx.mk
-	# next file is included through Contrib's platform.ml
-	#CPU_PLATFORM = $(CHIBIOS)/os/hal/ports/STM32/STM32H7xx/platform.mk
-	CPU_PLATFORM = ${CHIBIOS_CONTRIB}/os/hal/ports/STM32/STM32H7xx/platform.mk
+	CPU_PLATFORM = $(CHIBIOS)/os/hal/ports/STM32/STM32H7xx/platform.mk
 	CPU_HWLAYER = ports/stm32/stm32h7
 else ifeq ($(PROJECT_CPU),simulator)
 else

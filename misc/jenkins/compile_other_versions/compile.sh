@@ -20,7 +20,6 @@ COMPILE_SCRIPT="compile_$BUNDLE_NAME.sh"
 cd firmware
 rm -rf .dep # ChibiOS build's DEPDIR
 rm -rf build # ChibiOS build's BUILDDIR
-rm -rf pch/pch.h.gch.sh # what is this?
 cd $BOARD_DIR
 
 echo "Invoking $COMPILE_SCRIPT"

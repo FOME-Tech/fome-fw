@@ -127,13 +127,6 @@ echo "Board $BOARD, ECU serial $ECU_SERIAL, suite ${TESTS[*]:-$SUITE}"
 
 if [ $DO_BUILD = yes ]; then
 	step "Build firmware"
-	# A unit test build in this tree leaves a host-gcc PCH variant behind, which the ARM build
-	# rejects (-Werror=invalid-pch). CI runners never build unit tests, so only we need this.
-	rm -rf firmware/pch/pch.h.gch
-	# The firmware 'make clean' leaves the bootloader's objects, so switching boards in one tree
-	# links one board's OpenBLT with another's (undefined FileTask/NetTransmitPacket). CI runners
-	# only ever build their own board.
-	rm -rf firmware/bootloader/blbuild
 	.github/workflows/hw-ci/build_for_hw_ci.sh "$FOLDER" "$TARGET"
 fi
 

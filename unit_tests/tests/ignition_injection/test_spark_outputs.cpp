@@ -7,6 +7,8 @@
 
 #include "pch.h"
 
+#include "spark_logic.h"
+
 #include "harness/engine_invariants.h"
 
 using ::testing::_;
@@ -192,4 +194,74 @@ TEST(SparkOutputs, AdvanceStepLargerThanDwellAngle) {
 	EXPECT_TRUE(sparkTimingWithin(recorder, sim, 35, 0.5f, settled, /*periodDegrees*/ 360));
 	EXPECT_TRUE(noSparkWithoutCharge(recorder));
 	EXPECT_TRUE(dwellWithin(recorder, 0.75f * dwellMs, 1.8f * dwellMs, from));
+}
+
+// With one tooth per revolution, sparks are timed from a whole revolution away. Accelerate hard enough
+// with a long dwell and the next tooth arrives, wanting to charge the coil again, before the previous
+// spark has fired. That charge must not start without a spark scheduled to end it.
+TEST(SparkOutputs, ChargeOverlappingPreviousSparkIsSkipped) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setCrankOperationMode();
+	setupSimpleTestEngineWithMaf(&eth, IM_SEQUENTIAL, trigger_type_e::TT_TOOTHED_WHEEL_36_1);
+	engineConfiguration->trigger.customTotalToothCount = 1;
+	engineConfiguration->trigger.customSkippedToothCount = 0;
+	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL);
+	engineConfiguration->ignitionMode = IM_WASTED_SPARK;
+	engineConfiguration->isIgnitionEnabled = true;
+	engineConfiguration->isInjectionEnabled = false;
+	setArrayValues(config->sparkDwellValues, 4);
+	setWholeTimingTable(15);
+
+	OutputRecorder recorder;
+	EngineSim sim(eth, &recorder);
+
+	sim.setRpm(1000);
+	sim.runCycles(20);
+	auto from = sim.nowUs();
+
+	// Whether they overlap depends on where in the ramp each tooth lands, so take a few runs at it
+	for (int i = 0; i < 5; i++) {
+		sim.rampRpm(9000, 0.5f);
+		sim.runSeconds(0.6);
+		sim.rampRpm(1000, 0.5f);
+		sim.runSeconds(0.6);
+	}
+
+	// Dwell runs long while accelerating this hard, but no coil waits for the next revolution's spark
+	EXPECT_GT(sparksSince(recorder, 0, from), 400u);
+	EXPECT_TRUE(noOverdwell(recorder, 8, from));
+	EXPECT_TRUE(noSparkWithoutCharge(recorder));
+}
+
+// At cranking speed the charge starts by time, a while after the tooth before it. If the next tooth comes
+// sooner than expected, the spark can be due before the charge has started. The spark must wait for the
+// charge, rather than firing an empty coil and then leaving it charging with nothing to turn it off.
+TEST(SparkOutputs, SparkDueBeforeChargeStarts) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->isIgnitionEnabled = true;
+	engineConfiguration->isInjectionEnabled = false;
+	engine->ignitionState.sparkDwell = 4;
+	engine->ignitionState.dwellAngle = 2;
+
+	OutputRecorder recorder;
+
+	auto& event = engine->ignitionEvents.elements[0];
+	event.sparkDwell = 4;
+
+	IgnitionContext ctx;
+	ctx.outputsMask = 1;
+	ctx.eventIndex = 0;
+	ctx.sparksRemaining = 0;
+
+	// The spark is due 1ms before the charge starts
+	efitick_t nowNt = getTimeNowNt();
+	engine->scheduler.schedule("dwell", &event.dwellStartTimer, nowNt + efidur_t{MS2NT(3)}, {turnSparkPinHigh, ctx});
+	engine->scheduler.schedule(
+			"firing", &event.sparkEvent.scheduling, nowNt + efidur_t{MS2NT(2)}, {fireSparkAndPrepareNextSchedule, ctx});
+
+	eth.moveTimeForwardAndInvokeEventsUs(MS2US(100));
+
+	// One spark, with at least the minimum dwell and no more than nominal
+	ASSERT_EQ(1u, recorder.pulses(OutputKind::Coil, 0).size());
+	EXPECT_TRUE(dwellWithin(recorder, 0.75f * 4, 4));
 }

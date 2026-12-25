@@ -15,7 +15,7 @@ struct_no_prefix boost_control_s
 	uint8_t autoscale openLoopPart;Open loop;"percent", 0.5, 0, 0, 100, 1
 
 	! Closed loop
-	int8_t autoscale boostControllerClosedLoopPart;Closed loop;"%", 0.5, 0, -50, 50, 1
+	int16_t autoscale boostControllerClosedLoopPart;Closed loop;"%", 0.01, 0, -100, 100, 2
 
 	! Output
 	int16_t autoscale boostOutput;Output;"percent", 0.01, 0, -100, 100, 2

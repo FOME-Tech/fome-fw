@@ -441,7 +441,7 @@ extern CommandHandler console_line_callback;
 
 static void handleGetVersion(TsChannelBase* tsChannel) {
 	char versionBuffer[32];
-	chsnprintf(
+	fomeSnprintf(
 			versionBuffer,
 			sizeof(versionBuffer),
 			"FOME " QUOTE(SHORT_BOARD_NAME) " %d@" GIT_HASH_SHORT,
@@ -561,7 +561,7 @@ int TunerStudio::handleCrcCommand(TsChannelBase* tsChannel, uint8_t* data, int i
 						sendErrorCode(tsChannel, TS_RESPONSE_OUT_OF_RANGE);
 					}
 				} break;
-#ifdef TRIGGER_SCOPE
+#if TRIGGER_SCOPE
 				case TS_TRIGGER_SCOPE_ENABLE:
 					triggerScopeEnable();
 					break;
@@ -629,7 +629,7 @@ int TunerStudio::handleCrcCommand(TsChannelBase* tsChannel, uint8_t* data, int i
 		default:
 			sendErrorCode(tsChannel, TS_RESPONSE_UNRECOGNIZED_COMMAND);
 			static char tsErrorBuff[80];
-			chsnprintf(
+			fomeSnprintf(
 					tsErrorBuff, sizeof(tsErrorBuff), "ERROR: ignoring unexpected command %d [%c]", command, command);
 			tunerStudioError(tsChannel, tsErrorBuff);
 			return false;
