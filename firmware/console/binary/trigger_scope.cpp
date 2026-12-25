@@ -1,6 +1,6 @@
 #include "pch.h"
 
-#ifdef TRIGGER_SCOPE
+#if TRIGGER_SCOPE
 
 #include "trigger_scope.h"
 #include "trigger_scope_config.h"

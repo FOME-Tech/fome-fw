@@ -29,6 +29,11 @@
 #define EFI_KNOCK_SPECTRUM FALSE
 #endif
 
+// Needs hardware support: boards that have it turn it on in their board.mk
+#ifndef TRIGGER_SCOPE
+#define TRIGGER_SCOPE FALSE
+#endif
+
 #ifndef EFI_MC33816
 #define EFI_MC33816 TRUE
 #endif

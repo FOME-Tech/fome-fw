@@ -114,6 +114,23 @@ TEST_F(SensorBasic, SensorInitialized) {
 	EXPECT_FLOAT_EQ(result2.Value, 75);
 }
 
+TEST_F(SensorBasic, NonFiniteIsInvalid) {
+	MockSensor dut(SensorType::Clt);
+
+	for (float bad : {NAN, -NAN, INFINITY, -INFINITY}) {
+		dut.set(25);
+		EXPECT_FLOAT_EQ(25, dut.get().value_or(-1));
+
+		// Not a reading, and the old one mustn't stay either
+		dut.set(bad);
+		EXPECT_FALSE(dut.get().Valid);
+	}
+
+	// Recovers with the next good reading
+	dut.set(26);
+	EXPECT_FLOAT_EQ(26, dut.get().value_or(-1));
+}
+
 TEST_F(SensorBasic, HasSensor) {
 	MockSensor dut(SensorType::Clt);
 

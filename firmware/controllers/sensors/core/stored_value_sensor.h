@@ -13,6 +13,8 @@
 
 #include "efitime.h"
 
+#include <cmath>
+
 /**
  * @brief Base class for sensors that compute a value on one thread, and want
  * to make it available to consumers asynchronously.
@@ -74,7 +76,13 @@ public:
 	}
 
 	// A new reading is available: set and validate a new value for the sensor.
+	// NaN or infinity isn't a reading, so that invalidates the sensor instead.
 	void setValidValue(float value, efitick_t timestamp) {
+		if (!std::isfinite(value)) {
+			invalidate();
+			return;
+		}
+
 		// Set value before valid - so we don't briefly have the valid bit set on an invalid value
 		m_result = value;
 		m_lastUpdate = timestamp;
