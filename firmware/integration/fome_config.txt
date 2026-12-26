@@ -255,7 +255,7 @@ end_struct
 
 struct cranking_parameters_s
 uint16_t autoscale baseFuel;Fuel mass per cylinder per engine cycle while cranking, before the cranking CLT, duration and TPS multipliers. A reasonable start is 60 mg per litre of cylinder displacement, e.g. 30 mg for a 2 litre four cylinder.;"mg", 0.1, 0, 0, 500, 1
-int16_t rpm;Below this RPM the ECU uses cranking fuel and ignition. Once RPM passes it, the engine counts as running until it stops, even if RPM drops back below. Keep it a few hundred RPM below the lowest idle speed.;"RPM", 1, 0, 0, 3000, 0
+int16_t rpm;The engine is cranking until RPM first reaches this, then running until it stops. Also switches the starter disable and alternator outputs, so keep it a few hundred RPM below the lowest idle speed.;"RPM", 1, 0, 0, 3000, 0
 end_struct
 
 #define vvt_mode_e_enum "Inactive", "Single Tooth", "Toyota 3 Tooth", "Miata NB2", "Miata NA CMP", "Bosch Quick Start", "4/1", "ST 170", "Ford Barra 3+1", "Nissan VQ", "Honda K Intake", "Nissan MR18", "Mitsu 3A92", "VTwin by MAP", "Mitsu 6G75", "Mazda Skyactiv", "Honda K Exhaust", "Mitsubishi 4G92/93/94", "Mitsubishi 4G63", "Mazda L", "Honda K24Z Exhaust", "Honda J 6-2"
@@ -385,10 +385,10 @@ uint16_t engineSnifferRpmThreshold;Engine sniffer would be disabled above this r
 	uint8_t multisparkMaxExtraSparkCount;Configures the maximum number of extra sparks to fire (does not include main spark);"count", 1, 0, 1, 5, 0
 
 custom ignition_mode_e 1 bits, U08, @OFFSET@, [0:1], "Single Coil", "Individual Coils", "Wasted Spark", "Two Distributors"
-ignition_mode_e ignitionMode;Single coil = distributor\nIndividual coils = one coil per cylinder (COP, coil-near-plug), requires sequential mode\nWasted spark = Fires pairs of cylinders together, either one coil per pair of cylinders or one coil per cylinder\nTwo distributors = A pair of distributors, found on some BMW, Toyota and other engines
+ignition_mode_e ignitionMode;Single Coil = one coil and a distributor\nIndividual Coils = one output per cylinder, wasted spark until engine phase is known\nWasted Spark = cylinders half a cycle apart fire together\nTwo Distributors = two coil outputs alternating in firing order
 
 custom can_nbc_e 1 bits, U08, @OFFSET@, [0:4], "None", "FIAT", "VAG", "MAZDA RX8", "BMW", "W202", "BMW E90", "Haltech", "VAG MQB", "Nissan VQ35", "Genesis Coupe", "Honda K", "AiM", "type 13", "type 14"
-can_nbc_e canNbcType
+can_nbc_e canNbcType;Messages sent to a factory or aftermarket dash. Sent on the primary CAN bus only.
 
 uint8_t cylContributionWindow;;"deg", 1, 0, 45, 180, 0
 uint8_t cylContributionPhase;;"deg", 1, 0, 0, 250, 0
@@ -439,8 +439,8 @@ bit crankingFuelOnFirstMotion;Inject the first cranking cycle's fuel on all inje
 int16_t tpsMin;Closed throttle, 1 volt = 200 units;"ADC", 1, 0, 0, 1023, 0
 int16_t tpsMax;Full throttle, 1 volt = 200 units;"ADC", 1, 0, 0, 1023, 0
 
-int16_t tpsErrorDetectionTooLow;Minimum allowed position for throttle and accelerator position sensors. Beyond this value, the sensor will register an error.;"%", 1, 0, -10, 0, 0
-int16_t tpsErrorDetectionTooHigh;Maximum allowed position for throttle and accelerator position sensors. Beyond this value, the sensor will register an error.;"%", 1, 0, 100, 110, 0
+int16_t tpsErrorDetectionTooLow;A throttle, pedal or wastegate position reading below this counts as a failed sensor.;"%", 1, 0, -10, 0, 0
+int16_t tpsErrorDetectionTooHigh;A throttle, pedal or wastegate position reading above this counts as a failed sensor.;"%", 1, 0, 100, 110, 0
 
 cranking_parameters_s cranking
 	float ignitionDwellForCrankingMs;Coil dwell time used while cranking, instead of the running dwell table.;"ms", 1, 0, 0, 200, 1
@@ -563,12 +563,12 @@ float globalFuelCorrection;;"coef", 1, 0, 0, 1000, 2
 	brain_input_pin_e[CAM_INPUTS_COUNT iterate] camInputs;Input pin for this cam sensor. A cam input can find engine phase, measure cam position for VVT, or both.
 	
 struct afr_sensor_s
-	adc_channel_e hwChannel;
-	adc_channel_e hwChannel2;
-	uint16_t autoscale v1;;"volts", 0.001, 0, 0, 10, 3
-	uint16_t autoscale value1;;"AFR", 0.001, 0, 0, 50, 2
-	uint16_t autoscale v2;;"volts", 0.001, 0, 0, 10, 3
-	uint16_t autoscale value2;;"AFR", 0.001, 0, 0, 50, 2
+	adc_channel_e hwChannel;Analog input wired to the wideband controller for 'Lambda 1'.
+	adc_channel_e hwChannel2;Analog input wired to a second wideband controller, for 'Lambda 2'.
+	uint16_t autoscale v1;Controller output voltage at the first calibration point.;"volts", 0.001, 0, 0, 10, 3
+	uint16_t autoscale value1;AFR at 'Low voltage', on the gasoline scale (lambda x 14.7) whatever fuel you run.;"AFR", 0.001, 0, 0, 50, 2
+	uint16_t autoscale v2;Controller output voltage at the second calibration point.;"volts", 0.001, 0, 0, 10, 3
+	uint16_t autoscale value2;AFR at 'High voltage', on the gasoline scale (lambda x 14.7) whatever fuel you run.;"AFR", 0.001, 0, 0, 50, 2
 end_struct
 
 afr_sensor_s afr
@@ -621,10 +621,10 @@ engineSyncCam_e engineSyncCam;Select which cam is used for engine sync. Other ca
 
 	output_pin_e[MAX_CYLINDER_COUNT iterate] injectionPins;Output driving this cylinder's injector.
 	output_pin_e[MAX_CYLINDER_COUNT iterate] injectionPinsStage2;Output driving this cylinder's secondary (stage 2) injector.
-	output_pin_e[MAX_CYLINDER_COUNT iterate] ignitionPins;
+	output_pin_e[MAX_CYLINDER_COUNT iterate] ignitionPins;Output driving this cylinder's ignition coil or igniter.
 
 	pin_output_mode_e injectionPinMode;Output mode for all injector outputs, including stage 2. Leave at 'default' unless your injector drivers need an inverted or open collector signal.
-	pin_output_mode_e ignitionPinMode;
+	pin_output_mode_e ignitionPinMode;Output mode for all ignition outputs. Leave at 'default' unless your igniter or coils need otherwise, as the wrong polarity can burn out coils.
 
 	output_pin_e fuelPumpPin;Output that drives the fuel pump relay. Leave unassigned if the pump is not controlled by the ECU.
 	pin_output_mode_e fuelPumpPinMode;Output polarity and drive type for the fuel pump relay.
@@ -660,8 +660,8 @@ switch_input_pin_e clutchDownPin;Some cars have a switch to indicate that clutch
 
 	output_pin_e mainRelayPin;Output that drives the main relay coil. Only used on boards where the ECU controls the main relay.
 	Gpio sdCardCsPin;
-	Gpio canTxPin;set_can_tx_pin X
-	Gpio canRxPin;set_can_rx_pin X
+	Gpio canTxPin;CAN transmit pin of the primary bus.
+	Gpio canRxPin;CAN receive pin of the primary bus.
 
 	pin_output_mode_e mainRelayPinMode;Output polarity and drive type for the main relay.
 
@@ -691,7 +691,7 @@ bit is_enabled_spi_2
 	
 	bit enabledStep1Limiter
 	bit verboseTLE8888
-	bit enableVerboseCanTx;CAN broadcast using custom FOME protocol\nenable can_broadcast/disable can_broadcast
+	bit enableVerboseCanTx;Broadcast ECU data using FOME's own CAN format, on the bus picked by 'FOME CAN data bus'.
 	bit idleReturnTargetRamp;Smooth the return to idle: ramp the idle target, and any extra air commanded just before idling (dashpot air or the coasting table), down to normal over the return to idle duration. The ramp starts from the RPM the engine was at when it entered idle (no higher than the entry threshold), and is scaled down when the engine was already near the idle target. Helps prevent undershooting the idle target while returning to idle from coasting.
 	bit ecumasterEgtToCan;Read EcuMaster EGT to CAN. Expects little endian (Intel), and the CAN IDs specified below.
 	bit measureMapOnlyInOneCylinder;Take one MAP sampling window per engine cycle (at the first cylinder) instead of one per cylinder.
@@ -724,7 +724,7 @@ output_pin_e acFanPin;Optional Radiator Fan used with A/C
 	Gpio lps25BaroSensorScl
 	Gpio lps25BaroSensorSda
 
-	brain_input_pin_e vehicleSpeedSensorInputPin;
+	brain_input_pin_e vehicleSpeedSensorInputPin;Digital input the vehicle speed sensor is wired to. Leave unset if there is no wired sensor, including when using 'Enable CAN VSS'.
 	switch_input_pin_e clutchUpPin;Some vehicles have a switch to indicate that clutch pedal is all the way up
 	custom InjectorNonlinearMode 1 bits, U08, @OFFSET@, [0:1], "None", "Polynomial", "Ford (dual slope)", "Adder Table"
 	InjectorNonlinearMode injectorNonlinearMode;Correction for injectors that don't flow in proportion to pulse width at very short pulses. 'None' uses the flow rate and dead time alone.
@@ -748,7 +748,7 @@ output_pin_e acFanPin;Optional Radiator Fan used with A/C
 	pin_output_mode_e starterRelayDisablePinMode;On some vehicles we can disable starter once engine is already running
 
 	custom imu_type_e 1 bits, U08, @OFFSET@, [0:1], "None", "INVALID", "MM5.10", "INVALID"
-	imu_type_e imuType
+	imu_type_e imuType;Standalone CAN accelerometer and yaw sensor. With 'None', supported ABS modules selected in 'CAN VSS type' can supply these readings instead.
 
 	switch_input_pin_e startStopButtonPin
 	
@@ -804,7 +804,7 @@ output_pin_e acFanPin;Optional Radiator Fan used with A/C
 	bit useHbridgesToDriveIdleStepper;If enabled we use two H-bridges to drive stepper idle air valve
 	bit multisparkEnable
 	bit enableLaunchRetard
-	bit enableCanVss;Read VSS from OEM CAN bus according to selected CAN vehicle configuration.
+	bit enableCanVss;Read vehicle speed from a supported ABS module on CAN. Set the wired speed sensor 'Input' to NONE before enabling this.
 	bit enableOilPressureProtect;Cut fuel while the engine is running if oil pressure stays below the minimum for longer than the timeout.
 	bit stftIgnoreErrorMagnitude;If enabled, the trim adds or removes fuel at a constant rate (10% of fuel per 'Time const'), depending only on whether lambda is lean or rich of target, instead of at a rate proportional to the lambda error. More tolerant of sensor noise, but never settles completely.
 	bit enableSoftwareKnock;Listen to the knock sensor after each spark, and retard timing when knock is detected.
@@ -825,7 +825,7 @@ output_pin_e acFanPin;Optional Radiator Fan used with A/C
 	bit knockBankCyl12,"Channel 2","Channel 1";Knock sensor input to listen on for this cylinder. Pick the sensor mounted closest to it.
 	bit tcuEnabled
 	bit brakePedalPinInverted;Reverses the brake switch logic. Tick this if the switch pulls the input to ground when the brake is pressed.
-canBroadcast_e canBroadcastUseChannelTwo;
+canBroadcast_e canBroadcastUseChannelTwo;Which CAN bus the FOME data broadcast is sent on. 'none' sends nothing.
 	bit useRawOutputToDriveIdleStepper;If enabled we use four Push-Pull outputs to directly drive stepper idle air valve coilss
 bit verboseCan2,"Print all","Do not print";Print incoming and outgoing second bus CAN messages in FOME console
 
@@ -899,8 +899,8 @@ custom idle_mode_e 1 bits, U08, @OFFSET@, [0:0], "Open Loop + Closed Loop", "Ope
 	bit boardUseTempPullUp,"With Pull Ups","Piggyback Mode"
 	bit silentTriggerError;Do not print trigger sync error messages to the console. Printing can slow the ECU down on wheels with many teeth.
 	bit useLinearCltSensor;Treat the CLT input as a linear voltage sensor instead of a thermistor. The resistance fields at the lowest and middle temperatures are read as volts, and the highest point is ignored.
-	bit canReadEnabled;enable can_read/disable can_read
-	bit canWriteEnabled;enable can_write/disable can_write
+	bit canReadEnabled;Receive CAN messages: needed for every CAN input and for OBD2 requests. Takes effect after a reboot.
+	bit canWriteEnabled;Send periodic CAN messages: dash data, FOME broadcast and FOME wideband data. Takes effect after a reboot.
 	bit useLinearIatSensor;Treat the IAT input as a linear voltage sensor instead of a thermistor. The resistance fields at the lowest and middle temperatures are read as volts, and the highest point is ignored.
 	bit boardUse2stepPullDown,"With Pull Down","With Pull Up"
 	bit tachPulseDurationAsDutyCycle,"Duty cycle","Constant time";'Duty cycle' mode treats 'Pulse duration' as a fraction of each period, so 0.5 gives 50%. 'Constant time' mode treats it as the high time in ms
@@ -929,7 +929,7 @@ bit skippedWheelOnCam,"On camshaft","On crankshaft";Whether the primary trigger 
 	adc_channel_e vRefAdcChannel;
 
 	bit isInjectionEnabled;Enable fuel injection. When off, fuel is cut and no injectors fire.
-	bit isIgnitionEnabled
+	bit isIgnitionEnabled;Enable ignition. When off, no sparks are fired.
 	bit isCylinderCleanupEnabled;Flood clear: no fuel is injected while the engine is not running and the pedal (or TPS without a pedal sensor) is above 90%. Hold the pedal down while cranking to clear a flooded engine.
 	bit complexWallModel,"Advanced (tables)","Basic (constants)";Should we use tables to vary tau/beta based on CLT/MAP, or just with fixed values?
 	bit alwaysInstantRpm;Instant RPM is measured from the time between nearby trigger teeth instead of a whole engine cycle, which responds much faster to changes in engine speed.\nIt is used automatically on triggers with 24 or more teeth per engine cycle (a 12 tooth crank wheel or better). Enable this to also use it on triggers with fewer teeth, where it will be less accurate.
@@ -941,12 +941,12 @@ bit skippedWheelOnCam,"On camshaft","On crankshaft";Whether the primary trigger 
 	bit useSeparateVeForIdle;This activates a separate fuel table for Idle, this allows fine tuning of the idle fuelling.
 	bit verboseTriggerSynchDetails;Print each crank sync gap check to the console, with the measured and expected gap. Only active below 'Engine Sniffer Threshold' RPM.
 	bit alwaysResetPidLeavingIdle;Reset the closed loop idle I-term every time the engine leaves idle. When off, a positive I-term (adding air) is kept for the next return to idle, and a negative one is reset.
-	bit canBroadcastEgt;Disable to skip cam data frame (base + 9) if you have no EGT sensing.
-	bit canBroadcastCams;Disable to skip cam data frame (base + 8) if you have no VVT.
+	bit canBroadcastEgt;Disable to skip the EGT data frame (base + 9) if you have no EGT sensing.
+	bit canBroadcastCams;Disable to skip the cam data frame (base + 8) if you have no VVT.
 	bit pairedOddFireWastedSpark;For engines with uneven firing intervals where one coil fires a pair of companion cylinders, such as the Viper V10. Only the lower firing order cylinder of each pair needs an ignition output.
 bit useFixedBaroCorrFromMap;At power-up, read MAP once and use it as the barometric pressure until the next restart. Only applies if the reading is between 60 and 110 kPa. Overrides any baro sensor.
 bit useSeparateAdvanceForCranking,"Table","Fixed (auto taper)";In 'Fixed (auto taper)' mode, timing is held at 'Fixed cranking advance' up to half the cranking RPM, then tapered to running timing at the cranking RPM.\nIn 'Table' mode, the 'Cranking ignition advance' curve is used directly.
-bit useAdvanceCorrectionsForCranking;This enables the various ignition corrections during cranking (IAT, CLT, FSIO and PID idle).\nYou probably don't need this.
+bit useAdvanceCorrectionsForCranking;Apply the ignition timing corrections, such as IAT and CLT, during cranking too.\nYou probably don't need this.
 bit flexCranking;Use a second cranking CLT multiplier curve for E85, blending between the two by the ethanol content from the flex fuel sensor.
 bit isBoostControlEnabled;Turns boost control on. When off, the boost output is 0 %, which is also the position target sent to an electric wastegate.
 bit launchSmoothRetard;Interpolates the Ignition Retard from 0 to 100% within the RPM Range
@@ -989,7 +989,7 @@ custom pin_mode_e 1 bits, U08, @OFFSET@, [0:6], @@pin_mode_e_enum@@
 	float wwaeTau;Evaporation time constant of the fuel film on the port walls. Larger means the film holds on to its fuel for longer. Applies all the time, not only after a throttle change. Below 0.01 disables wall wetting.;"Seconds", 1, 0, 0, 3, 2
 	pid_s alternatorControl;
 	pid_s etb;
-	brain_input_pin_e turboSpeedSensorInputPin;
+	brain_input_pin_e turboSpeedSensorInputPin;Digital input the turbocharger speed sensor is wired to.
 int16_t tps2Min;Second throttle body, closed throttle, 1 volt = 200 units;"ADC", 1, 0, 0, 1023, 0
 int16_t tps2Max;Second throttle body, full throttle, 1 volt = 200 units;"ADC", 1, 0, 0, 1023, 0
 	output_pin_e starterControlPin
@@ -1028,14 +1028,14 @@ int16_t tps2Max;Second throttle body, full throttle, 1 volt = 200 units;"ADC", 1
 	uint8_t coastingFuelCutVssLow;Below this speed, disable DFCO. Use this to prevent jerkiness from fuel enable/disable in low gears.;"kph", 1, 0, 0, 255, 0
 	uint8_t coastingFuelCutVssHigh;Above this speed, allow DFCO. Use this to prevent jerkiness from fuel enable/disable in low gears.;"kph", 1, 0, 0, 255, 0
 	uint8_t autoscale noFuelTrimAfterDfcoTime;Pause closed loop fueling after deceleration fuel cut occurs. Set this to a little longer than however long is required for normal fueling behavior to resume after fuel cut.;"sec", 0.1, 0, 0, 10, 1
-	uint8_t autoscale ignTestOnTime;Duration of each test pulse;"ms", 0.1, 0, 0, 10, 1
+	uint8_t autoscale ignTestOnTime;Coil charge (dwell) time for each ignition coil test pulse. Keep it close to your coil's normal dwell.;"ms", 0.1, 0, 0, 10, 1
 
 	custom WssToVssMode 1 bits, U08, @OFFSET@, [0:2], "Disable", "Average fronts", "Average rears", "Average all 4"
-	WssToVssMode wssToVssMode;If enabled, calculate vehicle speed from wheel speed inputs. Pick which wheels to average in to vehicle speed, so you can intentionally pick the driven or undriven wheels depending on your application.
+	WssToVssMode wssToVssMode;Which CAN wheel speeds to average into vehicle speed. 'Disable' uses the module's own vehicle speed signal.
 
 	float tpsAccelEnrichmentThreshold;Maximum change delta of TPS percentage over the 'length'. Actual TPS change has to be above this value in order for TPS/TPS acceleration to kick in.;"roc", 1, 0, 0, 200, 1
 
-    brain_input_pin_e[2 iterate] auxSpeedSensorInputPin;
+    brain_input_pin_e[2 iterate] auxSpeedSensorInputPin;Digital input for a general purpose frequency sensor, read in Hz.
 	uint8_t totalGearsCount;Number of forward gears in the transmission. Set to match how many gear ratios you fill in.;"", 1, 0, 1, @@GEARS_COUNT@@, 0
 
 	custom InjectionTimingMode 1 bits, U08, @OFFSET@, [0:1], "End of injection", "Start of injection", "Center of injection"
@@ -1051,11 +1051,11 @@ int16_t tps2Max;Second throttle body, full throttle, 1 volt = 200 units;"ADC", 1
 
 	#define can_baudrate_e_enum "50kbps", "83.33kbps", "100kbps", "125kbps", "250kbps", "500kbps", "1Mbps"
 	custom can_baudrate_e 1 bits, U08, @OFFSET@, [0:2], @@can_baudrate_e_enum@@
-	can_baudrate_e canBaudRate; set can_baudrate
+	can_baudrate_e canBaudRate;Speed of the primary CAN bus. Must match every device on it. Takes effect after a reboot.
 
 	ve_override_e veOverrideMode;Load axis for the VE table. 'None' uses the load from the fuel strategy. This only changes which row is read, not how airmass is calculated.\nAdvanced users only: If you aren't sure you need this, you probably don't need this.
 
-	can_baudrate_e can2BaudRate;
+	can_baudrate_e can2BaudRate;Speed of the secondary CAN bus. Must match every device on it. Takes effect after a reboot.
 
 	#define load_override_e_enum "None", "MAP", "TPS", "Acc Pedal", "Cyl Filling %"
 	custom load_override_e 1 bits, U08, @OFFSET@, [0:2], @@load_override_e_enum@@
@@ -1067,8 +1067,8 @@ int16_t tps2Max;Second throttle body, full throttle, 1 volt = 200 units;"ADC", 1
 	uint8_t mc33_hpfp_max_hold;Maximum amount of time the solenoid can be active before assuming a programming error;"ms", 1, 0, 0, 255, 0
 
 	bit stepperDcInvertedPins;Enable if DC-motor driver (H-bridge) inverts the signals (eg. RZ7899 on Hellen boards). Applies to the electronic throttle H-bridges as well as the idle stepper.
-	bit canOpenBLT; Allow OpenBLT on Primary CAN
-	bit can2OpenBLT; Allow OpenBLT on Secondary CAN
+	bit canOpenBLT;Let a message on the primary CAN bus reboot the ECU into the bootloader, for firmware updates over CAN.
+	bit can2OpenBLT;Let a message on the secondary CAN bus reboot the ECU into the bootloader, for firmware updates over CAN.
 	bit injectorFlowAsMassFlow,"mass flow","volumetric flow";Units for injector flow: volumetric (cc/min) or mass (g/s). Volumetric flow is converted assuming a fuel density of 0.72 g/cc.
 	uint8_t autoscale benchTestOffTime;Time between bench test pulses;"ms", 5, 0, 0, 2000, 0
 
@@ -1076,8 +1076,8 @@ int16_t tps2Max;Second throttle body, full throttle, 1 volt = 200 units;"ADC", 1
 	uint8_t autoscale lambdaProtectionRestoreLoad;After a cut, fuel only returns once fuel load (MAP in kPa for speed density) is at or below this, along with TPS and RPM.;"%", 10, 0, 0, 1000, 0
 
 	pin_input_mode_e launchActivatePinMode;
-	Gpio can2TxPin;set_can2_tx_pin X
-	Gpio can2RxPin;set_can2_rx_pin X
+	Gpio can2TxPin;CAN transmit pin of the secondary bus.
+	Gpio can2RxPin;CAN receive pin of the secondary bus.
 	pin_output_mode_e starterControlPinMode;
 	adc_channel_e wastegatePositionSensor;Analog input for an electric wastegate's position sensor.
 	load_override_e ignOverrideMode;Load axis for the ignition table and the other tables that use ignition load (trailing spark, cylinder trims, IAT correction, knock). 'None' uses the load from the fuel strategy.\nAdvanced users only: If you aren't sure you need this, you probably don't need this.
@@ -1101,7 +1101,7 @@ int16_t tps2Max;Second throttle body, full throttle, 1 volt = 200 units;"ADC", 1
 	float fixedTiming;Ignition timing held in 'fixed' timing mode, once the engine is running. Use it to check 'Trigger Angle Advance' with a timing light.;"deg", 1, 0, -720, 720, 2
 	float mapLowValueVoltage;Sensor voltage at the low pressure point of a 'Custom' sensor. Also used by a 'Custom' baro sensor.;"v", 1, 0, 0, 10, 2
 	float mapHighValueVoltage;Sensor voltage at the high pressure point of a 'Custom' sensor. Also used by a 'Custom' baro sensor.;"v", 1, 0, 0, 10, 2
-	float egoValueShift;EGO value correction;"value", 1, 0, -10, 10, 2
+	float egoValueShift;Offset added to the analog wideband reading, in gasoline scale AFR. Positive reads leaner.;"value", 1, 0, -10, 10, 2
 
 	output_pin_e[CAM_INPUTS_COUNT iterate] vvtPins;Output pin driving the VVT solenoid for this cam. Bank 2 uses the same target table, PID and hold duty as bank 1 for the same cam.
 
@@ -1115,7 +1115,7 @@ int16_t tps2Max;Second throttle body, full throttle, 1 volt = 200 units;"ADC", 1
 	int8_t[CAMS_PER_BANK iterate] vvtItermMax;Upper limit of the PID integral (I) term, in % duty.;"%", 1, 0, -100, 100, 0
 	int8_t[CAMS_PER_BANK iterate] vvtOutputMin;Lowest duty sent to the solenoid while VVT control is active. Applied last, after the hold duty curve and battery voltage compensation.;"%", 1, 0, 0, 100, 0
 	int8_t[CAMS_PER_BANK iterate] vvtOutputMax;Highest duty sent to the solenoid while VVT control is active. Applied last, after the hold duty curve and battery voltage compensation.;"%", 1, 0, 0, 100, 0
-	int8_t minimumIgnitionTiming;Minimim timing advance allowed. No spark on any cylinder will ever fire after this angle BTDC. For example, setting -10 here means no spark ever fires later than 10 deg ATDC. Note that this only concerns the primary spark: any trailing sparks or multispark may violate this constraint.;"deg BTDC", 1, 0, -90, 90, 0
+	int8_t minimumIgnitionTiming;Minimum timing advance allowed. No spark on any cylinder will ever fire after this angle BTDC. For example, setting -10 here means no spark ever fires later than 10 deg ATDC. Note that this only concerns the primary spark: any trailing sparks or multispark may violate this constraint.;"deg BTDC", 1, 0, -90, 90, 0
 	int8_t maximumIgnitionTiming;Maximum timing advance allowed. No spark on any cylinder will ever fire before this angle BTDC. For example, setting 45 here means no spark ever fires earlier than 45 deg BTDC;"deg BTDC", 1, 0, -90, 90, 0
 	uint16_t alternatorPwmFrequency;;"Hz", 1, 0, 0, 3000, 0
 
@@ -1198,7 +1198,7 @@ tChargeMode_e tChargeMode;How the split between IAT and CLT is worked out: from 
 	uint8_t autoscale maxInjectorDutySustainedTimeout;How long injector duty may stay above the sustained limit before fuel is cut. Set to 0 to cut without any delay.;"sec", 0.1, 0, 0, 5, 1
 
 	custom can_vss_nbc_e 2 bits, U08, @OFFSET@, [0:2], "BMW_e46", "W202", "BMW E8x/E9x MK60e5", "MX-5 NC", "AUMOVIO MK 100 UHP"
-	can_vss_nbc_e canVssNbcType
+	can_vss_nbc_e canVssNbcType;ABS module whose CAN messages are decoded for speed and, on some types, wheel speeds, brake state and accelerations.
 
 	uint8_t auxSpeedWindowMs;Aux speed sensors are averaged over this long. Longer is smoother but slower to respond.;"ms", 1, 0, 0, 255, 0
 	int16_t vvtControlMinRpm;VVT control stays off until RPM is above this.;"RPM", 1, 0, 0, 3000, 0
@@ -1239,7 +1239,7 @@ float tChargeAirDecrLimit;Fastest the charge temperature estimate may fall. 0 me
 	int16_t tpsAccelFractionPeriod;A delay in cycles between fuel-enrich. portions;"cycles", 1, 0, 0, 500, 0
 
 	uint8_t autoscale rpmHardLimitHyst;If the hard limit is 7200rpm and hysteresis is 200rpm, then when the ECU sees 7200rpm, fuel/ign will cut, and stay cut until 7000rpm (7200-200) is reached;"RPM", 10, 0, 0, 2500, 0
-	uint8_t ignTestCount;How many test bench pulses do you want;"", 1, 0, 0, 50, 0
+	uint8_t ignTestCount;Number of sparks fired by each press of an ignition coil test button.;"", 1, 0, 0, 50, 0
 
 	float tpsAccelFractionDivisor;A fraction divisor: 1 or less = entire portion at once, or split into diminishing fractions;"coef", 1, 0, 0, 100, 2
 
@@ -1332,7 +1332,7 @@ float tChargeAirDecrLimit;Fastest the charge temperature estimate may fall. 0 me
 output_pin_e acrPin2;
 
 	uint8_t autoscale etbMinimumPosition;Set a minimum allowed target position to avoid slamming/driving against the hard mechanical stop in the throttle.;"%", 0.1, 0, 0, 10, 1
-	uint8_t autoscale ignTestOffTime;Time between bench test pulses;"ms", 5, 0, 0, 2000, 0
+	uint8_t autoscale ignTestOffTime;Pause between ignition coil test pulses.;"ms", 5, 0, 0, 2000, 0
 
 	#define fuel_pressure_sensor_mode_e_enum "Absolute", "Gauge", "Differential", "INVALID"
 	custom fuel_pressure_sensor_mode_e 1 bits, U08, @OFFSET@, [0:1], @@fuel_pressure_sensor_mode_e_enum@@
@@ -1351,7 +1351,7 @@ uint8_t alsEtbPosition;;"", 1, 0, 0, 20000, 0
 	uint8_t instantRpmRange;Crank angle that instant RPM is measured over, back from the current tooth.;"deg", 1, 0, 0, 250, 0
 	uint8_t widebandPumpGain;;"%", 1, 0, 0, 200, 0
 
-	uint16_t autoscale canVssScaling;Scale the reported vehicle speed value from CAN. Example: Parameter set to 1.1, CAN VSS reports 50kph, ECU will report 55kph instead.;"ratio", 0.0001, 0, 0.5, 1.5, 4
+	uint16_t autoscale canVssScaling;Multiplier applied to vehicle and wheel speeds received over CAN. 1.1 turns 50 kph into 55 kph.;"ratio", 0.0001, 0, 0.5, 1.5, 4
 
 	uint8_t ALSIdleAdd;;"%", 1, 0, 0, 100, 0
 	uint8_t ALSEtbAdd;;"%", 1, 0, 0, 100, 0
@@ -1360,7 +1360,7 @@ uint8_t alsEtbPosition;;"", 1, 0, 0, 20000, 0
 	pin_input_mode_e ALSActivatePinMode;
 
 	custom WidebandMode 1 bits, S08, @OFFSET@, [0:1], "Analog", "FOME Internal (CAN)", "AEM X-Series (CAN)"
-	WidebandMode widebandMode;Select which type of wideband O2 controller you're using.
+	WidebandMode widebandMode;How the ECU reads the wideband controller. 'Analog' reads a voltage, the CAN types need CAN read and write enabled. Power cycle after changing.
 
 	uint8_t autoscale tpsSecondaryMaximum;Partial redundancy: first throttle sensor position at which the secondary sensor reaches its maximum. For Ford, use about 53. For Toyota ETCS-i, use about 65. 0 or 100 means both sensors travel the full range. Values under 20 are raised to 20.;"%", 0.5, 0, 0, 100, 1
 	uint8_t autoscale ppsSecondaryMaximum;Partial redundancy: how far the secondary pedal sensor travels as a percent of the primary. For Toyota ETCS-i, use about 69. 0 or 100 means both sensors travel the full range. Values under 20 are raised to 20.;"%", 0.5, 0, 0, 100, 1
@@ -1392,14 +1392,14 @@ pin_input_mode_e[LUA_DIGITAL_INPUT_COUNT iterate] luaDigitalInputPinModes;
 	Gpio spi6misoPin;
 	Gpio spi6sckPin;
 
-	uint16_t canSleepPeriodMs;FOME verbose data transmit period (approximate);"ms", 1, 0, 0, 1000, 0
+	uint16_t canSleepPeriodMs;Time between FOME data broadcast transmissions, rounded down to a fixed step between 5 and 1000 ms.;"ms", 1, 0, 0, 1000, 0
 
 	struct CanVirtualInput
-		uint32_t id;CAN ID to match for this input;"", 1, 0, 0, 536870911, 0
-		uint8_t byte;Which byte to read the value from;"", 1, 0, 0, 7, 0
-		uint8_t bitOffset;Which bit within the specified byte to read;"", 1, 0, 0, 7, 0
-		uint8_t autoscale timeout;If no frame is received in this time, revert to the configured default value;"", 0.1, 0, 0, 10, 1
-		uint8_t defaultValue;Default value in case the timeout expires;"", 1, 0, 0, 1, 0
+		uint32_t id;CAN ID of the message this input reads, in decimal.;"", 1, 0, 0, 536870911, 0
+		uint8_t byte;Byte of the message to read, counting from 0.;"", 1, 0, 0, 7, 0
+		uint8_t bitOffset;Bit within that byte, 0 being the least significant.;"", 1, 0, 0, 7, 0
+		uint8_t autoscale timeout;Seconds without the message before the input takes its default value. At 0 the input always reads the default.;"", 0.1, 0, 0, 10, 1
+		uint8_t defaultValue;State of the input (0 or 1) before the first message and after the timeout.;"", 1, 0, 0, 1, 0
 	end_struct
 
 	CanVirtualInput[CAN_VIRTUAL_INPUT_PINS_COUNT iterate] canVirtualInputs
@@ -1503,13 +1503,13 @@ engine_configuration_s engineConfiguration;
 		uint8_t[ETB_BIAS_CURVE_LENGTH] autoscale etbBiasBins;target TPS value, 0 to 100%;"target TPS position", 0.5, 0, 0, 100, 1
 		int16_t[ETB_BIAS_CURVE_LENGTH] autoscale etbBiasValues;PWM bias, -100% to 100%. The output of this table is added to the output of the ETB PID function to generate the final ETB Duty output.;"ETB duty cycle bias", 0.1, 0, -100, 100, 1
 
-	uint16_t[DWELL_CURVE_SIZE] sparkDwellRpmBins;On Single Coil or Wasted Spark setups you have to lower dwell at high RPM;"RPM", 1, 0, 0, 25000, 0
-	uint16_t[DWELL_CURVE_SIZE] autoscale sparkDwellValues;;"ms", 0.01, 0, 0, 30, 2
+	uint16_t[DWELL_CURVE_SIZE] sparkDwellRpmBins;Engine speed points of the 'Dwell time base' curve, in ascending order.;"RPM", 1, 0, 0, 25000, 0
+	uint16_t[DWELL_CURVE_SIZE] autoscale sparkDwellValues;Running coil dwell time at nominal battery voltage, before 'Dwell voltage correction'.;"ms", 0.01, 0, 0, 30, 2
 
 	int8_t[CLT_CURVE_SIZE] autoscale autotemp cltIdleRpmBins;CLT-based idle target RPM;"C", 2, 0, -40, 200, 0
 	uint8_t[CLT_CURVE_SIZE] autoscale cltIdleRpm;Sets the target engine speed that is used for the closed-loop idle air and closed-loop idle timing algorithms.;"RPM", 20, 0, 0, 5000, 0
-	int8_t[CLT_TIMING_CURVE_SIZE] autotemp cltTimingBins;CLT-based timing correction;"C", 1, 0, -40, 120, 1
-	int8_t[CLT_TIMING_CURVE_SIZE] autoscale cltTimingExtra;;"degree", 0.1, 0, -30, 30, 1
+	int8_t[CLT_TIMING_CURVE_SIZE] autotemp cltTimingBins;Coolant temperature axis of the warmup timing correction.;"C", 1, 0, -40, 120, 1
+	int8_t[CLT_TIMING_CURVE_SIZE] autoscale cltTimingExtra;Timing added at each coolant temperature. Positive advances, negative retards.;"degree", 0.1, 0, -30, 30, 1
 
 
 	int16_t[SCRIPT_CURVE_16] autoscale scriptCurve1Bins;;"x", 0.1, 0, -3270, 3270, 2
@@ -1599,9 +1599,9 @@ float[CLT_CURVE_SIZE] cltIdleCorr;    CLT-based open loop idle position multipli
 uint32_t[MAF_DECODING_COUNT] autoscale mafDecoding;;"kg/hour", 0.001, 0, 0, 4000, 3
 uint16_t[MAF_DECODING_COUNT] autoscale mafDecodingBins;;"V", 0.01, 0, 0, 20, 2
 
-int8_t[8 x 8] autoscale ignitionIatCorrTable;;"deg", 0.1, 0, -25, 25, 1
-int8_t[8] autotemp ignitionIatCorrTempBins;;"C", 1, 0, -40, 120, 0
-uint8_t[8] autoscale ignitionIatCorrLoadBins;;"Load", 5, 0, 0, 1000, 0
+int8_t[8 x 8] autoscale ignitionIatCorrTable;Timing added by intake air temperature and ignition load. Positive advances, negative retards.;"deg", 0.1, 0, -25, 25, 1
+int8_t[8] autotemp ignitionIatCorrTempBins;Intake air temperature axis of the IAT timing correction.;"C", 1, 0, -40, 120, 0
+uint8_t[8] autoscale ignitionIatCorrLoadBins;Ignition load axis of the IAT timing correction.;"Load", 5, 0, 0, 1000, 0
 
 int16_t[IGN_RPM_COUNT x IGN_LOAD_COUNT] injectionPhase;Injection angle in degrees after the cylinder's firing TDC. 'Injection phase control mode' sets whether this is the end, start or centre of the pulse.;"deg", 1, 0, -720, 720, 0
 uint16_t[FUEL_LOAD_COUNT] injPhaseLoadBins;;"Load", 1, 0, 0, 1000, 0
@@ -1619,9 +1619,9 @@ int8_t[SCRIPT_TABLE_8 x SCRIPT_TABLE_8] vvtTable2;Exhaust cam target, in degrees
 uint16_t[SCRIPT_TABLE_8] vvtTable2LoadBins;Load axis. Fuel load, unless 'Exhaust target Y axis override' is set.;"L", 1, 0, 0, 1000, 0
 uint16_t[SCRIPT_TABLE_8] vvtTable2RpmBins;;"RPM", 1, 0, 0, 18000, 0
 
-int16_t[IGN_RPM_COUNT x IGN_LOAD_COUNT] autoscale ignitionTable;;"deg", 0.1, 0, -20, 90, 1
-uint16_t[IGN_LOAD_COUNT] ignitionLoadBins;;"Load", 1, 0, 0, 1000, 0
-uint16_t[IGN_RPM_COUNT] ignitionRpmBins;;"RPM",	   1, 0, 0, 18000, 0
+int16_t[IGN_RPM_COUNT x IGN_LOAD_COUNT] autoscale ignitionTable;Ignition advance in degrees before TDC, by RPM and ignition load.;"deg", 0.1, 0, -20, 90, 1
+uint16_t[IGN_LOAD_COUNT] ignitionLoadBins;Load axis of the ignition table. The input follows the fuel strategy or 'Override ignition table load axis'.;"Load", 1, 0, 0, 1000, 0
+uint16_t[IGN_RPM_COUNT] ignitionRpmBins;RPM axis of the ignition table.;"RPM",	   1, 0, 0, 18000, 0
 uint8_t[8 x 8] autoscale trailingIgnitionTable;;"deg", 0.1, 0, 0, 25, 1
 uint16_t[8] trailingIgnitionLoadBins;;"Load", 1, 0, 0, 1000, 0
 uint16_t[8] trailingIgnitionRpmBins;;"RPM",	   1, 0, 0, 18000, 0
@@ -1676,8 +1676,8 @@ struct cyl_trim_s
 end_struct
 
 ! All ign trim tables share axes
-uint16_t[TRIM_SIZE] ignTrimLoadBins;;"", 1, 0, 0, 1000, 0
-uint16_t[TRIM_SIZE] ignTrimRpmBins;;"rpm", 1, 0, 0, 20000, 0
+uint16_t[TRIM_SIZE] ignTrimLoadBins;Ignition load axis, shared by all the cylinder ignition trim tables.;"", 1, 0, 0, 1000, 0
+uint16_t[TRIM_SIZE] ignTrimRpmBins;RPM axis, shared by all the cylinder ignition trim tables.;"rpm", 1, 0, 0, 20000, 0
 cyl_trim_s[12 iterate] ignTrims
 
 ! All fuel trim tables share axes
@@ -1769,8 +1769,8 @@ uint16_t[CLT_LIMITER_CURVE_SIZE] cltRevLimitRpm;RPM limit at each coolant temper
 uint16_t[FUEL_LEVEL_TABLE_COUNT] autoscale fuelLevelBins;Sender voltage points for the fuel level curve. Must be in ascending order.;"volt", {1/@@PACK_MULT_VOLTAGE@@}, 0, 0, 5, 3
 uint8_t[FUEL_LEVEL_TABLE_COUNT] fuelLevelValues;Fuel level in percent at each sender voltage.;"%", 1, 0, 0, 100, 0
 
-uint8_t[DWELL_CURVE_SIZE] autoscale dwellVoltageCorrVoltBins;;"volts", 0.1, 0, 0, 20, 1
-uint8_t[DWELL_CURVE_SIZE] autoscale dwellVoltageCorrValues;;"multiplier", 0.02, 0, 0, 5, 2
+uint8_t[DWELL_CURVE_SIZE] autoscale dwellVoltageCorrVoltBins;Battery voltage points of the 'Dwell voltage correction' curve.;"volts", 0.1, 0, 0, 20, 1
+uint8_t[DWELL_CURVE_SIZE] autoscale dwellVoltageCorrValues;Multiplier on the running dwell time at this battery voltage, 1 at nominal voltage.;"multiplier", 0.02, 0, 0, 5, 2
 
 uint16_t[16] autoscale smallPulseAdderBins;Base pulse width breakpoints, before dead time, for the small pulse adder.;"ms", 0.001, 0, 0, 20, 3
 int16_t[16] autoscale smallPulseAdderValues;Time added to pulses of this base width.;"ms", 0.001, 0, -20, 20, 3
@@ -1795,8 +1795,8 @@ uint8_t[8] postCrankingEnrichRuntimeBins;Time since cranking ended points for th
 	vr_threshold_s[VR_THRESHOLD_COUNT iterate] vrThreshold;
 
 	custom wifi_string_t 24 string, ASCII, @OFFSET@, 24
-	wifi_string_t wifiAccessPointSsid
-	wifi_string_t wifiAccessPointPassword
+	wifi_string_t wifiAccessPointSsid;Name of the ECU's own Wi-Fi network. If blank, 'FOME EFI' is used. Takes effect after a power cycle.
+	wifi_string_t wifiAccessPointPassword;Password for the ECU's own network, at least 8 characters. Blank or shorter leaves it open. Takes effect after a power cycle.
 
 	struct VvtOpenLoop
 		int8_t[8] autotemp bins;Oil temperature, or coolant temperature if there is no oil temperature sensor.;"C", 1, 0, -40, 120, 0
@@ -1814,8 +1814,8 @@ uint8_t[8] postCrankingEnrichRuntimeBins;Time since cranking ended points for th
 
 	KnockGain[MAX_CYLINDER_COUNT iterate] knockGains
 
-	uint8_t[4 iterate] lambdaSensorSourceIndex;Physical CAN bus sensor index to use for logical lambda sensor channel;"", 1, 0, 0, 15, 0
-	uint8_t[4 iterate] lambdaSensorSourceBus;CAN bus to use for lambda sensor channel;"", 1, 1, 1, 2, 0
+	uint8_t[4 iterate] lambdaSensorSourceIndex;Index of the CAN wideband controller that feeds this lambda channel. AEM X-Series sends on ID 0x180 plus this, FOME controllers on 0x190 plus twice this.;"", 1, 0, 0, 15, 0
+	uint8_t[4 iterate] lambdaSensorSourceBus;CAN bus this lambda channel's controller is on. 1 is the primary bus, 2 the secondary.;"", 1, 1, 1, 2, 0
 
 	#define FAN_TABLE_SIZE 6
 
@@ -1837,8 +1837,8 @@ uint8_t[8] postCrankingEnrichRuntimeBins;Time since cranking ended points for th
 	custom wifi_password_t 64 string, ASCII, @OFFSET@, 64
 
 	struct wifi_sta_network_s
-		wifi_ssid_t ssid
-		wifi_password_t password
+		wifi_ssid_t ssid;Name of a 2.4 GHz network to join at power-up, tried in order. Leave all blank to always use access point mode.
+		wifi_password_t password;WPA/WPA2 password for this network. Leave blank for an open network.
 	end_struct
 
 	#define WIFI_STA_NETWORK_COUNT 3
@@ -1848,7 +1848,7 @@ uint8_t[8] postCrankingEnrichRuntimeBins;Time since cranking ended points for th
 	! Allows connecting to the board by name instead of by IP address, on networks where the router
 	! registers DHCP hostnames in its local DNS. Leave blank to use the WiFi module's own name (WINC-XX-YY).
 	custom wifi_hostname_t 32 string, ASCII, @OFFSET@, 32
-	wifi_hostname_t wifiHostname
+	wifi_hostname_t wifiHostname;Name the ECU gives your router when it joins a network. Letters, digits and hyphens only. Takes effect after a power cycle.
 
 	#define BOOST_CUT_SIZE 4
 
