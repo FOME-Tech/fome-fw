@@ -19,13 +19,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Stays at the default -O0: optimizing can remove a bad memory access before address sanitizer sees it
           - name: linux
             os: ubuntu-latest
-            make-args: COVERAGE=yes
 
+          # The slowest to build, so optimized to make up for it by running the tests faster
           - name: macos
             os: macos-latest
-            make-args: COVERAGE=yes
+            make-args: OPT_LEVEL=-O1
 
           # Can't share the linux build: Valgrind isn't compatible with address sanitizer.
           # It takes several times as long at -O0, and above -O1 can report errors that aren't there.
@@ -56,7 +57,7 @@ jobs:
       working-directory: ./.github/workflows/
       run: |
         sudo ./add-ubuntu-latest-apt-mirrors.sh
-        sudo apt-get install mtools zip dosfstools sshpass lcov valgrind
+        sudo apt-get install mtools zip dosfstools valgrind
 
     - name: Install required software (macos)
       if: ${{ matrix.os == 'macos-latest' }}
@@ -76,11 +77,6 @@ jobs:
       working-directory: ./unit_tests/
       #run: ASAN_OPTIONS=detect_stack_use_after_return=1 build/fome_test
       run: build/fome_test
-
-    - name: Generate Code Coverage
-      if: ${{ matrix.name == 'linux' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-      working-directory: ./unit_tests/
-      run: ./ci_gcov.sh
 
     - name: Run Tests (sharded)
       working-directory: ./unit_tests/
