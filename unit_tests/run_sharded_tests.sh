@@ -6,11 +6,18 @@
 set -euo pipefail
 
 export GTEST_TOTAL_SHARDS=1000
-for IDX in {0..999}
-do
-	export GTEST_SHARD_INDEX=$IDX
-	build/fome_test
-done
 
-unset GTEST_TOTAL_SHARDS
-unset GTEST_SHARD_INDEX
+# Only a failed shard's output is shown: they run in parallel, so it would all be mixed together
+run_shard() {
+	local output
+	if ! output=$(GTEST_SHARD_INDEX=$1 build/fome_test 2>&1); then
+		printf 'Shard %s failed:\n%s\n' "$1" "$output"
+		return 1
+	fi
+}
+export -f run_shard
+
+# One shard per core at a time. xargs runs them all even if one fails, then fails itself.
+seq 0 $((GTEST_TOTAL_SHARDS - 1)) | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I{} bash -c 'run_shard {}'
+
+echo "All $GTEST_TOTAL_SHARDS shards passed"
