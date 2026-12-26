@@ -75,9 +75,10 @@ jobs:
       working-directory: ./unit_tests/
       run: |
         make clean
-        make -j4 SANITIZE=no
+        # Valgrind takes several times as long at -O0, and above -O1 can report errors that aren't there
+        make -j4 SANITIZE=no OPT_LEVEL=-O1
 
     - name: Run Tests (Valgrind)
       if: ${{ matrix.os != 'macos-latest' }}
       working-directory: ./unit_tests/
-      run: valgrind --error-exitcode=1 --exit-on-first-error=yes --leak-check=no --show-error-list=yes build/fome_test
+      run: bash ./run_sharded_tests.sh 4 valgrind --error-exitcode=1 --exit-on-first-error=yes --leak-check=no --show-error-list=yes
