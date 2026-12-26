@@ -11,16 +11,42 @@ on:
 
 jobs:
   build:
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
 
     strategy:
+      # Let the others finish even if one fails
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          # Stays at the default -O0: optimizing can remove a bad memory access before address sanitizer sees it
+          - name: linux
+            os: ubuntu-latest
+
+          # The slowest to build, so optimized to make up for it by running the tests faster
+          - name: macos
+            os: macos-latest
+            make-args: OPT_LEVEL=-O1
+
+          # Can't share the linux build: Valgrind isn't compatible with address sanitizer.
+          # It takes several times as long at -O0, and above -O1 can report errors that aren't there.
+          - name: linux-valgrind
+            os: ubuntu-latest
+            make-args: SANITIZE=no OPT_LEVEL=-O1
+            shard-args: 4 valgrind --error-exitcode=1 --exit-on-first-error=yes --leak-check=no --show-error-list=yes
 
     steps:
     - uses: actions/checkout@v7
-      with:
-        submodules: true
+
+    # Only what the tests use: the ARM toolchain and OpenBLT are most of the download
+    - name: Checkout Submodules
+      run: |
+        git submodule update --init --depth=1 unit_tests/googletest
+        git submodule update --init --depth=1 firmware/ext/ChibiOS
+        git submodule update --init --depth=1 firmware/ext/libfirmware
+        git submodule update --init --depth=1 firmware/ext/lua
+        git submodule update --init --depth=1 firmware/ext/luaaa
+        git submodule update --init --depth=1 firmware/ext/wideband_firmware
 
     - name: Discover cores
       if: ${{ matrix.os != 'macos-latest' }}
@@ -31,7 +57,7 @@ jobs:
       working-directory: ./.github/workflows/
       run: |
         sudo ./add-ubuntu-latest-apt-mirrors.sh
-        sudo apt-get install mtools zip dosfstools sshpass lcov valgrind
+        sudo apt-get install mtools zip dosfstools valgrind
 
     - name: Install required software (macos)
       if: ${{ matrix.os == 'macos-latest' }}
@@ -45,31 +71,13 @@ jobs:
 
     - name: Build Tests
       working-directory: ./unit_tests/
-      run: make -j4 COVERAGE=yes
+      run: make -j4 ${{ matrix.make-args }}
 
     - name: Run Tests
       working-directory: ./unit_tests/
       #run: ASAN_OPTIONS=detect_stack_use_after_return=1 build/fome_test
       run: build/fome_test
 
-    - name: Generate Code Coverage
-      if: ${{ matrix.os != 'macos-latest' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-      working-directory: ./unit_tests/
-      run: ./ci_gcov.sh
-
     - name: Run Tests (sharded)
       working-directory: ./unit_tests/
-      run: bash ./run_sharded_tests.sh
-
-    - name: Rebuild Tests For Valgrind
-      # Valgrind isn't compatible with address sanitizer, so we have to rebuild the code
-      if: ${{ matrix.os != 'macos-latest' }}
-      working-directory: ./unit_tests/
-      run: |
-        make clean
-        make -j4 SANITIZE=no
-
-    - name: Run Tests (Valgrind)
-      if: ${{ matrix.os != 'macos-latest' }}
-      working-directory: ./unit_tests/
-      run: valgrind --error-exitcode=1 --exit-on-first-error=yes --leak-check=no --show-error-list=yes build/fome_test
+      run: bash ./run_sharded_tests.sh ${{ matrix.shard-args }}
