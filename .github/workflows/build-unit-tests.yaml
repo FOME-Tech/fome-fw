@@ -11,11 +11,28 @@ on:
 
 jobs:
   build:
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
 
     strategy:
+      # Let the others finish even if one fails
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - name: linux
+            os: ubuntu-latest
+            make-args: COVERAGE=yes
+
+          - name: macos
+            os: macos-latest
+            make-args: COVERAGE=yes
+
+          # Can't share the linux build: Valgrind isn't compatible with address sanitizer.
+          # It takes several times as long at -O0, and above -O1 can report errors that aren't there.
+          - name: linux-valgrind
+            os: ubuntu-latest
+            make-args: SANITIZE=no OPT_LEVEL=-O1
+            shard-args: 4 valgrind --error-exitcode=1 --exit-on-first-error=yes --leak-check=no --show-error-list=yes
 
     steps:
     - uses: actions/checkout@v7
@@ -53,7 +70,7 @@ jobs:
 
     - name: Build Tests
       working-directory: ./unit_tests/
-      run: make -j4 COVERAGE=yes
+      run: make -j4 ${{ matrix.make-args }}
 
     - name: Run Tests
       working-directory: ./unit_tests/
@@ -61,24 +78,10 @@ jobs:
       run: build/fome_test
 
     - name: Generate Code Coverage
-      if: ${{ matrix.os != 'macos-latest' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+      if: ${{ matrix.name == 'linux' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       working-directory: ./unit_tests/
       run: ./ci_gcov.sh
 
     - name: Run Tests (sharded)
       working-directory: ./unit_tests/
-      run: bash ./run_sharded_tests.sh
-
-    - name: Rebuild Tests For Valgrind
-      # Valgrind isn't compatible with address sanitizer, so we have to rebuild the code
-      if: ${{ matrix.os != 'macos-latest' }}
-      working-directory: ./unit_tests/
-      run: |
-        make clean
-        # Valgrind takes several times as long at -O0, and above -O1 can report errors that aren't there
-        make -j4 SANITIZE=no OPT_LEVEL=-O1
-
-    - name: Run Tests (Valgrind)
-      if: ${{ matrix.os != 'macos-latest' }}
-      working-directory: ./unit_tests/
-      run: bash ./run_sharded_tests.sh 4 valgrind --error-exitcode=1 --exit-on-first-error=yes --leak-check=no --show-error-list=yes
+      run: bash ./run_sharded_tests.sh ${{ matrix.shard-args }}
