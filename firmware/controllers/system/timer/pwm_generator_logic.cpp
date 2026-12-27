@@ -332,6 +332,8 @@ void startSimplePwm(SimplePwm* state, const char* msg, OutputPin* output, float 
 	state->outputPins[0] = output;
 
 	state->setFrequency(frequency);
+	// It may have been stopped before, and a stopped PWM ignores its duty
+	state->isStopRequested = false;
 	state->setSimplePwmDutyCycle(dutyCycle);
 	state->weComplexInit(&state->seq, nullptr, applyPinState);
 }

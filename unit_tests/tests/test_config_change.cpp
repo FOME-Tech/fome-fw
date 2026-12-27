@@ -98,6 +98,32 @@ TEST(ConfigChange, ConfiguredPwmFollowsWanted) {
 	EXPECT_FALSE(pin.getLogicValue());
 }
 
+// Started again after a stop, it starts at the duty it's given, not at whatever it was doing when it stopped
+TEST(ConfigChange, ConfiguredPwmRestartsAtItsStartingDuty) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setTimeNowUs(1'000'000);
+
+	OutputPin pin;
+	SimplePwm pwm("test");
+	ConfiguredPwm dut(pwm);
+
+	dut.startIfWanted(true, "test", &pin, 100, 0);
+	pwm.setSimplePwmDutyCycle(1);
+	EXPECT_TRUE(pin.getLogicValue());
+
+	dut.stopIfUnwanted(false);
+	EXPECT_FALSE(pin.getLogicValue());
+
+	dut.startIfWanted(true, "test", &pin, 100, 0);
+	EXPECT_FALSE(pin.getLogicValue());
+
+	eth.moveTimeForwardAndInvokeEventsUs(50'000);
+	EXPECT_FALSE(pin.getLogicValue());
+
+	dut.stopIfUnwanted(false);
+	eth.engine.scheduler.clear();
+}
+
 TEST(ConfigChange, ConfiguredPwmRefusedFrequencyIsNotRunning) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
