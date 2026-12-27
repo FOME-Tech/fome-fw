@@ -37,5 +37,4 @@ public enum ts_command_e {
 	TS_UNUSED_29,
 	TS_SET_ENGINE_TYPE,
 	TS_SET_DEFAULT_ENGINE,
-	TS_LUA_OUTPUT_CATEGORY,
 }

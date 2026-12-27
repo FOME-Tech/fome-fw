@@ -28,12 +28,12 @@ constexpr inline const char* getBench_mode_e(bench_mode_e value) {
 			return "BENCH_IDLE_VALVE";
 		case BENCH_MAIN_RELAY:
 			return "BENCH_MAIN_RELAY";
-		case BENCH_SECOND_IDLE_VALVE:
-			return "BENCH_SECOND_IDLE_VALVE";
 		case BENCH_STARTER_DISABLE_RELAY:
 			return "BENCH_STARTER_DISABLE_RELAY";
 		case BENCH_STARTER_ENABLE_RELAY:
 			return "BENCH_STARTER_ENABLE_RELAY";
+		case BENCH_UNUSED_13:
+			return "BENCH_UNUSED_13";
 		case BENCH_VVT_1_TARGET_BUMP:
 			return "BENCH_VVT_1_TARGET_BUMP";
 		case BENCH_VVT_2_TARGET_BUMP:
@@ -486,8 +486,6 @@ constexpr inline const char* getTs_command_e(ts_command_e value) {
 			return "TS_IGNITION_CATEGORY";
 		case TS_INJECTOR_CATEGORY:
 			return "TS_INJECTOR_CATEGORY";
-		case TS_LUA_OUTPUT_CATEGORY:
-			return "TS_LUA_OUTPUT_CATEGORY";
 		case TS_SET_DEFAULT_ENGINE:
 			return "TS_SET_DEFAULT_ENGINE";
 		case TS_SET_ENGINE_TYPE:
