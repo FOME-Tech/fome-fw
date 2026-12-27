@@ -65,34 +65,33 @@ struct output_channels_s {
 	// Error: Pedal
 	// offset 0 bit 15
 	bool isPedalError : 1 {};
-	// Launch control: Triggered
-	// offset 0 bit 16
-	bool launchTriggered : 1 {};
 	// Error: TPS2
-	// offset 0 bit 17
+	// offset 0 bit 16
 	bool isTps2Error : 1 {};
 	// Error: Injector Fault
-	// offset 0 bit 18
+	// offset 0 bit 17
 	bool injectorFault : 1 {};
 	// Error: Ignition Fault
-	// offset 0 bit 19
+	// offset 0 bit 18
 	bool ignitionFault : 1 {};
-	// offset 0 bit 20
+	// offset 0 bit 19
 	bool isUsbConnected : 1 {};
 	// DFCO: Active
-	// offset 0 bit 21
+	// offset 0 bit 20
 	bool dfcoActive : 1 {};
 	// Air: MAF airmass limited
-	// offset 0 bit 22
+	// offset 0 bit 21
 	bool mafAirmassLimited : 1 {};
 	// Fuel: First motion pulse
 	// The first cranking cycle was injected when the engine started to turn
-	// offset 0 bit 23
+	// offset 0 bit 22
 	bool crankingFirstMotionPulse : 1 {};
 	// Reboot required
 	// A setting burned since the ECU started only takes effect after it restarts
-	// offset 0 bit 24
+	// offset 0 bit 23
 	bool rebootRequired : 1 {};
+	// offset 0 bit 24
+	bool unusedBit_0_24 : 1 {};
 	// offset 0 bit 25
 	bool unusedBit_0_25 : 1 {};
 	// offset 0 bit 26
