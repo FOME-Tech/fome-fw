@@ -204,6 +204,8 @@ TEST(ignition, coilDutyCycleIssue977) {
 	ASSERT_EQ(4, engine->ignitionState.getDwell()) << "running dwell";
 
 	ASSERT_NEAR(26.66666, getCoilDutyCycle(rpm), 0.0001);
+
+	EXPECT_EQ(0, getCoilDutyCycle(0)) << "stopped";
 }
 
 TEST(ignition, dwellFollowsRpm) {

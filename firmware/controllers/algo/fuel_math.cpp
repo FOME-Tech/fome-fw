@@ -263,6 +263,11 @@ float getInjectionModeDurationMultiplier(injection_mode_e mode) {
 }
 
 percent_t getInjectorDutyCycle(float rpm) {
+	if (rpm == 0) {
+		// Not turning, so there's no engine cycle to be a share of
+		return 0;
+	}
+
 	auto mode = getCurrentInjectionMode();
 	floatms_t totalInjectiorAmountPerCycle = engine->engineState.injectionDuration * getNumberOfInjections(mode);
 	floatms_t engineCycleDuration = getEngineCycleDuration(rpm);
@@ -270,6 +275,11 @@ percent_t getInjectorDutyCycle(float rpm) {
 }
 
 percent_t getInjectorDutyCycleStage2(float rpm) {
+	if (rpm == 0) {
+		// Not turning, so there's no engine cycle to be a share of
+		return 0;
+	}
+
 	auto mode = getCurrentInjectionMode();
 	floatms_t totalInjectiorAmountPerCycle = engine->engineState.injectionDurationStage2 * getNumberOfInjections(mode);
 	floatms_t engineCycleDuration = getEngineCycleDuration(rpm);
