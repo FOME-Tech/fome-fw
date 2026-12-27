@@ -797,8 +797,11 @@ void stopCanDevice(CANDriver* device) {
 	auto can = device->can;
 
 	can->IER = 0;
-	can->TSR = CAN_TSR_ABRQ0 | CAN_TSR_ABRQ1 | CAN_TSR_ABRQ2;
-	can->MCR |= CAN_MCR_INRQ;
+
+	// Reset it to sleep mode, whatever it was doing. Asking it to stop instead waits for the frame it's sending or
+	// receiving, which never ends once the pins are disconnected, and then canStart() waits for that forever. This
+	// keeps the filters, which are in CAN1 for both buses.
+	can->MCR = CAN_MCR_RESET;
 #endif
 
 	canStop(device);
