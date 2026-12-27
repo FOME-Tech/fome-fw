@@ -66,8 +66,18 @@ float Pid::getUnclampedOutput(float target, float input, float dTime) {
 	return pTerm + iTerm + dTerm + m_parameters->offset;
 }
 
-float Pid::getOutput(float target, float input, float dTime) {
+expected<float> Pid::getOutput(float target, float input, float dTime) {
 	float output = getUnclampedOutput(target, input, dTime);
+
+	if (!std::isfinite(output)) {
+		warning(ObdCode::CUSTOM_PID_DTERM, "PID: output not finite, resetting");
+
+		// The integrator would otherwise hold on to a NaN forever
+		reset();
+		previousError = 0;
+
+		return unexpected;
+	}
 
 	if (output > m_parameters->maxValue) {
 		output = m_parameters->maxValue;

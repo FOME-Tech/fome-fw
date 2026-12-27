@@ -248,7 +248,7 @@ float IdleController::getIdleTimingAdjustment(float rpm, float rpmRate, float ta
 
 	// We're now in the idle mode, and RPM is inside the Timing-PID regulator work zone!
 	m_timingPid.setDTermOverride(-rpmRate);
-	return m_timingPid.getOutput(targetRpm, rpm, FAST_CALLBACK_PERIOD_MS / 1000.0f);
+	return m_timingPid.getOutput(targetRpm, rpm, FAST_CALLBACK_PERIOD_MS / 1000.0f).value_or(0);
 }
 
 percent_t IdleController::getReturnToIdleAir(Phase phase, percent_t idleOpenLoop, float returnRampFraction) {
@@ -302,7 +302,7 @@ float IdleController::getClosedLoop(IIdleController::Phase phase, float rpm, flo
 	mightResetPid = true;
 
 	m_pid.setDTermOverride(-rpmRate);
-	return m_pid.getOutput(targetRpm, rpm, FAST_CALLBACK_PERIOD_MS / 1000.0f);
+	return m_pid.getOutput(targetRpm, rpm, FAST_CALLBACK_PERIOD_MS / 1000.0f).value_or(0);
 }
 
 float IdleController::getIdlePosition(float rpm, float rpmRate) {

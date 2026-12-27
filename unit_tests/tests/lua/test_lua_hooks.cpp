@@ -264,6 +264,41 @@ TEST(LuaHooks, SettersRejectNonFinite) {
 	EXPECT_FLOAT_EQ(1.25f, engine->engineState.lua.fuelMult);
 }
 
+TEST(LuaHooks, LookupsRejectNonFinite) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	EXPECT_NO_THROW(testLuaExecString("table3d(1, 1000, 40)"));
+	EXPECT_NO_THROW(testLuaExecString("curve(1, 40)"));
+	EXPECT_NO_THROW(testLuaExecString("interpolate(1, 10, 5, 50, 3)"));
+
+	for (std::string bad : {"0/0", "-(0/0)", "1/0", "-1/0"}) {
+		EXPECT_ANY_THROW(testLuaExecString(("table3d(1, " + bad + ", 40)").c_str())) << bad;
+		EXPECT_ANY_THROW(testLuaExecString(("table3d(1, 1000, " + bad + ")").c_str())) << bad;
+		EXPECT_ANY_THROW(testLuaExecString(("curve(1, " + bad + ")").c_str())) << bad;
+		EXPECT_ANY_THROW(testLuaExecString(("interpolate(1, 10, 5, 50, " + bad + ")").c_str())) << bad;
+	}
+
+	// Both points at the same X: there's no line through them
+	EXPECT_ANY_THROW(testLuaExecString("interpolate(1, 10, 1, 50, 3)"));
+}
+
+TEST(LuaHooks, PidRecoversFromNan) {
+	const char* script = R"(
+	function testFunc()
+		local pid = Pid.new(1, 1, 0, -100, 100)
+		pid:get(0/0, 5)
+		local output = pid:get(10, 5)
+
+		-- P = 5, plus a little from I
+		if output > 4.9 and output < 5.1 then
+			return 0
+		end
+		return 1
+	end
+	)";
+	EXPECT_EQ(testLuaReturnsNumber(script), 0);
+}
+
 TEST(LuaHooks, SensorNonFiniteIsInvalid) {
 	const char* script = R"(
 	function testFunc()
@@ -318,6 +353,21 @@ TEST(LuaHooks, TestGetChannel_InjectorPulseWidth) {
 	)"),
 			4.56f,
 			1e-4f);
+}
+
+TEST(LuaHooks, TestGetChannel_InjectorDutyWhenStopped) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	Sensor::setMockValue(SensorType::Rpm, 0);
+	engine->engineState.injectionDuration = 5;
+
+	EXPECT_EQ(
+			testLuaReturnsNumber(R"(
+		function testFunc()
+			return getChannel("InjectorDutyCycle")
+		end
+	)"),
+			0);
 }
 
 TEST(LuaHooks, TestGetChannel_AfrPreservesFraction) {
