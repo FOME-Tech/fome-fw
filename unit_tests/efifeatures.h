@@ -48,6 +48,9 @@
 
 #define EFI_LUA TRUE
 
+// On a fake CAN driver, see chibios-mock/mock_can.h
+#define EFI_CAN_SUPPORT TRUE
+
 #define EFI_HPFP TRUE
 
 #define EFI_MAIN_RELAY_CONTROL TRUE

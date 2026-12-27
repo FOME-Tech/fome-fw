@@ -11,7 +11,7 @@
 #include "value_lookup.h"
 #include "can_filter.h"
 #include "lua_getchannel.h"
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 #include "can_msg_tx.h"
 #endif // EFI_CAN_SUPPORT
 #include "settings.h"
@@ -133,7 +133,7 @@ static uint32_t getArray(lua_State* l, int paramIndex, uint8_t* data, uint32_t s
 	return result;
 }
 
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 
 static CanBusIndex validateCanChannelAndConvertFromHumanIntoZeroIndex(lua_State* l) {
 	lua_Integer channel = luaL_checkinteger(l, 1);
@@ -948,14 +948,12 @@ void configureRusefiLuaHooks(lua_State* l) {
 	});
 #endif // EFI_SHAFT_POSITION_INPUT
 
-#if EFI_CAN_SUPPORT
-	lua_register(l, "canRxAdd", lua_canRxAdd);
-	lua_register(l, "canRxAddMask", lua_canRxAddMask);
-#endif // EFI_CAN_SUPPORT
 #endif // not EFI_UNIT_TEST
 
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 	lua_register(l, "txCan", lua_txCan);
+	lua_register(l, "canRxAdd", lua_canRxAdd);
+	lua_register(l, "canRxAddMask", lua_canRxAddMask);
 #endif
 
 #ifdef MODULE_TRIP_ODO

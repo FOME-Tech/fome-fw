@@ -20,22 +20,22 @@ using namespace std::string_literals;
 
 class TestCanStreamer : public ICanStreamer {
 public:
-	virtual can_msg_t transmit(canmbx_t mailbox, const CanTxMessage* ctfp, can_sysinterval_t timeout) override {
+	virtual msg_t transmit(canmbx_t mailbox, const CanTxMessage* ctfp, sysinterval_t timeout) override {
 		const CANTxFrame* frame = ctfp->getFrame();
 		// invoke copy constructor to clone frame
 		CANTxFrame localCopy = *frame;
 		localCopy.DLC = 8;
 		ctfList.emplace_back(localCopy);
-		return CAN_MSG_OK;
+		return MSG_OK;
 	}
 
-	virtual can_msg_t receive(canmbx_t mailbox, CANRxFrame* crfp, can_sysinterval_t timeout) override {
+	virtual msg_t receive(canmbx_t mailbox, CANRxFrame* crfp, sysinterval_t timeout) override {
 		if (crfList.empty()) {
-			return CAN_MSG_TIMEOUT;
+			return MSG_TIMEOUT;
 		}
 		*crfp = *crfList.begin();
 		crfList.pop_front();
-		return CAN_MSG_OK;
+		return MSG_OK;
 	}
 
 	template <typename T>

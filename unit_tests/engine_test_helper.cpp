@@ -7,6 +7,8 @@
 
 #include "pch.h"
 
+#include "cli_registry.h"
+
 #include "trigger_decoder.h"
 #include "speed_density.h"
 #include "fuel_math.h"
@@ -79,6 +81,7 @@ EngineTestHelper::EngineTestHelper(
 
 	// Start from nothing, like the firmware does: no burn applies until startup has finished
 	configStepsReset();
+	resetConsoleActions();
 
 	enginePins.reset();
 	// In case the previous test's teardown didn't run (persistentConfig is empty here, so this releases every pin)

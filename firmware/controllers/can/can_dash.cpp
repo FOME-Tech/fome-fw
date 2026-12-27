@@ -49,7 +49,7 @@
 #define HONDA_TACH_1DC 0x1DC
 
 static Timer mph_timer;
-static time_msecs_t mph_ctr;
+static uint32_t mph_ctr;
 
 /**
  * https://docs.google.com/spreadsheets/d/1IkP05ODpjNt-k4YQLYl58_TNlN9U4IBu5z7i0BPVEM4
@@ -545,7 +545,7 @@ void canDashboardBMWE90(CanCycle cycle) {
 			auto vehicleSpeed = Sensor::getOrZero(SensorType::VehicleSpeed);
 			float mph = vehicleSpeed * 0.6213712;
 			// number of elapsed 50ms periods since the last message
-			mph_ctr = (time_msecs_t)(mph_timer.getElapsedSecondsAndReset(getTimeNowNt()) * 20);
+			mph_ctr = (uint32_t)(mph_timer.getElapsedSecondsAndReset(getTimeNowNt()) * 20);
 			mph_a = (mph_ctr * mph / 2);
 			mph_2a = mph_a + mph_last;
 			mph_last = mph_2a;

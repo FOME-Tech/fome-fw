@@ -9,3 +9,9 @@ giving us the desired control precision.
 
 Lets code that only needs ChibiOS's block device interface (`BaseBlockDevice`) build in the unit tests. The interface
 itself comes from the real ChibiOS headers.
+
+# `mock_can.h`
+
+A fake CAN driver behind the ChibiOS API, included by `hal.h`. The firmware's CAN code, from `can_hw.cpp` up, runs on it
+unchanged. Assign a bus's pins (see `mpu_util.h`) for it to start. Threads don't run in unit tests, so nothing is received
+or sent periodically by itself: call `processCanRxMessage()` with a frame, and look at `CAND1.sent`.

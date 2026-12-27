@@ -30,6 +30,12 @@ class Obd2 : public ::testing::Test {
 protected:
 	StrictMock<MockCanTxHandler> handler;
 
+	// Replies go out on a real (fake) bus
+	EngineTestHelper eth{engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
+							 cfg->canTxPin = Gpio::D1;
+							 cfg->canRxPin = Gpio::D0;
+						 }};
+
 	void SetUp() override {
 		setCanTxMockHandler(&handler);
 

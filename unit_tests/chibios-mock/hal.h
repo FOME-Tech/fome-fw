@@ -1,7 +1,7 @@
 /**
  * @file hal.h
  *
- * Stands in for the ChibiOS HAL, for code that only needs its block device interface. The interface is the real one.
+ * Stands in for the ChibiOS HAL: its block device interface, which is the real one, and a fake CAN driver.
  */
 
 #pragma once
@@ -18,3 +18,8 @@
 // In this order: hal_ioblock.h needs hal_objects.h, but doesn't include it
 #include "../../firmware/ext/ChibiOS/os/hal/include/hal_objects.h"
 #include "../../firmware/ext/ChibiOS/os/hal/include/hal_ioblock.h"
+
+#ifdef __cplusplus
+#include "mock-threads.h"
+#include "mock_can.h"
+#endif

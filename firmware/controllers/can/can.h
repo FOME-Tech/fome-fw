@@ -7,13 +7,11 @@
 
 #pragma once
 
-#if EFI_UNIT_TEST || !EFI_CAN_SUPPORT
-#include "can_mocks.h"
-#endif // EFI_PROD_CODE
-
-#if !EFI_UNIT_TEST
 #include "hal.h"
-#endif // EFI_UNIT_TEST
+
+#if !EFI_CAN_SUPPORT
+#include "can_mocks.h"
+#endif // EFI_CAN_SUPPORT
 
 #include "periodic_thread_controller.h"
 

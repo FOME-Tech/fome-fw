@@ -51,10 +51,14 @@ bool acceptCanRx(int /*sid*/) {
 	return true;
 }
 
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 
 #include "can.h"
+#include "obd2.h"
 #include "can_sensor.h"
+#include "can_imu.h"
+#include "can_vss.h"
+#include "rusefi_wideband.h"
 
 struct CanListenerTailSentinel : public CanListener {
 	CanListenerTailSentinel()
@@ -84,15 +88,6 @@ void registerCanSensor(CanSensorBase& sensor) {
 	registerCanListener(sensor);
 	sensor.Register();
 }
-
-#endif // EFI_CAN_SUPPORT || EFI_UNIT_TEST
-
-#if EFI_CAN_SUPPORT
-
-#include "obd2.h"
-#include "can_imu.h"
-#include "can_vss.h"
-#include "rusefi_wideband.h"
 
 /**
  * this build-in CAN sniffer is very basic but that's our CAN sniffer
@@ -144,19 +139,14 @@ static StoredValueSensor canEgts[8] = {
 		{SensorType::EGT8, MS2NT(500)},
 };
 
-static bool didRegisterCanEgt = false;
-
 static void processEgtCan(CanBusIndex busIndex, const CANRxFrame& frame) {
 	if (!engineConfiguration->ecumasterEgtToCan) {
 		return;
 	}
 
-	if (!didRegisterCanEgt) {
-		didRegisterCanEgt = true;
-
-		for (auto& egt : canEgts) {
-			egt.Register();
-		}
+	// Does nothing if they already are
+	for (auto& egt : canEgts) {
+		egt.Register();
 	}
 
 	size_t offset = 0;

@@ -173,10 +173,10 @@ public:
 		stopCanDevice(m_device);
 		m_device = nullptr;
 
-#if EFI_PROD_CODE
+#ifdef EFI_CAN_TX_AF
 		efiSetPadUnused(m_config.txPin);
 		efiSetPadUnused(m_config.rxPin);
-#endif // EFI_PROD_CODE
+#endif // EFI_CAN_TX_AF
 	}
 
 	void startIfStopped(const CanBus& otherBus) {
@@ -226,11 +226,11 @@ private:
 
 		canStart(device, findCanConfig(m_config.baudRate));
 
-#if EFI_PROD_CODE
+#ifdef EFI_CAN_TX_AF
 		bool isBus0 = m_index == CanBusIndex::Bus0;
 		efiSetPadMode(isBus0 ? "CAN TX" : "CAN2 TX", m_config.txPin, PAL_MODE_ALTERNATE(EFI_CAN_TX_AF));
 		efiSetPadMode(isBus0 ? "CAN RX" : "CAN2 RX", m_config.rxPin, PAL_MODE_ALTERNATE(EFI_CAN_RX_AF));
-#endif // EFI_PROD_CODE
+#endif // EFI_CAN_TX_AF
 
 		return device;
 	}

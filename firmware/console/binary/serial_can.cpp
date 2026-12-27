@@ -20,23 +20,16 @@
 #define PRINT_EOL ""
 #endif
 
-// todo: this file is asking to improve conditional compilation. unit_tests is a special case
-#if HAL_USE_CAN || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 #include "serial_can.h"
 #include "can.h"
 #include "can_msg_tx.h"
-#endif // HAL_USE_CAN || EFI_UNIT_TEST
 
-#if HAL_USE_CAN
 static CanStreamer streamer;
 static CanStreamerState state(&streamer);
 static CanTsListener listener;
-#endif // HAL_USE_CAN
 
-#if HAL_USE_CAN || EFI_UNIT_TEST
-
-int CanStreamerState::sendFrame(
-		const IsoTpFrameHeader& header, const uint8_t* data, int num, can_sysinterval_t timeout) {
+int CanStreamerState::sendFrame(const IsoTpFrameHeader& header, const uint8_t* data, int num, sysinterval_t timeout) {
 	int dlc = 8; // standard 8 bytes
 	CanTxMessage txmsg(CAN_ECU_SERIAL_TX_ID, dlc, CanBusIndex::Bus0, false);
 
@@ -82,14 +75,14 @@ int CanStreamerState::sendFrame(
 	}
 
 	// send the frame!
-	if (streamer->transmit(CAN_ANY_MAILBOX, &txmsg, timeout) == CAN_MSG_OK) {
+	if (streamer->transmit(CAN_ANY_MAILBOX, &txmsg, timeout) == MSG_OK) {
 		return numBytes;
 	}
 	return 0;
 }
 
 // returns the number of copied bytes
-int CanStreamerState::receiveFrame(CANRxFrame* rxmsg, uint8_t* buf, int num, can_sysinterval_t timeout) {
+int CanStreamerState::receiveFrame(CANRxFrame* rxmsg, uint8_t* buf, int num, sysinterval_t timeout) {
 	if (rxmsg == nullptr || rxmsg->DLC < 1) {
 		return 0;
 	}
@@ -176,7 +169,7 @@ int CanStreamerState::receiveFrame(CANRxFrame* rxmsg, uint8_t* buf, int num, can
 	return numBytesToCopy;
 }
 
-int CanStreamerState::sendDataTimeout(const uint8_t* txbuf, int numBytes, can_sysinterval_t timeout) {
+int CanStreamerState::sendDataTimeout(const uint8_t* txbuf, int numBytes, sysinterval_t timeout) {
 	int offset = 0;
 
 	if (engineConfiguration->verboseIsoTp) {
@@ -213,7 +206,7 @@ int CanStreamerState::sendDataTimeout(const uint8_t* txbuf, int numBytes, can_sy
 #if !EFI_UNIT_TEST // todo: add FC to unit-tests?
 		CANRxFrame rxmsg;
 		for (int numFcReceived = 0;; numFcReceived++) {
-			if (streamer->receive(CAN_ANY_MAILBOX, &rxmsg, timeout) != CAN_MSG_OK) {
+			if (streamer->receive(CAN_ANY_MAILBOX, &rxmsg, timeout) != MSG_OK) {
 #ifdef SERIAL_CAN_DEBUG
 				PRINT("*** ERROR: CAN Flow Control frame not received" PRINT_EOL);
 #endif /* SERIAL_CAN_DEBUG */
@@ -282,7 +275,7 @@ int CanStreamerState::getDataFromFifo(uint8_t* rxbuf, size_t& numBytes) {
 	return i;
 }
 
-can_msg_t CanStreamerState::streamAddToTxTimeout(size_t* np, const uint8_t* txbuf, can_sysinterval_t timeout) {
+msg_t CanStreamerState::streamAddToTxTimeout(size_t* np, const uint8_t* txbuf, sysinterval_t timeout) {
 	int numBytes = *np;
 	int offset = 0;
 
@@ -322,20 +315,20 @@ can_msg_t CanStreamerState::streamAddToTxTimeout(size_t* np, const uint8_t* txbu
 		PRINT("*** INFO: in buffer %d" PRINT_EOL, txFifoBuf.getCount());
 	}
 
-	return CAN_MSG_OK;
+	return MSG_OK;
 }
 
-can_msg_t CanStreamerState::streamFlushTx(can_sysinterval_t timeout) {
+msg_t CanStreamerState::streamFlushTx(sysinterval_t timeout) {
 	int numSent = sendDataTimeout((const uint8_t*)txFifoBuf.getElements(), txFifoBuf.getCount(), timeout);
 	if (numSent != txFifoBuf.getCount()) {
 		// warning(ObdCode::CUSTOM_ERR_CAN_COMMUNICATION, "CAN sendDataTimeout() problems");
 	}
 	txFifoBuf.clear();
 
-	return CAN_MSG_OK;
+	return MSG_OK;
 }
 
-can_msg_t CanStreamerState::streamReceiveTimeout(size_t* np, uint8_t* rxbuf, can_sysinterval_t timeout) {
+msg_t CanStreamerState::streamReceiveTimeout(size_t* np, uint8_t* rxbuf, sysinterval_t timeout) {
 	int i = 0;
 	size_t availableBufferSpace = *np;
 
@@ -345,7 +338,7 @@ can_msg_t CanStreamerState::streamReceiveTimeout(size_t* np, uint8_t* rxbuf, can
 	// if even more data is needed, then we receive more CAN frames
 	while (availableBufferSpace > 0) {
 		CANRxFrame rxmsg;
-		if (streamer->receive(CAN_ANY_MAILBOX, &rxmsg, timeout) == CAN_MSG_OK) {
+		if (streamer->receive(CAN_ANY_MAILBOX, &rxmsg, timeout) == MSG_OK) {
 			int numReceived = receiveFrame(&rxmsg, rxbuf + i, availableBufferSpace, timeout);
 
 			if (numReceived < 1) {
@@ -366,7 +359,7 @@ can_msg_t CanStreamerState::streamReceiveTimeout(size_t* np, uint8_t* rxbuf, can
 	}
 #endif /* SERIAL_CAN_DEBUG */
 
-	return CAN_MSG_OK;
+	return MSG_OK;
 }
 static int isoTpPacketCounter = 0;
 
@@ -384,20 +377,18 @@ void CanTsListener::decodeFrame(const CANRxFrame& frame, efitick_t /*nowNt*/) {
 	}
 }
 
-#if HAL_USE_CAN
-
 void CanStreamer::init() {
 	registerCanListener(listener);
 }
 
-can_msg_t CanStreamer::transmit(canmbx_t /*mailbox*/, const CanTxMessage* /*ctfp*/, can_sysinterval_t /*timeout*/) {
+msg_t CanStreamer::transmit(canmbx_t /*mailbox*/, const CanTxMessage* /*ctfp*/, sysinterval_t /*timeout*/) {
 	// we do nothing here - see CanTxMessage::~CanTxMessage()
-	return CAN_MSG_OK;
+	return MSG_OK;
 }
 
-can_msg_t CanStreamer::receive(canmbx_t /*mailbox*/, CANRxFrame* crfp, can_sysinterval_t timeout) {
+msg_t CanStreamer::receive(canmbx_t /*mailbox*/, CANRxFrame* crfp, sysinterval_t timeout) {
 	// see CanTsListener and processCanRxMessage()
-	return listener.get(*crfp, timeout) ? CAN_MSG_OK : CAN_MSG_TIMEOUT;
+	return listener.get(*crfp, timeout) ? MSG_OK : MSG_TIMEOUT;
 }
 
 void canStreamInit() {
@@ -416,6 +407,4 @@ msg_t canStreamReceiveTimeout(size_t* np, uint8_t* rxbuf, sysinterval_t timeout)
 	return state.streamReceiveTimeout(np, rxbuf, timeout);
 }
 
-#endif /* HAL_USE_CAN */
-
-#endif // HAL_USE_CAN || EFI_UNIT_TEST
+#endif // EFI_CAN_SUPPORT

@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include "efifeatures.h"
+#include "can.h"
 
 // Configuration sequence step, see config_steps.cpp. A burn restarts only the bus whose settings changed. Frames sent
 // on it meanwhile are dropped.

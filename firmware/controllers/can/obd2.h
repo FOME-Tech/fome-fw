@@ -45,9 +45,9 @@
 #define PID_OIL_TEMPERATURE 0x5C
 #define PID_FUEL_RATE 0x5E
 
-#if HAL_USE_CAN || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 void obdOnCanPacketRx(const CANRxFrame& rx, CanBusIndex busIndex);
-#endif /* HAL_USE_CAN */
+#endif /* EFI_CAN_SUPPORT */
 
 #define ODB_RPM_MULT 4
 #define ODB_TEMP_EXTRA 40

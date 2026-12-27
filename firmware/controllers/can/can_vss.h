@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "can.h"
+
 // Configuration sequence step, see config_steps.cpp
 void stopCanVss();
 void startCanVss(bool isStartup);

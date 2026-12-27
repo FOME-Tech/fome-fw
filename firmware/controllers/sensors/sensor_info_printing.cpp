@@ -28,7 +28,7 @@ void FunctionalSensor::showInfo(const char* sensorName) const {
 	}
 }
 
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 #include "can_sensor.h"
 
 void CanSensorBase::showInfo(const char* sensorName) const {

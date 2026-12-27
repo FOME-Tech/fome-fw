@@ -54,7 +54,7 @@ static msg_t transmit(const TxBus& bus, const CANTxFrame& frame) {
 
 CanTxMessage::CanTxMessage(uint32_t eid, uint8_t dlc, CanBusIndex bus, bool isExtended)
 	: m_busIndex(bus) {
-#if HAL_USE_CAN || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 #ifndef STM32H7XX
 	// ST bxCAN device
 	m_frame.IDE = isExtended ? CAN_IDE_EXT : CAN_IDE_STD;
@@ -74,7 +74,7 @@ CanTxMessage::CanTxMessage(uint32_t eid, uint8_t dlc, CanBusIndex bus, bool isEx
 	setDlc(dlc);
 
 	setArrayValues(m_frame.data8, 0);
-#endif // HAL_USE_CAN || EFI_UNIT_TEST
+#endif // EFI_CAN_SUPPORT
 }
 
 #if EFI_CAN_SUPPORT
@@ -126,7 +126,7 @@ CanTxMessage::~CanTxMessage() {
 }
 #endif /* EFI_CAN_SUPPORT */
 
-#if HAL_USE_CAN || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 void CanTxMessage::setDlc(uint8_t dlc) {
 	m_frame.DLC = dlc;
 }
@@ -144,30 +144,4 @@ uint8_t& CanTxMessage::operator[](size_t index) {
 	return m_frame.data8[index];
 }
 
-#endif // HAL_USE_CAN
-
-#if EFI_UNIT_TEST
-
-static ICanTransmitMock* mockCan;
-
-CanTxMessage::~CanTxMessage() {
-	if (mockCan) {
-		mockCan->onTx(
-				m_frame.SID,
-				m_frame.DLC,
-				m_frame.data8[0],
-				m_frame.data8[1],
-				m_frame.data8[2],
-				m_frame.data8[3],
-				m_frame.data8[4],
-				m_frame.data8[5],
-				m_frame.data8[6],
-				m_frame.data8[7]);
-	}
-}
-
-void setCanTxMockHandler(ICanTransmitMock* mock) {
-	mockCan = mock;
-}
-
-#endif // EFI_UNIT_TEST
+#endif // EFI_CAN_SUPPORT
