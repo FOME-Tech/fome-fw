@@ -87,7 +87,7 @@ struct output_channels_s {
 	// offset 0 bit 22
 	bool crankingFirstMotionPulse : 1 {};
 	// Reboot required
-	// A setting burned since the ECU started only takes effect after it restarts
+	// The ECU did not finish starting because of a problem in the tune. Burned changes are saved, but only take effect after a restart
 	// offset 0 bit 23
 	bool rebootRequired : 1 {};
 	// offset 0 bit 24
