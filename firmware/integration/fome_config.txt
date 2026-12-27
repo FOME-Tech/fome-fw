@@ -260,9 +260,9 @@ struct stft_s
 end_struct
 
 struct pid_s
-	float pFactor;;"", 1, 0, -10000, 10000, 4
-	float iFactor;;"", 1, 0, -10000, 10000, 4
-	float dFactor;;"", 1, 0, -10000, 10000, 4
+	float pFactor;Proportional gain. Output for each unit of error, where the error is the target minus the measured value.;"", 1, 0, -10000, 10000, 4
+	float iFactor;Integral gain. Output added every second for each unit of error. Removes a steady offset from the target.;"", 1, 0, -10000, 10000, 4
+	float dFactor;Derivative gain. Reacts to how fast the measured value or error changes, which reduces overshoot. Too much amplifies sensor noise.;"", 1, 0, -10000, 10000, 4
 	int16_t offset;Constant added to the PID output.;"", 1, 0, -1000, 1000, 0
 	int16_t minValue;Lowest value the PID output can take.;"", 1, 0, -30000, 30000, 0
 	int16_t maxValue;Highest value the PID output can take.;"", 1, 0, -30000, 30000, 0
@@ -314,15 +314,15 @@ custom gppwm_channel_e 1 bits, U08, @OFFSET@, [0:5], @@gppwm_channel_e_enum@@
 custom canBroadcast_e 1 bits, U08, @OFFSET@, [0:1], "none", "first", "second", "both"
 
 struct gppwm_channel
-	output_pin_e pin;Select a pin to use for PWM or on-off output.;
+	output_pin_e pin;Output pin this channel drives.;
 	uint8_t dutyIfError;Duty to use when a table axis input has failed. Pick a value that is safe for the hardware connected to this output.;"%", 1, 0, 0, 100, 0
 	uint16_t pwmFrequency;PWM frequency of this output. 0 selects on/off mode.;"hz", 1, 0, 0, 500, 0
 
-	uint8_t onAboveDuty;Hysteresis: in on-off mode, turn the output on when the table value is above this duty.;"%", 1, 0, 0, 100, 0
-	uint8_t offBelowDuty;Hysteresis: in on-off mode, turn the output off when the table value is below this duty.;"%", 1, 0, 0, 100, 0
+	uint8_t onAboveDuty;On/off mode only. The output turns on when the table value is above this. If this is lower than 'Off below duty', the ECU raises a critical error.;"%", 1, 0, 0, 100, 0
+	uint8_t offBelowDuty;On/off mode only. The output turns off when the table value is below this. If this is higher than 'On above duty', the ECU raises a critical error.;"%", 1, 0, 0, 100, 0
 
-	gppwm_channel_e loadAxis;Selects the Y axis to use for the table.;
-	gppwm_channel_e rpmAxis;Selects the X axis to use for the table.;
+	gppwm_channel_e loadAxis;Input for the table's Y axis. If you don't need this axis, use 'Zero'.;
+	gppwm_channel_e rpmAxis;Input for the table's X axis. If you don't need this axis, use 'Zero'.;
 
 	int16_t[GPPWM_LOAD_COUNT] autoscale loadBins;;"load", 0.1, 0, -1000, 1000, 1
 	int16_t[GPPWM_RPM_COUNT] rpmBins;;"RPM", 1, 0, -30000, 30000, 0
@@ -646,8 +646,8 @@ engineSyncCam_e engineSyncCam;Select which cam is used for engine sync. Other ca
 
 	adc_channel_e throttlePedalPositionSecondAdcChannel;Analog input for the secondary (redundant) accelerator pedal sensor. Electronic throttle control requires this.
 
-	output_pin_e malfunctionIndicatorPin;Check engine light, also malfunction indicator light. Always blinks once on boot.
-	pin_output_mode_e malfunctionIndicatorPinMode;
+	output_pin_e malfunctionIndicatorPin;Output for the check engine light. The light is on for 3 seconds at power-up, and while the engine isn't running. If fault codes are stored, it blinks them instead.
+	pin_output_mode_e malfunctionIndicatorPinMode;Output polarity and drive type for the check engine light.
 	pin_output_mode_e fanPinMode;Output mode for the fan 1 pin. Used in on/off mode only.
 	output_pin_e fanPin;Output pin that drives the fan 1 relay or fan.
 
@@ -674,7 +674,7 @@ switch_input_pin_e clutchDownPin;Input for a switch that detects the clutch peda
 	adc_channel_e maf2AdcChannel
 
 	output_pin_e mainRelayPin;Output that drives the main relay coil. Only used on boards where the ECU controls the main relay.
-	Gpio sdCardCsPin;
+	Gpio sdCardCsPin;Chip select pin wired to the SD card. Takes effect after a power cycle.
 	Gpio canTxPin;CAN transmit pin of the primary bus.
 	Gpio canRxPin;CAN receive pin of the primary bus.
 
@@ -757,7 +757,7 @@ output_pin_e acFanPin;Optional Radiator Fan used with A/C
 	uint8_t flexFuelFailedEthanol;Ethanol content assumed when the flex fuel sensor has failed, and the ECU has never seen a valid reading to remember. Once the sensor has read successfully, that value is stored in backup RAM and used instead of this one.;"%", 1, 0, 0, 100, 0
 
 
-	uint16_t sdCardLogFrequency;Rate the ECU will log to the SD card, in hz (log lines per second).;"hz", 1, 0, 1, @@MAX_SD_LOG_RATE@@, 0
+	uint16_t sdCardLogFrequency;Log lines written to the SD card each second in 'normal' mode. A higher rate shows fast events better, but makes bigger files.;"hz", 1, 0, 1, @@MAX_SD_LOG_RATE@@, 0
 	Gpio debugMapAveraging;
 	output_pin_e starterRelayDisablePin;
 	pin_output_mode_e starterRelayDisablePinMode;Output polarity and drive type for the starter disable relay. The output is on below 'Cranking RPM limit' and off above it.
@@ -902,7 +902,7 @@ custom idle_mode_e 1 bits, U08, @OFFSET@, [0:0], "Open Loop + Closed Loop", "Ope
 
 	int16_t[CAM_INPUTS_COUNT iterate] autoscale vvtOffsets;Adjust so this cam's VVT reading is 0 at its rest position, running with VVT control off. Subtract the current reading from this value. Set 'Trigger Angle Advance' first.;"deg", 0.1, 0, -720, 1000, 1
 
-    gppwm_note_t[GPPWM_CHANNELS iterate] gpPwmNote;
+    gppwm_note_t[GPPWM_CHANNELS iterate] gpPwmNote;Your name for this channel. TunerStudio also uses it as the title of the channel's gauge.
 
 	uint16_t tps2SecondaryMin;Second throttle body, second sensor reading with the throttle closed, 1 volt = 200 units;"ADC", 1, 0, 0, 1000, 0
 	uint16_t tps2SecondaryMax;Second throttle body, second sensor reading with the throttle wide open, 1 volt = 200 units;"ADC", 1, 0, 0, 1000, 0
@@ -981,7 +981,7 @@ bit ALSActivateInverted
 
 	int16_t acIdleRpmBump;Extra idle target speed when A/C is enabled. Some cars need the extra speed to keep the AC efficient while idling.;"RPM", 1, 0, 0, 1000, 0
 
-	int16_t warningPeriod;;"seconds", 1, 0, 0, 60, 0
+	int16_t warningPeriod;How long the 'Warning' indicator stays on after a warning. The ECU doesn't report the same warning again within this time. Values below 3 act as 3. Doesn't affect the check engine light.;"seconds", 1, 0, 0, 60, 0
 
 	float idleStepperReactionTime;Pause for each idle stepper step. Too short and the motor misses steps and loses its position.;"ms", 1, 0, 1, 300, 0
 
@@ -1161,7 +1161,7 @@ custom stepper_num_micro_steps_e 1 bits, U08,	@OFFSET@,	[0:3], @@stepper_num_mic
 	stepper_num_micro_steps_e stepperNumMicroSteps;How finely each motor step is divided. Micro-stepping needs a high enough 'PWM Frequency' in the electronic throttle settings.;
 	uint8_t stepperMinDutyCycle;Limits the motor current while the stepper is holding still. 100% means no limit. Only used with micro-stepping.;"%", 1, 0, 0, 100, 0
 	uint8_t stepperMaxDutyCycle;Limits the motor current while the stepper is moving. 100% means no limit. Only used with micro-stepping.;"%", 1, 0, 0, 100, 0
-	spi_device_e sdCardSpiDevice;
+	spi_device_e sdCardSpiDevice;SPI bus wired to the SD card. Takes effect after a power cycle.
 
 	angle_t[MAX_CYLINDER_COUNT iterate] timing_offset_cylinder;Shifts all events for this cylinder (spark and injection) from its evenly spaced position in the firing order. Positive values retard, negative values advance. Only needed for odd-fire engines.;"deg", 1, 0, -720, 720, 1
 
@@ -1392,8 +1392,8 @@ pin_input_mode_e[LUA_DIGITAL_INPUT_COUNT iterate] luaDigitalInputPinModes;
 	uint8_t maxInjectorDutyInstant;Cut fuel as soon as injector duty goes above this value. Fuel stays cut until duty is below 20%.;"%", 1, 0, 50, 200, 0
 	uint8_t maxInjectorDutySustained;Cut fuel when injector duty stays above this value for longer than the sustained delay. Fuel stays cut until duty is below 20%.;"%", 1, 0, 50, 120, 0
 
-	output_pin_e speedometerOutputPin
-	uint16_t speedometerPulsePerKm;Number of speedometer pulses per kilometer travelled.;"", 1, 0, 0, 65000, 0
+	output_pin_e speedometerOutputPin;Output for the speedometer signal. Its frequency follows vehicle speed.
+	uint16_t speedometerPulsePerKm;Pulses the speedometer expects for each kilometer travelled. If your speedometer is rated in pulses per mile, divide that by 1.609.;"", 1, 0, 0, 65000, 0
 
 	Gpio spi4mosiPin;
 	Gpio spi4misoPin;
