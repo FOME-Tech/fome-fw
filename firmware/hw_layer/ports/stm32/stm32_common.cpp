@@ -777,18 +777,18 @@ CANDriver* detectCanDevice(brain_pin_e pinRx, brain_pin_e pinTx) {
 }
 
 void stopCanDevice(CANDriver* device) {
-	// canStop() only does the bookkeeping: ChibiOS's low level driver leaves the peripheral running, and canStart()
-	// then reconfigures it on the fly. So take it off the bus here, along with any frames it hasn't managed to send. At
-	// a bitrate that doesn't match the bus it never will, and canStart() on H7 waits for them.
+	// Take it off the bus before canStop(), along with any frames it hasn't managed to send. At a bitrate that doesn't
+	// match the bus it never will, and ChibiOS on H7 waits for them.
 #ifdef STM32H7XX
 	auto can = device->fdcan;
 
 	can->ILE = 0;
 
 	can->CCCR |= FDCAN_CCCR_INIT;
-	// Has to cross to the CAN clock domain, usually done by the first look
-	while (!(can->CCCR & FDCAN_CCCR_INIT)) {
-		chThdSleep(1);
+	// Has to cross to the CAN clock domain, usually done by the first look. Don't wait forever: without a clock it
+	// never happens.
+	for (int i = 0; i < 100 && !(can->CCCR & FDCAN_CCCR_INIT); i++) {
+		chThdSleepMilliseconds(1);
 	}
 
 	// Resets the TX and RX FIFOs
@@ -802,6 +802,16 @@ void stopCanDevice(CANDriver* device) {
 #endif
 
 	canStop(device);
+
+#ifdef STM32H7XX
+	// Workaround for ChibiOS 21.11.5: all FDCANs share one clock, and stopping any of them turns it off, even if
+	// another one still runs. Turn it back on, for that one's sake and for stopping it. ChibiOS 21.11.6 only turns it
+	// off with the last one: remove this then.
+	{
+		chibios_rt::CriticalSectionLocker csl;
+		rccEnableFDCAN(true);
+	}
+#endif
 }
 
 #endif /* EFI_CAN_SUPPORT */
