@@ -739,6 +739,11 @@
 
 #define PORT_GUARD_PAGE_SIZE 0
 
+// ChibiOS's simulator port doesn't have these two, and without them chSysGetStatusAndLockX() (CriticalSectionLocker)
+// doesn't work in 21.11
+#define port_get_lock_status() port_get_irq_status()
+#define port_is_locked(sts) (!port_irq_enabled(sts))
+
 #endif  /* CHCONF_H */
 
 /** @} */

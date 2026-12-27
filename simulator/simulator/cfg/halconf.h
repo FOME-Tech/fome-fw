@@ -31,6 +31,10 @@
 #define _CHIBIOS_HAL_CONF_
 #define _CHIBIOS_HAL_CONF_VER_7_1_
 
+// What ChibiOS 21.11 (HAL 9.1) needs in addition. 20.3 ignores these.
+#define _CHIBIOS_HAL_CONF_VER_9_1_
+#define HAL_USE_SAFETY              FALSE
+
 /*#include "mcuconf.h"*/
 
 /**
