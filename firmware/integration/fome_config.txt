@@ -943,7 +943,7 @@ bit skippedWheelOnCam,"On camshaft","On crankshaft";Whether the primary trigger 
 	switch_input_pin_e acPressureSwitch;A/C pressure switch input. Active when refrigerant pressure is in range. When inactive, the A/C compressor and A/C idle bump are disabled.;
 	adc_channel_e vRefAdcChannel;
 
-	bit isInjectionEnabled;Enable fuel injection. When off, fuel is cut and no injectors fire.
+	bit isInjectionEnabled;Enable fuel injection. When off, no fuel is injected, including the priming pulse.
 	bit isIgnitionEnabled;Enable ignition. When off, no sparks are fired.
 	bit isCylinderCleanupEnabled;Flood clear: no fuel is injected while the engine is not running and the pedal (or TPS without a pedal sensor) is above 90%. Hold the pedal down while cranking to clear a flooded engine.
 	bit complexWallModel,"Advanced (tables)","Basic (constants)";'Basic' uses fixed values for the evaporation time and wall fraction. 'Advanced' varies them with coolant temperature and MAP.
