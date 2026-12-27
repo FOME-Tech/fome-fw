@@ -46,7 +46,7 @@ private:
 
 	bool m_hasInitBoost = false;
 
-	percent_t getClosedLoopImpl(float target, float manifoldPressure);
+	expected<percent_t> getClosedLoopImpl(float target, float manifoldPressure);
 
 	Pid m_pid;
 

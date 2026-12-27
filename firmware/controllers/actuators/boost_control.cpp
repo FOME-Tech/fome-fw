@@ -132,24 +132,24 @@ expected<percent_t> BoostController::getOpenLoop(float target) {
 	return openLoop;
 }
 
-percent_t BoostController::getClosedLoopImpl(float target, float manifoldPressure) {
+expected<percent_t> BoostController::getClosedLoopImpl(float target, float manifoldPressure) {
 	// If we're in open loop only mode, make no closed loop correction.
 	if (engineConfiguration->boostType != CLOSED_LOOP) {
-		return 0;
+		return 0.0f;
 	}
 
 	// If the engine isn't running, don't correct.
 	isZeroRpm = Sensor::getOrZero(SensorType::Rpm) == 0;
 	if (isZeroRpm) {
 		m_pid.reset();
-		return 0;
+		return 0.0f;
 	}
 
 	isBelowClosedLoopThreshold = manifoldPressure < engineConfiguration->minimumBoostClosedLoopMap;
 	if (isBelowClosedLoopThreshold) {
 		// We're below the CL threshold, inhibit CL for now
 		m_pid.reset();
-		return 0;
+		return 0.0f;
 	}
 
 	if (auto mapRate = Sensor::getRate(SensorType::Map)) {
@@ -162,10 +162,10 @@ percent_t BoostController::getClosedLoopImpl(float target, float manifoldPressur
 }
 
 expected<percent_t> BoostController::getClosedLoop(float target, float manifoldPressure) {
-	float closedLoop = getClosedLoopImpl(target, manifoldPressure);
+	auto closedLoop = getClosedLoopImpl(target, manifoldPressure);
 
 	// Only for display/logging: don't use it for control, since it's a scaled integer
-	boostControllerClosedLoopPart = closedLoop;
+	boostControllerClosedLoopPart = closedLoop.value_or(0);
 
 	m_pid.postState(engine->outputChannels.boostStatus);
 
