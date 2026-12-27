@@ -187,10 +187,19 @@ static void processCanInputPins(CanBusIndex busIndex, const CANRxFrame& frame) {
 	}
 }
 
+bool isCanBusVerbose(CanBusIndex busIndex) {
+	switch (busIndex) {
+		case CanBusIndex::Bus0:
+			return engineConfiguration->verboseCan;
+		case CanBusIndex::Bus1:
+			return engineConfiguration->verboseCan2;
+		default:
+			return false;
+	}
+}
+
 void processCanRxMessage(CanBusIndex busIndex, const CANRxFrame& frame, efitick_t nowNt) {
-	if (engineConfiguration->verboseCan && busIndex == CanBusIndex::Bus0) {
-		printPacket(busIndex, frame);
-	} else if (engineConfiguration->verboseCan2 && busIndex == CanBusIndex::Bus1) {
+	if (isCanBusVerbose(busIndex)) {
 		printPacket(busIndex, frame);
 	}
 

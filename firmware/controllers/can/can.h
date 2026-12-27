@@ -47,6 +47,9 @@ enum class CanBusIndex : int {
 };
 
 #if EFI_CAN_SUPPORT
+// True if messages sent and received on this bus should be printed to the console
+bool isCanBusVerbose(CanBusIndex busIndex);
+
 void processCanRxMessage(CanBusIndex busIndex, const CANRxFrame& msg, efitick_t nowNt);
 #endif // EFI_CAN_SUPPORT
 

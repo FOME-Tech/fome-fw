@@ -61,7 +61,7 @@ CanTxMessage::~CanTxMessage() {
 		return;
 	}
 
-	if (engineConfiguration->verboseCan) {
+	if (isCanBusVerbose(m_busIndex)) {
 #ifndef STM32H7XX
 		int id = (unsigned int)((m_frame.IDE == CAN_IDE_EXT) ? CAN_EID(m_frame) : CAN_SID(m_frame));
 #else
