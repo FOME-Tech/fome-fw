@@ -29,11 +29,13 @@ static int lua_efi_print(lua_State* l) {
 }
 
 static int lua_interpolate(lua_State* l) {
-	auto x1 = luaL_checknumber(l, 1);
-	auto y1 = luaL_checknumber(l, 2);
-	auto x2 = luaL_checknumber(l, 3);
-	auto y2 = luaL_checknumber(l, 4);
-	auto x = luaL_checknumber(l, 5);
+	auto x1 = luaL_checkFiniteNumber(l, 1);
+	auto y1 = luaL_checkFiniteNumber(l, 2);
+	auto x2 = luaL_checkFiniteNumber(l, 3);
+	auto y2 = luaL_checkFiniteNumber(l, 4);
+	auto x = luaL_checkFiniteNumber(l, 5);
+
+	luaL_argcheck(l, x1 != x2, 3, "x1 and x2 must be different");
 
 	auto result = interpolateMsg("lua", x1, y1, x2, y2, x);
 

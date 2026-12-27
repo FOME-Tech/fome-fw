@@ -25,7 +25,9 @@ public:
 	void initPidClass(pid_s* parameters);
 	bool isSame(const pid_s* parameters) const;
 
-	float getOutput(float target, float input, float dTime);
+	// Unexpected if the output can't be calculated because something fed in to it was NaN or infinite. That also
+	// resets the controller, so that it recovers as soon as the inputs are good again.
+	expected<float> getOutput(float target, float input, float dTime);
 
 	void reset();
 

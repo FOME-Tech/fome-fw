@@ -509,7 +509,8 @@ struct LuaPid final {
 
 		float dt = m_lastUpdate.getElapsedSecondsAndReset(getTimeNowNt());
 
-		return m_pid.getOutput(target, input, dt);
+		// NaN in, NaN out, as with any other math in the script. Setters refuse to use it.
+		return m_pid.getOutput(target, input, dt).value_or(NAN);
 	}
 
 	void setOffset(float offset) {
@@ -662,8 +663,8 @@ void configureRusefiLuaHooks(lua_State* l) {
 	lua_register(l, "hasSensor", lua_hasSensor);
 	lua_register(l, "table3d", [](lua_State* l2) {
 		auto humanTableIdx = luaL_checkinteger(l2, 1);
-		auto x = luaL_checknumber(l2, 2);
-		auto y = luaL_checknumber(l2, 3);
+		auto x = luaL_checkFiniteNumber(l2, 2);
+		auto y = luaL_checkFiniteNumber(l2, 3);
 
 		// index table, compute table lookup
 		auto result = getscriptTable(humanTableIdx - HUMAN_OFFSET)->getValue(x, y);
@@ -675,7 +676,7 @@ void configureRusefiLuaHooks(lua_State* l) {
 	lua_register(l, "curve", [](lua_State* l2) {
 		// index starting from 1
 		auto humanCurveIdx = luaL_checkinteger(l2, 1);
-		auto x = luaL_checknumber(l2, 2);
+		auto x = luaL_checkFiniteNumber(l2, 2);
 
 		auto result = getCurveValue(humanCurveIdx - HUMAN_OFFSET, x);
 

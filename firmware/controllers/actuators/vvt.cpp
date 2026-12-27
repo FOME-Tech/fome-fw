@@ -166,7 +166,7 @@ expected<percent_t> VvtController::getClosedLoop(angle_t target, angle_t observa
 	// That also keeps target changes out of D.
 	m_pid.setDTermOverride(-errorAmplification * observePlantRate());
 
-	float retVal = m_pid.getOutput(target, observation, FAST_CALLBACK_PERIOD_MS / 1000.0f);
+	auto retVal = m_pid.getOutput(target, observation, FAST_CALLBACK_PERIOD_MS / 1000.0f);
 
 	m_pid.postState(*reinterpret_cast<pid_status_s*>(&pidState));
 

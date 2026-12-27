@@ -158,7 +158,8 @@ expected<float> TorqueModel::idleDemand(float driverDemand) {
 	// Remember what idle is providing: this is the threshold the driver has to exceed to lift off, so
 	// it must reflect the governor value even across ticks where idle isn't winning the arbitration.
 	m_idleGovernorTorque =
-			m_idleTorquePid.getOutput(idleState.target.ClosedLoopTarget, rpm, FAST_CALLBACK_PERIOD_MS / 1000.0f);
+			m_idleTorquePid.getOutput(idleState.target.ClosedLoopTarget, rpm, FAST_CALLBACK_PERIOD_MS / 1000.0f)
+					.value_or(0);
 	return m_idleGovernorTorque;
 #else
 	return 0;
