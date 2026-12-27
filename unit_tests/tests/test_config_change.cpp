@@ -273,6 +273,25 @@ TEST(ConfigChange, GppwmPwmToOnOff) {
 	EXPECT_TRUE(pin.getLogicValue());
 }
 
+// No gears any more: the detected gear isn't neutral, it doesn't exist
+TEST(ConfigChange, GearsRemoved) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	for (int i = 0; i < 5; i++) {
+		engineConfiguration->gearRatio[i] = 5 - i;
+	}
+	engineConfiguration->totalGearsCount = 5;
+	incrementGlobalConfigurationVersion();
+	EXPECT_TRUE(Sensor::hasSensor(SensorType::DetectedGear));
+
+	engineConfiguration->totalGearsCount = 0;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(Sensor::hasSensor(SensorType::DetectedGear));
+
+	engineConfiguration->totalGearsCount = 5;
+	incrementGlobalConfigurationVersion();
+	EXPECT_TRUE(Sensor::hasSensor(SensorType::DetectedGear));
+}
+
 // Boost control enabled at boot without a pin did nothing: assigning the pin by burn must start it
 TEST(ConfigChange, BoostPinAssigned) {
 	EngineTestHelper eth(

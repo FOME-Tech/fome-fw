@@ -78,6 +78,7 @@ TESTS_SRC_CPP = \
 	tests/test_fuel_map.cpp \
 	tests/test_clutch_state.cpp \
 	tests/test_gear_detector.cpp \
+	tests/test_burn_matches_boot.cpp \
 	tests/test_config_change.cpp \
 	tests/test_engine_presets.cpp \
 	tests/test_bench_test.cpp \

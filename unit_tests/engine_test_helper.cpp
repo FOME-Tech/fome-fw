@@ -148,6 +148,20 @@ EngineTestHelper::~EngineTestHelper() {
 		writeEvents(filePath.str().c_str());
 	}
 
+	// Output pins are global and outlive the test: one that ends with the engine still running would otherwise leave a
+	// coil or injector on for whichever test runs next
+	for (size_t i = 0; i < MAX_CYLINDER_COUNT; i++) {
+		for (OutputPin* pin :
+			 {static_cast<OutputPin*>(&enginePins.coils[i]),
+			  static_cast<OutputPin*>(&enginePins.trailingCoils[i]),
+			  static_cast<OutputPin*>(&enginePins.injectors[i]),
+			  static_cast<OutputPin*>(&enginePins.injectorsStage2[i])}) {
+			if (pin->getLogicValue()) {
+				pin->setValue(false);
+			}
+		}
+	}
+
 	// Cleanup: unconfigure everything like a burn to an empty configuration, which also resets the steps' own
 	// records (which pins are held, ADC subscriptions, ...)
 	enginePins.reset();
@@ -155,6 +169,10 @@ EngineTestHelper::~EngineTestHelper() {
 
 	efi::clear(persistentConfig);
 	configStepsBeginChange();
+
+	// Many events belong to statics, such as the PWM outputs: one that's still marked as queued couldn't be scheduled
+	// on the next test's engine
+	engine.scheduler.clear();
 
 	memset(mockPinStates, 0, sizeof(mockPinStates));
 }
