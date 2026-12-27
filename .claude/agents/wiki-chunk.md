@@ -20,7 +20,8 @@ statement about what the ECU does is worse than leaving the statement out.
 
 ## Before writing, read these
 
-1. The "Feature page conventions" section of `<wiki>/docs/98-How-to-edit-wiki.md`. Follow it exactly.
+1. The "Writing style" and "Feature page conventions" sections of `<wiki>/docs/98-How-to-edit-wiki.md`.
+   Follow both exactly.
 2. The example page it names (the Coolant Temperature page). Match its tone, depth and structure.
 3. The current text of your target page(s), and any notes your dispatcher points you to.
 
@@ -66,10 +67,9 @@ the code outwards only as far as the feature goes.
   page should be split, merged or moved), don't do it: report it.
 - Don't edit `docusaurus.config.ts` or the ini unless your dispatcher says to. Short links (`/r/<slug>`)
   and TS help links are usually wired up by the dispatcher.
-- **Tooltips:** the help text goes after the first `;` of a field definition. Keep it to one or two
-  sentences: what the field is, plus units or sign convention if not obvious. **Never put `;` inside
-  help text**, because it breaks the generator. Use single quotes for UI names. Fix help text that's
-  wrong or missing for every field your page covers.
+- **Tooltips:** the help text goes after the first `;` of a field definition in `fome_config.txt`. Follow
+  the rules under "Writing the comment" at the top of that file. Fix help text that's wrong or missing for
+  every field your page covers.
 - **Don't build the firmware** unless your dispatcher says to. Other agents may be editing at the same time,
   and the dispatcher runs one build afterwards.
 - Lint your pages from the wiki folder: `npx markdownlint <file>` and `node scripts/linkValidator.js '<file>'`.

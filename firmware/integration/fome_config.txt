@@ -49,6 +49,21 @@
 ! type name;comment;"units",scale,offset,min,max,number_of_digits
 ! hello;I like rusEFI;"ms",1,0,-10,10,2
 !
+! # Writing the comment (the TunerStudio tooltip)
+! The comment is shown to users as the setting's tooltip, so write it for a tuner, not a developer.
+! - Say what the setting does in one or two short sentences, 40 words at most. The why, the setup procedure and
+!   the pitfalls go on the wiki page.
+! - Don't just repeat the label.
+! - Give the units or sign convention if they aren't obvious, and say what 0 does if it's special.
+! - For an on/off setting, say what happens when it's on. Don't phrase it as a question.
+! - If a wrong value can damage something, say so first.
+! - Refer to other settings by their TunerStudio label, in single quotes. Never use variable, function or file names.
+! - Use the same words for things as the label and the wiki do.
+! - Never use a semicolon, because it ends the comment and breaks the generator. Never use double quotes, because they
+!   end the string early in the generated ini. Use \n for a line break.
+! Labels and on-screen notes in tunerstudio.template.ini follow the same rules where they apply.
+! For general writing style, see "Writing style" in the wiki's docs/98-How-to-edit-wiki.md (github.com/FOME-Tech/wiki).
+!
 !
 !
 ! Q: what's the difference between 'engineConfiguration' and rest of the 'persistent_config_s'?

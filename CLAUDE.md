@@ -188,6 +188,10 @@ Avoid `float` fields in `fome_config.txt` wherever possible - use a scaled integ
 `uint16_t autoscale fooVoltage;;"volts", {1/@@PACK_MULT_VOLTAGE@@}, 0, 0, 5, 3`. The generated
 `scaled_channel` reads back in engineering units, so C++ code using it doesn't change.
 
+A field's comment in `fome_config.txt` is its TunerStudio tooltip, so it's user documentation. Before writing or
+changing one, or a label or on-screen note in `tunerstudio.template.ini`, read "Writing the comment" at the top of
+`fome_config.txt`.
+
 Two things that are easy to get wrong here:
 - Numeric literals in the grammar (`numexpr`) are evaluated into a **shared FIFO** on `ParseState`,
   which the field-options parser drains positionally. A new rule that introduces a numexpr must
