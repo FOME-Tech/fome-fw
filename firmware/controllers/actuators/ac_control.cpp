@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "ac_control.h"
+#include "bench_test.h"
 #include "deadband.h"
 
 // Deadbands to prevent rapid switching on/off of AC
@@ -81,7 +82,9 @@ void AcController::onSlowCallback() {
 		acCompressorState = isEnabled && m_timeSinceNoAc.hasElapsedSec(acDelay);
 	}
 
-	enginePins.acRelay.setValue(acCompressorState);
+	if (!isBenchTesting(enginePins.acRelay)) {
+		enginePins.acRelay.setValue(acCompressorState);
+	}
 }
 
 bool AcController::isAcEnabled() const {

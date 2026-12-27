@@ -23,7 +23,6 @@
 #include "pch.h"
 
 #if EFI_ENGINE_CONTROL
-#if !EFI_UNIT_TEST
 
 #include "flash_main.h"
 #include "bench_test.h"
@@ -47,10 +46,29 @@
 #include "gpio/tle8888.h"
 #endif // BOARD_TLE8888_COUNT
 
-static bool isRunningBench = false;
+struct BenchParams {
+	OutputPin* Pin = nullptr;
+	float OnTimeMs = 0;
+	float OffTimeMs = 0;
+	size_t Count = 1;
+	// Don't start unless the engine is stopped, and stop once it's running
+	bool OnlyEngineStopped = false;
+};
+
+// The test waiting for the bench thread to run it
+static BenchParams pendingBench;
+static bool isBenchTestPending = false;
+
+// The output being tested, null when no test is running
+static OutputPin* benchPin = nullptr;
+static bool isBenchStopRequested = false;
 
 bool isRunningBenchTest() {
-	return isRunningBench;
+	return benchPin != nullptr;
+}
+
+bool isBenchTesting(const OutputPin& pin) {
+	return benchPin == &pin;
 }
 
 static void benchOn(OutputPin* output) {
@@ -72,14 +90,11 @@ static void benchOff(OutputPin* output) {
 	output->setValue(false);
 }
 
-struct BenchParams {
-	OutputPin* Pin;
-	float OnTimeMs;
-	float OffTimeMs;
-	size_t Count = 1;
-};
+static bool shouldStopBench(const BenchParams& params) {
+	return isBenchStopRequested || (params.OnlyEngineStopped && engine->rpmCalculator.isRunning());
+}
 
-static void runBench(BenchParams& params) {
+static void runBench(const BenchParams& params) {
 	int onTimeUs = MS2US(std::max(0.1f, params.OnTimeMs));
 	int offTimeUs = MS2US(std::max(0.1f, params.OffTimeMs));
 
@@ -88,52 +103,100 @@ static void runBench(BenchParams& params) {
 		return;
 	}
 
+	if (params.OnlyEngineStopped && !engine->rpmCalculator.isStopped()) {
+		efiPrintf("Bench test skipped: stop the engine first");
+		return;
+	}
+
 	efiPrintf("Running bench: ON_TIME=%d us OFF_TIME=%d us Counter=%d", onTimeUs, offTimeUs, params.Count);
 	efiPrintf("output on %s", hwPortname(params.Pin->m_brainPin));
 
-	isRunningBench = true;
+	// Not from the pool, so that the pulse can be cancelled
+	static scheduling_s onEvent;
+	static scheduling_s offEvent;
 
-	for (size_t i = 0; isRunningBench && i < params.Count; i++) {
+	for (size_t i = 0; !shouldStopBench(params) && i < params.Count; i++) {
 		engine->outputChannels.testBenchIter = i;
-		efitick_t nowNt = getTimeNowNt();
 		// start in a short time so the scheduler can precisely schedule the start event
-		efitick_t startTime = nowNt + US2NT(50);
+		efitick_t startTime = getTimeNowNt() + US2NT(50);
 		efitick_t endTime = startTime + US2NT(onTimeUs);
+		efitick_t nextTime = endTime + US2NT(offTimeUs);
 
-		// Schedule both events, or neither: an output turned on with nothing to turn it off would stay on
-		TimedAction pulse[] = {
-				{startTime, {benchOn, params.Pin}},
-				{endTime, {benchOff, params.Pin}},
-		};
-		engine->scheduler.scheduleTogether("bench", pulse, efi::size(pulse));
+		// Schedule "off" first: an output turned on with nothing to turn it off would stay on
+		if (!engine->scheduler.schedule("bench", &offEvent, endTime, {benchOff, params.Pin})) {
+			break;
+		}
+		engine->scheduler.schedule("bench", &onEvent, startTime, {benchOn, params.Pin});
 
-		// Wait one full cycle time for the event + delay to happen
-		chThdSleepMicroseconds(onTimeUs + offTimeUs);
+		// Wait for the pulse and the gap after it, checking often whether to stop early
+		while (true) {
+			efitick_t remaining = nextTime - getTimeNowNt();
+			if (remaining <= 0) {
+				break;
+			}
+
+			if (shouldStopBench(params)) {
+				engine->scheduler.cancel(&onEvent);
+				engine->scheduler.cancel(&offEvent);
+				benchOff(params.Pin);
+				break;
+			}
+
+			// Round up, so the last wait doesn't end just short
+			chThdSleepMicroseconds(std::min<int>(NT2US(remaining) + 1, MS2US(10)));
+		}
 	}
 	/* last */
 	engine->outputChannels.testBenchIter++;
 
 	efiPrintf("Done!");
-	isRunningBench = false;
 }
 
-static bool isBenchTestPending = false;
-static int8_t widebandUpdatePendingIndex = -1;
+void runPendingBenchTest() {
+	BenchParams params;
 
-static BenchParams benchParams;
+	{
+		// A button press can replace the pending test at any time
+		chibios_rt::CriticalSectionLocker csl;
+
+		if (!isBenchTestPending) {
+			return;
+		}
+
+		isBenchTestPending = false;
+		isBenchStopRequested = false;
+		params = pendingBench;
+		benchPin = params.Pin;
+	}
+
+	runBench(params);
+
+	benchPin = nullptr;
+}
+
+static int8_t widebandUpdatePendingIndex = -1;
 
 static chibios_rt::CounterSemaphore benchSemaphore(0);
 
-static void pinbench(float ontime, float offtime, size_t iterations, OutputPin& pin) {
-	benchParams = {&pin, ontime, offtime, iterations};
+static void startBench(const BenchParams& params) {
+	{
+		chibios_rt::CriticalSectionLocker csl;
+		pendingBench = params;
+		isBenchTestPending = true;
+	}
 
 	// let's signal bench thread to wake up
-	isBenchTestPending = true;
 	benchSemaphore.signal();
 }
 
-static void cancelBenchTest() {
-	isRunningBench = false;
+static void pinbench(float ontime, float offtime, size_t iterations, OutputPin& pin) {
+	startBench({&pin, ontime, offtime, iterations});
+}
+
+void cancelBenchTest() {
+	chibios_rt::CriticalSectionLocker csl;
+	isBenchTestPending = false;
+	isBenchStopRequested = true;
 }
 
 /*==========================================================================*/
@@ -216,7 +279,7 @@ void milBench() {
 }
 
 void starterRelayBench() {
-	pinbench(6000.0, 100.0, 1, enginePins.starterControl);
+	startBench({&enginePins.starterControl, 6000, 100, 1, /*OnlyEngineStopped*/ true});
 }
 
 static void fuelPumpBenchExt(float durationMs) {
@@ -224,7 +287,7 @@ static void fuelPumpBenchExt(float durationMs) {
 }
 
 void acRelayBench() {
-	pinbench(1000.0, 100.0, 1, enginePins.acRelay);
+	startBench({&enginePins.acRelay, 3000, 100, 1, /*OnlyEngineStopped*/ true});
 }
 
 static void mainRelayBench() {
@@ -249,10 +312,7 @@ private:
 		while (true) {
 			benchSemaphore.wait();
 
-			if (isBenchTestPending) {
-				isBenchTestPending = false;
-				runBench(benchParams);
-			}
+			runPendingBenchTest();
 
 			if (widebandUpdatePendingIndex >= 0) {
 #if EFI_WIDEBAND_FIRMWARE_UPDATE && EFI_CAN_SUPPORT
@@ -451,13 +511,6 @@ void executeTSCommand(uint16_t subsystem, uint16_t index) {
 			}
 			break;
 
-		case TS_LUA_OUTPUT_CATEGORY:
-			if (!running) {
-				doRunBenchTestLuaOutput(
-						index, 4.0, engineConfiguration->benchTestOffTime, engineConfiguration->benchTestCount);
-			}
-			break;
-
 		case TS_X14:
 			handleCommandX14(index);
 			break;
@@ -541,5 +594,4 @@ void initBenchTest() {
 	instance.startThread();
 }
 
-#endif /* EFI_UNIT_TEST */
-#endif
+#endif // EFI_ENGINE_CONTROL
