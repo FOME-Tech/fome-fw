@@ -415,7 +415,8 @@ TEST(misc, atoff) {
 		EXPECT_FLOAT_EQ(expected, v.value_or(-999)) << str;
 	}
 
-	for (auto str : {"", "-", ".", "-.", "nan", "N", "inf", "abc", "12abc", "1O", "1.2.3", "1.-5", "--1", "1e3", "1,5"}) {
+	for (auto str :
+		 {"", "-", ".", "-.", "nan", "N", "inf", "abc", "12abc", "1O", "1.2.3", "1.-5", "--1", "1e3", "1,5"}) {
 		EXPECT_FALSE(atoff(str).Valid) << str;
 	}
 
