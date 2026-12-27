@@ -24,8 +24,13 @@ floatms_t PrimeController::getPrimeDuration() const {
 	return engine->module<InjectorModelPrimary>()->getInjectionDuration(primeMass);
 }
 
-// Check if the engine is not stopped or cylinder cleanup is activated
+// Check if injection is disabled, the engine is not stopped or cylinder cleanup is activated
 static bool isPrimeInjectionPulseSkipped() {
+	// Skip if the user has turned off injection
+	if (!engineConfiguration->isInjectionEnabled) {
+		return true;
+	}
+
 	// Skip if the engine is already spinning
 	if (!getEngineRotationState()->isStopped()) {
 		return true;
