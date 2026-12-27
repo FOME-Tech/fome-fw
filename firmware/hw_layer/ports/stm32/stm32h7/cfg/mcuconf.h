@@ -53,15 +53,10 @@
  */
 // Region numbers for every chip: hw_layer/ports/stm32/mpu_regions.h
 #define STM32_NOCACHE_MPU_REGION            MPU_REGION_6
-#ifndef STM32_NOCACHE_SRAM1_SRAM2
-#define STM32_NOCACHE_SRAM1_SRAM2           FALSE
-#endif // STM32_NOCACHE_SRAM1_SRAM2
-#ifndef STM32_NOCACHE_SRAM3
-#define STM32_NOCACHE_SRAM3                 TRUE
-#endif // STM32_NOCACHE_SRAM3
-// ChibiOS 21.11 ignores the two above, and leaves everything cached unless told otherwise. This is the same region as
-// STM32_NOCACHE_SRAM3 gives on 20.3: NO_CACHE variables are there, so DMA to them is corrupted if it's cached.
-#define STM32_NOCACHE_ENABLE                STM32_NOCACHE_SRAM3
+// SRAM3, where NO_CACHE variables are: DMA to them is corrupted if it's cached
+#ifndef STM32_NOCACHE_ENABLE
+#define STM32_NOCACHE_ENABLE                TRUE
+#endif // STM32_NOCACHE_ENABLE
 #define STM32_NOCACHE_RBAR                  0x30040000U
 #define STM32_NOCACHE_RASR                  MPU_RASR_SIZE_16K
 
@@ -252,7 +247,7 @@
 #endif /* STM32_ADC_USE_ADC3 */
 
 #define STM32_ADC_ADC12_DMA_STREAM          STM32_DMA_STREAM_ID_ANY
-// ChibiOS 21.11 only, 20.3 always uses BDMA. The normal DMA would write 32 bit samples, see stm32_adc_v4.cpp
+// The normal DMA would write 32 bit samples, see stm32_adc_v4.cpp
 #define STM32_ADC_ADC3_USE_BDMA             TRUE
 #define STM32_ADC_ADC3_BDMA_STREAM          STM32_BDMA_STREAM_ID_ANY
 #define STM32_ADC_ADC12_DMA_PRIORITY        2
@@ -300,7 +295,6 @@
 /*
  * PWM driver system settings.
  */
-#define STM32_PWM_USE_ADVANCED              FALSE
 #define STM32_PWM_USE_TIM1                  FALSE
 #define STM32_PWM_USE_TIM2                  FALSE
 #define STM32_PWM_USE_TIM3                  FALSE
@@ -328,10 +322,9 @@
 #define STM32_SDC_USE_SDMMC1                TRUE
 #define STM32_SDC_USE_SDMMC2                FALSE
 #define STM32_SDC_SDMMC_UNALIGNED_SUPPORT   TRUE
-// In card clock cycles in ChibiOS 20.3, but milliseconds in 21.11. At full speed 21.11 assumes half of the real clock,
-// so these are the same there: 200ms at 12MHz.
-#define STM32_SDC_SDMMC_WRITE_TIMEOUT       (CH_HAL_MAJOR < 9 ? 2400000 : 400)
-#define STM32_SDC_SDMMC_READ_TIMEOUT        (CH_HAL_MAJOR < 9 ? 2400000 : 400)
+// In milliseconds. At full speed ChibiOS assumes half of the real clock, so these are really 200ms.
+#define STM32_SDC_SDMMC_WRITE_TIMEOUT       400
+#define STM32_SDC_SDMMC_READ_TIMEOUT        400
 #define STM32_SDC_SDMMC_CLOCK_DELAY         10
 #define STM32_SDC_SDMMC_PWRSAV              TRUE
 

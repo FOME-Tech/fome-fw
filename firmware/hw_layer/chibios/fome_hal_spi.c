@@ -21,15 +21,6 @@
 
 #include "fome_hal_spi.h"
 
-// ChibiOS 21.11's version of the driver returns a status, 20.3's doesn't
-#ifdef HAL_LLD_SELECT_SPI_V2
-#define SPI_RESULT msg_t
-#define SPI_RETURN_OK return MSG_OK
-#else
-#define SPI_RESULT void
-#define SPI_RETURN_OK return
-#endif
-
 void fomeSpiReset(SPIDriver* spi) {
 #if STM32_SPI_USE_SPI1
 	if (spi == &SPID1) {
@@ -127,40 +118,40 @@ static void pollTransfer(SPIDriver* spi, size_t n, const uint8_t* txbuf, uint8_t
 	}
 }
 
-SPI_RESULT spiIgnore(SPIDriver* spi, size_t n) {
+msg_t spiIgnore(SPIDriver* spi, size_t n) {
 	if (!shouldPoll(spi, n)) {
 		return chibios_spiIgnore(spi, n);
 	}
 
 	pollTransfer(spi, n, NULL, NULL);
-	SPI_RETURN_OK;
+	return MSG_OK;
 }
 
-SPI_RESULT spiExchange(SPIDriver* spi, size_t n, const void* txbuf, void* rxbuf) {
+msg_t spiExchange(SPIDriver* spi, size_t n, const void* txbuf, void* rxbuf) {
 	if (!shouldPoll(spi, n)) {
 		return chibios_spiExchange(spi, n, txbuf, rxbuf);
 	}
 
 	pollTransfer(spi, n, txbuf, rxbuf);
-	SPI_RETURN_OK;
+	return MSG_OK;
 }
 
-SPI_RESULT spiSend(SPIDriver* spi, size_t n, const void* txbuf) {
+msg_t spiSend(SPIDriver* spi, size_t n, const void* txbuf) {
 	if (!shouldPoll(spi, n)) {
 		return chibios_spiSend(spi, n, txbuf);
 	}
 
 	pollTransfer(spi, n, txbuf, NULL);
-	SPI_RETURN_OK;
+	return MSG_OK;
 }
 
-SPI_RESULT spiReceive(SPIDriver* spi, size_t n, void* rxbuf) {
+msg_t spiReceive(SPIDriver* spi, size_t n, void* rxbuf) {
 	if (!shouldPoll(spi, n)) {
 		return chibios_spiReceive(spi, n, rxbuf);
 	}
 
 	pollTransfer(spi, n, NULL, rxbuf);
-	SPI_RETURN_OK;
+	return MSG_OK;
 }
 
 #endif // HAL_USE_SPI

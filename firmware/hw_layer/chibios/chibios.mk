@@ -1,8 +1,7 @@
 # FOME's changes to ChibiOS, kept here so that the ChibiOS submodule doesn't need patching.
 #
 # These are wrappers: a file that includes the original ChibiOS source with something redefined around it.
-# The original is taken out of the build through CHIBIOS_REPLACED_CSRC, and the wrapper built instead. They work with
-# or without FOME's old patches in the submodule.
+# The original is taken out of the build through CHIBIOS_REPLACED_CSRC, and the wrapper built instead.
 #
 # Include this after ChibiOS's own makefiles. Object files are named after the source file alone, so a replacement
 # can't have the same file name as what it replaces.
