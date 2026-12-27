@@ -29,9 +29,9 @@ bool readSlowAnalogInputs();
 
 // CAN bus
 #if HAL_USE_CAN
-bool isValidCanTxPin(brain_pin_e pin);
-bool isValidCanRxPin(brain_pin_e pin);
 CANDriver* detectCanDevice(brain_pin_e pinRx, brain_pin_e pinTx);
+// Stop a started device, so that canStart() can start it again, and wake any threads waiting on it
+void stopCanDevice(CANDriver* device);
 #endif // HAL_USE_CAN
 
 bool isValidSerialTxPin(brain_pin_e pin);

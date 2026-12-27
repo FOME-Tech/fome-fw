@@ -9,10 +9,10 @@
 
 #include "efifeatures.h"
 
-// Configuration sequence step, see config_steps.cpp. The peripherals and threads are only started at
-// startup, so a change needs a reboot.
+// Configuration sequence step, see config_steps.cpp. A burn restarts only the bus whose settings changed. Frames sent
+// on it meanwhile are dropped.
+void stopCan();
 void startCan(bool isStartup);
-bool canNeedsReboot();
 
 void setCanType(int type);
 void setCanVss(int type);

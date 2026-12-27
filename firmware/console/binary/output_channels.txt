@@ -28,7 +28,7 @@ struct_no_prefix output_channels_s
 	bit dfcoActive;DFCO: Active
 	bit mafAirmassLimited;Air: MAF airmass limited
 	bit crankingFirstMotionPulse;Fuel: First motion pulse\nThe first cranking cycle was injected when the engine started to turn
-	bit nolog rebootRequired;Reboot required\nA setting burned since the ECU started only takes effect after it restarts
+	bit nolog rebootRequired;Reboot required\nThe ECU did not finish starting because of a problem in the tune. Burned changes are saved, but only take effect after a restart
 
 
 	uint16_t RPMValue;@@GAUGE_NAME_RPM@@;"RPM",1, 0, 0, 8000, 0

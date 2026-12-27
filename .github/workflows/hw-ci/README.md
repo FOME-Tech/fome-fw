@@ -95,7 +95,7 @@ Rules for presets and tests:
 | Frequency loops (3, 4) | Frequency of a source on Ign 9/Ign 8, read as VSS, aux speed, flex or a Lua frequency input | Needs a sensor configured on the matching digital input |
 | Trigger loop (1, 2) | Real crank/cam edges: RPM, sync, trigger error counters, VVT position | |
 | CAN loop (5, 6) | Frames sent on one bus received on the other (Lua `txCan`, the ECU's own broadcasts) | With one side disabled the other gets no ACK and sees bus errors: expect it |
-| Output channels | Any sensor value, error counters, `rebootRequired`, GPPWM/boost/idle/fan outputs | TunerStudio polling rate: a gap of a few ms is invisible |
+| Output channels | Any sensor value, error counters, GPPWM/boost/idle/fan outputs | TunerStudio polling rate: a gap of a few ms is invisible |
 | Console text | `pins` (which owner holds each pin), `sensorinfo` (registered sensors), `caninfo` | Pulled with `requestPendingTextMessages()` |
 
 Not reachable on this rig: anything only visible within a few milliseconds, stepper motion, the

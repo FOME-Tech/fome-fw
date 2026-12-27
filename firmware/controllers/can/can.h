@@ -61,8 +61,14 @@ public:
 	CanWrite(CanBusIndex bus);
 	void PeriodicTask(efitick_t nowNt) override;
 
+	// Whether to send anything: the bus runs, and writing is enabled
+	void setEnabled(bool enabled) {
+		m_enabled = enabled;
+	}
+
 private:
 	const CanBusIndex m_bus;
+	volatile bool m_enabled = false;
 	uint16_t m_cycleCount = 0;
 };
 

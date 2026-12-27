@@ -755,14 +755,6 @@ static bool isValidCan2TxPin(brain_pin_e pin) {
 	return pin == Gpio::B6 || pin == Gpio::B13;
 }
 
-bool isValidCanTxPin(brain_pin_e pin) {
-	return isValidCan1TxPin(pin) || isValidCan2TxPin(pin);
-}
-
-bool isValidCanRxPin(brain_pin_e pin) {
-	return isValidCan1RxPin(pin) || isValidCan2RxPin(pin);
-}
-
 CANDriver* detectCanDevice(brain_pin_e pinRx, brain_pin_e pinTx) {
 	if (pinRx == Gpio::Unassigned && pinTx == Gpio::Unassigned) {
 		return nullptr;
@@ -782,6 +774,34 @@ CANDriver* detectCanDevice(brain_pin_e pinRx, brain_pin_e pinTx) {
 
 	firmwareError("invalid CAN pins tx %s and rx %s", hwPortname(pinTx), hwPortname(pinRx));
 	return nullptr;
+}
+
+void stopCanDevice(CANDriver* device) {
+	// canStop() only does the bookkeeping: ChibiOS's low level driver leaves the peripheral running, and canStart()
+	// then reconfigures it on the fly. So take it off the bus here, along with any frames it hasn't managed to send. At
+	// a bitrate that doesn't match the bus it never will, and canStart() on H7 waits for them.
+#ifdef STM32H7XX
+	auto can = device->fdcan;
+
+	can->ILE = 0;
+
+	can->CCCR |= FDCAN_CCCR_INIT;
+	// Has to cross to the CAN clock domain, usually done by the first look
+	while (!(can->CCCR & FDCAN_CCCR_INIT)) {
+		chThdSleep(1);
+	}
+
+	// Resets the TX and RX FIFOs
+	can->CCCR |= FDCAN_CCCR_CCE;
+#else
+	auto can = device->can;
+
+	can->IER = 0;
+	can->TSR = CAN_TSR_ABRQ0 | CAN_TSR_ABRQ1 | CAN_TSR_ABRQ2;
+	can->MCR |= CAN_MCR_INRQ;
+#endif
+
+	canStop(device);
 }
 
 #endif /* EFI_CAN_SUPPORT */

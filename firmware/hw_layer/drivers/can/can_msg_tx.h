@@ -34,9 +34,15 @@ public:
 
 #if EFI_CAN_SUPPORT
 	/**
-	 * Configures the device for all messages to transmit from.
+	 * Configures the device that messages for this bus are transmitted from. nullptr if the bus isn't in use.
 	 */
-	static void setDevice(CANDriver* device1, CANDriver* device2);
+	static void setDevice(CanBusIndex bus, CANDriver* device);
+
+	/**
+	 * Drop messages for this bus, until setDevice() is called again. On return, nobody uses the device any more (though
+	 * they may still be waiting on it until canStop() wakes them).
+	 */
+	static void pauseBus(CanBusIndex bus);
 #endif // EFI_CAN_SUPPORT
 
 	/**
@@ -68,10 +74,6 @@ protected:
 #endif // HAL_USE_CAN || EFI_UNIT_TEST
 
 private:
-#if EFI_CAN_SUPPORT
-	static CANDriver* s_devices[2];
-#endif // EFI_CAN_SUPPORT
-
 	const CanBusIndex m_busIndex;
 };
 

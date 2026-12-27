@@ -14,11 +14,41 @@
 #include "can.h"
 
 #if EFI_CAN_SUPPORT
-/*static*/ CANDriver* CanTxMessage::s_devices[2] = {nullptr, nullptr};
+struct TxBus {
+	CANDriver* device = nullptr;
+	// Being restarted by a burn
+	bool paused = false;
+};
 
-/*static*/ void CanTxMessage::setDevice(CANDriver* device1, CANDriver* device2) {
-	s_devices[0] = device1;
-	s_devices[1] = device2;
+static TxBus txBuses[2];
+
+/*static*/ void CanTxMessage::setDevice(CanBusIndex bus, CANDriver* device) {
+	chibios_rt::CriticalSectionLocker csl;
+	txBuses[static_cast<size_t>(bus)] = {device, false};
+}
+
+/*static*/ void CanTxMessage::pauseBus(CanBusIndex bus) {
+	chibios_rt::CriticalSectionLocker csl;
+	txBuses[static_cast<size_t>(bus)].paused = true;
+}
+
+// Like canTransmitTimeout(), but looks at the bus again after every wait, without letting go of the lock in between: a
+// burn may have stopped the device, or moved this bus to another one, in the meantime.
+static msg_t transmit(const TxBus& bus, const CANTxFrame& frame) {
+	chibios_rt::CriticalSectionLocker csl;
+
+	while (bus.device && !bus.paused) {
+		if (!canTryTransmitI(bus.device, CAN_ANY_MAILBOX, &frame)) {
+			return MSG_OK;
+		}
+
+		msg_t msg = osalThreadEnqueueTimeoutS(&bus.device->txqueue, TIME_MS2I(10));
+		if (msg != MSG_OK) {
+			return msg;
+		}
+	}
+
+	return MSG_RESET;
 }
 #endif // EFI_CAN_SUPPORT
 
@@ -50,9 +80,9 @@ CanTxMessage::CanTxMessage(uint32_t eid, uint8_t dlc, CanBusIndex bus, bool isEx
 #if EFI_CAN_SUPPORT
 CanTxMessage::~CanTxMessage() {
 	size_t busIndex = static_cast<size_t>(m_busIndex);
-	auto device = s_devices[busIndex];
+	const auto& bus = txBuses[busIndex];
 
-	if (!device) {
+	if (!bus.device) {
 		warning(ObdCode::CUSTOM_ERR_CAN_CONFIGURATION, "Send: CAN configuration issue %d", busIndex);
 		return;
 	}
@@ -85,7 +115,7 @@ CanTxMessage::~CanTxMessage() {
 	}
 
 	// safe to block since each bus has its own TX thread
-	msg_t msg = canTransmit(device, CAN_ANY_MAILBOX, &m_frame, TIME_MS2I(10));
+	msg_t msg = transmit(bus, m_frame);
 #if EFI_TUNER_STUDIO
 	if (msg == MSG_OK) {
 		engine->outputChannels.canWriteOk++;
