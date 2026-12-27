@@ -51,11 +51,45 @@ bool acceptCanRx(int /*sid*/) {
 	return true;
 }
 
-#if EFI_CAN_SUPPORT
+#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
 
 #include "can.h"
-#include "obd2.h"
 #include "can_sensor.h"
+
+struct CanListenerTailSentinel : public CanListener {
+	CanListenerTailSentinel()
+		: CanListener(0) {}
+
+	bool acceptFrame(CanBusIndex, const CANRxFrame&) const override {
+		return false;
+	}
+
+	void decodeFrame(const CANRxFrame&, efitick_t) override {
+		// nothing to do
+	}
+};
+
+static CanListenerTailSentinel tailSentinel;
+CanListener* canListeners_head = &tailSentinel;
+
+void registerCanListener(CanListener& listener) {
+	// If the listener already has a next, it's already registered
+	if (!listener.hasNext()) {
+		listener.setNext(canListeners_head);
+		canListeners_head = &listener;
+	}
+}
+
+void registerCanSensor(CanSensorBase& sensor) {
+	registerCanListener(sensor);
+	sensor.Register();
+}
+
+#endif // EFI_CAN_SUPPORT || EFI_UNIT_TEST
+
+#if EFI_CAN_SUPPORT
+
+#include "obd2.h"
 #include "can_imu.h"
 #include "can_vss.h"
 #include "rusefi_wideband.h"
@@ -90,21 +124,6 @@ static void printPacket(CanBusIndex busIndex, const CANRxFrame& rx) {
 			rx.data8[6],
 			rx.data8[7]);
 }
-struct CanListenerTailSentinel : public CanListener {
-	CanListenerTailSentinel()
-		: CanListener(0) {}
-
-	bool acceptFrame(CanBusIndex, const CANRxFrame&) const override {
-		return false;
-	}
-
-	void decodeFrame(const CANRxFrame&, efitick_t) override {
-		// nothing to do
-	}
-};
-
-static CanListenerTailSentinel tailSentinel;
-CanListener* canListeners_head = &tailSentinel;
 
 static void serviceCanSubscribers(CanBusIndex busIndex, const CANRxFrame& frame, efitick_t nowNt) {
 	CanListener* current = canListeners_head;
@@ -112,19 +131,6 @@ static void serviceCanSubscribers(CanBusIndex busIndex, const CANRxFrame& frame,
 	while (current) {
 		current = current->processFrame(busIndex, frame, nowNt);
 	}
-}
-
-void registerCanListener(CanListener& listener) {
-	// If the listener already has a next, it's already registered
-	if (!listener.hasNext()) {
-		listener.setNext(canListeners_head);
-		canListeners_head = &listener;
-	}
-}
-
-void registerCanSensor(CanSensorBase& sensor) {
-	registerCanListener(sensor);
-	sensor.Register();
 }
 
 static StoredValueSensor canEgts[8] = {

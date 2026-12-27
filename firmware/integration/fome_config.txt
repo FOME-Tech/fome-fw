@@ -1332,7 +1332,7 @@ switch_input_pin_e[LUA_DIGITAL_INPUT_COUNT iterate] luaDigitalInputPins;
 
 
 	custom WidebandMode 1 bits, S08, @OFFSET@, [0:1], "Analog", "FOME Internal (CAN)", "AEM X-Series (CAN)"
-	WidebandMode widebandMode;How the ECU reads the wideband controller. 'Analog' reads a voltage, the CAN types need CAN read and write enabled. Power cycle after changing.
+	WidebandMode widebandMode;How the ECU reads the wideband controller. 'Analog' reads a voltage, the CAN types need CAN read and write enabled.
 
 	uint8_t autoscale tpsSecondaryMaximum;Partial redundancy: primary sensor position at which the secondary sensor reaches its maximum. About 53 for Ford, or 65 for Toyota ETCS-i. 0 or 100 means both sensors travel the full range. Values under 20 are raised to 20.;"%", 0.5, 0, 0, 100, 1
 	uint8_t autoscale ppsSecondaryMaximum;Partial redundancy: how far the secondary pedal sensor travels as a percent of the primary. For Toyota ETCS-i, use about 69. 0 or 100 means both sensors travel the full range. Values under 20 are raised to 20.;"%", 0.5, 0, 0, 100, 1
