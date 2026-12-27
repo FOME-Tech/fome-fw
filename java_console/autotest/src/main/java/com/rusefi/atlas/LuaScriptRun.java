@@ -73,18 +73,6 @@ public class LuaScriptRun implements AutoCloseable {
     }
 
     /**
-     * For a script that only drives the bus: fail on anything it reported as an error so far
-     */
-    public void assertNoErrors() {
-        synchronized (luaMessages) {
-            for (String message : luaMessages) {
-                if (isError(message))
-                    throw new AssertionError("Lua: " + message);
-            }
-        }
-    }
-
-    /**
      * Empty the script and restart Lua, which runs the script in RAM: no burn needed. The next test's engine type reset
      * rewrites the tune anyway.
      */

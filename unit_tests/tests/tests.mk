@@ -126,6 +126,7 @@ TESTS_SRC_CPP = \
 	tests/test_can_hw.cpp \
 	tests/test_can_rx.cpp \
 	tests/test_can_serial.cpp \
+	tests/test_can_vss.cpp \
 	tests/test_can_wideband.cpp \
 	tests/test_hellen_board_id.cpp \
 	tests/sensor/test_frequency_sensor.cpp \

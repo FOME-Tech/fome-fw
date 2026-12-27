@@ -174,38 +174,3 @@ TEST(CanHwErrors, BothBusesOnTheSamePins) {
 	engineConfiguration->can2TxPin = engineConfiguration->canTxPin;
 	EXPECT_FATAL_ERROR(incrementGlobalConfigurationVersion());
 }
-
-// The wired and CAN speed sensors both register as vehicle speed: one burn hands it from one to the other
-TEST(CanVss, HandoverFromWiredInOneBurn) {
-	EngineTestHelper eth(engine_type_e::TEST_ENGINE, assignBothBuses);
-
-	engineConfiguration->canVssNbcType = BMW_e90;
-	engineConfiguration->canVssScaling = 1;
-
-	engineConfiguration->vehicleSpeedSensorInputPin = Gpio::A0;
-	incrementGlobalConfigurationVersion();
-	auto wired = Sensor::getSensorOfType(SensorType::VehicleSpeed);
-	ASSERT_NE(nullptr, wired);
-
-	for (int i = 0; i < 2; i++) {
-		engineConfiguration->vehicleSpeedSensorInputPin = Gpio::Unassigned;
-		engineConfiguration->enableCanVss = true;
-		incrementGlobalConfigurationVersion();
-		auto can = Sensor::getSensorOfType(SensorType::VehicleSpeed);
-		EXPECT_NE(nullptr, can);
-		EXPECT_NE(wired, can);
-
-		// 57 kph, 0.1 kph per bit
-		CANRxFrame frame = {};
-		frame.SID = 0x1A0;
-		frame.DLC = 8;
-		frame.data16[0] = 570;
-		processCanRxMessage(CanBusIndex::Bus0, frame, getTimeNowNt());
-		EXPECT_FLOAT_EQ(57, Sensor::getOrZero(SensorType::VehicleSpeed));
-
-		engineConfiguration->vehicleSpeedSensorInputPin = Gpio::A0;
-		engineConfiguration->enableCanVss = false;
-		incrementGlobalConfigurationVersion();
-		EXPECT_EQ(wired, Sensor::getSensorOfType(SensorType::VehicleSpeed));
-	}
-}

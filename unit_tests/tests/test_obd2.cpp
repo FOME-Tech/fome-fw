@@ -5,7 +5,7 @@
 #include "can_msg_tx.h"
 #include "malfunction_central.h"
 
-using ::testing::ElementsAre;
+using ::testing::_;
 using ::testing::InSequence;
 using ::testing::StrictMock;
 
@@ -34,6 +34,8 @@ protected:
 	EngineTestHelper eth{engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
 							 cfg->canTxPin = Gpio::D1;
 							 cfg->canRxPin = Gpio::D0;
+							 cfg->can2TxPin = Gpio::B13;
+							 cfg->can2RxPin = Gpio::B12;
 						 }};
 
 	void SetUp() override {
@@ -49,17 +51,22 @@ protected:
 	}
 };
 
-void reqPid(uint8_t pid) {
-	CANRxFrame frame;
+// As a scan tool sends it, received like any other frame
+static void request(uint8_t length, uint8_t service, uint8_t pid, CanBusIndex bus = CanBusIndex::Bus0) {
+	CANRxFrame frame = {};
 	frame.SID = 0x7DF;
 	frame.DLC = 8;
 	frame.IDE = CAN_IDE_STD;
-	setArrayValues(frame.data8, 0);
-	frame.data8[0] = 2;	   // data bytes to follow
-	frame.data8[1] = 0x01; // service 01
+	frame.data8[0] = length; // data bytes to follow
+	frame.data8[1] = service;
 	frame.data8[2] = pid;
 
-	obdOnCanPacketRx(frame, CanBusIndex::Bus0);
+	processCanRxMessage(bus, frame, getTimeNowNt());
+}
+
+static void reqPid(uint8_t pid) {
+	// service 01: current data
+	request(2, 0x01, pid);
 }
 
 TEST_F(Obd2, PidOneByte) {
@@ -104,6 +111,54 @@ TEST_F(Obd2, PidTwoBytes) {
 
 	// PID 0xC = RPM
 	reqPid(0x0C);
+}
+
+TEST_F(Obd2, PidVehicleSpeed) {
+	Sensor::setMockValue(SensorType::VehicleSpeed, 57);
+
+	EXPECT_CALL(handler, onTx(0x7E8, 8, 3, 0x41, 0x0D, 57, 0, 0, 0, 0));
+
+	reqPid(0x0D);
+}
+
+TEST_F(Obd2, PidControlModuleVoltage) {
+	Sensor::setMockValue(SensorType::BatteryVoltage, 13.8f);
+
+	// 1 mV per bit
+	EXPECT_CALL(handler, onTx(0x7E8, 8, 4, 0x41, 0x42, 13800 >> 8, 13800 & 0xFF, 0, 0, 0));
+
+	reqPid(0x42);
+}
+
+// Scan tools only ask for what these list. PID n is bit 32 - n of its group.
+TEST_F(Obd2, SupportedPids) {
+	// 01 03 04 05 06 08 0B 0C 0D 0E 0F 11
+	EXPECT_CALL(handler, onTx(0x7E8, 8, 6, 0x41, 0x00, 0xBD, 0x3E, 0x80, 0x00, 0));
+	reqPid(0x00);
+
+	// 24
+	EXPECT_CALL(handler, onTx(0x7E8, 8, 6, 0x41, 0x20, 0x10, 0x00, 0x00, 0x00, 0));
+	reqPid(0x20);
+
+	// 42 52 5C 5E
+	EXPECT_CALL(handler, onTx(0x7E8, 8, 6, 0x41, 0x40, 0x40, 0x00, 0x40, 0x14, 0));
+	reqPid(0x40);
+}
+
+TEST_F(Obd2, UnsupportedPidIgnored) {
+	reqPid(0x7F);
+}
+
+TEST_F(Obd2, RepliesOnTheBusThatAsked) {
+	EXPECT_CALL(handler, onTx(0x7E8, _, _, _, _, _, _, _, _, _)).Times(2);
+
+	request(2, 0x01, 0x05, CanBusIndex::Bus0);
+	EXPECT_EQ(1u, CAND1.sent.size());
+	EXPECT_EQ(0u, CAND2.sent.size());
+
+	request(2, 0x01, 0x05, CanBusIndex::Bus1);
+	EXPECT_EQ(1u, CAND1.sent.size());
+	EXPECT_EQ(1u, CAND2.sent.size());
 }
 
 TEST_F(Obd2, MonitorStatusStatusNoDtc) {
@@ -155,15 +210,8 @@ TEST_F(Obd2, MonitorStatusStatusWithDtc) {
 }
 
 static void requestDtcs() {
-	CANRxFrame frame;
-	frame.SID = 0x7DF;
-	frame.DLC = 8;
-	frame.IDE = CAN_IDE_STD;
-	setArrayValues(frame.data8, 0);
-	frame.data8[0] = 0x01; // data bytes to follow
-	frame.data8[1] = 0x03; // service 03: stored codes
-
-	obdOnCanPacketRx(frame, CanBusIndex::Bus0);
+	// service 03: stored codes
+	request(1, 0x03, 0);
 }
 
 TEST_F(Obd2, ReadDtcsZero) {
@@ -185,6 +233,15 @@ TEST_F(Obd2, ReadDtcsZero) {
 				 ));
 
 	requestDtcs();
+}
+
+TEST_F(Obd2, PendingDtcsAlwaysNone) {
+	// FOME keeps no pending codes, whatever is stored
+	addError(ObdCode::OBD_TPS1_Primary_High);
+
+	EXPECT_CALL(handler, onTx(0x7E8, 8, 2, 0x47, 0, 0, 0, 0, 0, 0));
+
+	request(1, 0x07, 0);
 }
 
 TEST_F(Obd2, ReadDtcsOne) {
