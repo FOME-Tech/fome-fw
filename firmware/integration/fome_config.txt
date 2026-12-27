@@ -67,8 +67,8 @@
 !
 !
 ! Q: what's the difference between 'engineConfiguration' and rest of the 'persistent_config_s'?
-! A: 'engineConfiguration' portion has 'activeConfiguration' copy so that we can detect changes
-! todo: move all curves and tables out of engineConfiguration that would make 'activeConfiguration' smaller and we might save a couple of K of ram
+! A: 'engineConfiguration' is mostly settings that are applied by a burn (see controllers/core/config_steps.cpp), the
+! rest is mostly tables, which are read live.
 !
 !
 !

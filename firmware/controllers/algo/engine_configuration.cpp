@@ -120,6 +120,8 @@ void incrementGlobalConfigurationVersion() {
 	// Startup holds the lock until it has finished, so this is only false if it stopped short: engine
 	// control isn't running, and the new configuration applies at the next reboot
 	if (!isStartupFinished()) {
+		engine->outputChannels.rebootRequired = true;
+		efiPrintf("Configuration saved, but the ECU has to restart to use it");
 		return;
 	}
 

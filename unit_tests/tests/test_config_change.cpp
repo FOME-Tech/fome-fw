@@ -5,6 +5,8 @@
 
 #include "pch.h"
 
+#include "config_steps.h"
+
 // Changing only the firing order must rebuild the cylinder layout: count, and each cylinder's angle
 TEST(ConfigChange, FiringOrderRebuildsCylinders) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
@@ -192,6 +194,38 @@ TEST(ConfigChange, GppwmPinRemoved) {
 
 	EXPECT_FALSE(pin.isInitialized());
 	EXPECT_EQ(0, engine->outputChannels.gppwmOutput[0]);
+}
+
+// The main loop can update GPPWM in the middle of a burn, while the channels are detached: the output holds its state,
+// and so does what's logged
+TEST(ConfigChange, GppwmUpdatedDuringBurn) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& pin = enginePins.gppwmPins[0];
+
+	setUpGppwmChannel(engineConfiguration->gppwm[0], Gpio::G1, 0);
+	incrementGlobalConfigurationVersion();
+	updateGppwm();
+	ASSERT_EQ(100, engine->outputChannels.gppwmOutput[0]);
+
+	configStepsBeginChange();
+	updateGppwm();
+	EXPECT_TRUE(pin.getLogicValue());
+	EXPECT_EQ(100, engine->outputChannels.gppwmOutput[0]);
+	configStepsFinishChange();
+}
+
+// Startup stopped short (validateConfig() rejected the tune): a burn is only saved, and says that it needs a restart
+TEST(ConfigChange, BurnAfterFailedStartupNeedsReboot) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(engine->outputChannels.rebootRequired);
+
+	configStepsReset();
+	setUpGppwmChannel(engineConfiguration->gppwm[0], Gpio::G1, 0);
+	incrementGlobalConfigurationVersion();
+	EXPECT_TRUE(engine->outputChannels.rebootRequired);
+	EXPECT_FALSE(enginePins.gppwmPins[0].isInitialized());
 }
 
 // Switching a channel from PWM to on-off (frequency 0) drives the pin directly
