@@ -924,7 +924,7 @@ custom idle_mode_e 1 bits, U08, @OFFSET@, [0:0], "Open Loop + Closed Loop", "Ope
 	bit invertSecondaryTriggerSignal;Use the opposite edge of the secondary trigger signal. VR sensor with a MAX9924 or MAX9926 conditioner: off. Hall sensor: depends on the sensor, check the Trigger Logger.
 	
 bit cutFuelOnHardLimit,"yes","no";Cut fuel above the hard RPM limit.
-bit cutSparkOnHardLimit,"yes","no";Cut spark above the hard RPM limit. WARNING: some engines are known to self-disassemble their valvetrain with a spark cut. Fuel cut is much safer. Use with extreme caution.
+bit cutSparkOnHardLimit,"yes","no";WARNING: a spark cut is known to destroy the valvetrain on some engines, and a fuel cut is much safer. Cut spark above the RPM limit.
 bit launchFuelCutEnable
 bit launchSparkCutEnable;During launch control, cut spark above 'Launch RPM' plus 'Hard Cut RPM Adder'.
 	bit boardUseCrankPullUp,"Hall","VR"
@@ -1048,7 +1048,7 @@ int16_t tps2Max;Second throttle body, primary sensor reading with the throttle w
 	custom WssToVssMode 1 bits, U08, @OFFSET@, [0:2], "Disable", "Average fronts", "Average rears", "Average all 4"
 	WssToVssMode wssToVssMode;Which CAN wheel speeds to average into vehicle speed. 'Disable' uses the module's own vehicle speed signal.
 
-	float tpsAccelEnrichmentThreshold;Maximum change delta of TPS percentage over the 'length'. Actual TPS change has to be above this value in order for TPS/TPS acceleration to kick in.;"roc", 1, 0, 0, 200, 1
+	float tpsAccelEnrichmentThreshold;Enrichment starts when TPS rises by more than this, in %, between two readings 50 ms apart.;"roc", 1, 0, 0, 200, 1
 
     brain_input_pin_e[2 iterate] auxSpeedSensorInputPin;Digital input for a general purpose frequency sensor, read in Hz.
 	uint8_t totalGearsCount;Number of forward gears in the transmission. Set to match how many gear ratios you fill in.;"", 1, 0, 1, @@GEARS_COUNT@@, 0
@@ -1058,8 +1058,8 @@ int16_t tps2Max;Second throttle body, primary sensor reading with the throttle w
 
 	uint8_t fan1ExtraIdle;Additional idle % when fan #1 is active;"%", 1, 0, 0, 100, 0
 
-	float tpsDecelEnleanmentThreshold;For decel we simply multiply delta of TPS and tFor decel we do not use table?!;"roc", 1, 0, 0, 200, 1
-	float tpsDecelEnleanmentMultiplier;Magic multiplier, we multiply delta of TPS and get fuel squirt duration;"coeff", 1, 0, 0, 200, 2
+	float tpsDecelEnleanmentThreshold;Currently has no effect, because the fuel reduction it triggers can't be set in TunerStudio.;"roc", 1, 0, 0, 200, 1
+	float tpsDecelEnleanmentMultiplier;Change in injection time per % of throttle closing, in ms.;"coeff", 1, 0, 0, 200, 2
 
 	float throttlePedalSecondaryUpVoltage;Secondary pedal sensor voltage with the pedal released.;"voltage", 1, 0, -6, 6, 2
 	float throttlePedalSecondaryWOTVoltage;Secondary pedal sensor voltage with the pedal fully pressed.;"voltage", 1, 0, -6, 6, 2
