@@ -294,10 +294,6 @@ void commonInitEngineController() {
 	initElectronicThrottle();
 #endif /* EFI_ELECTRONIC_THROTTLE_BODY */
 
-#if EFI_LAUNCH_CONTROL
-	initLaunchControl();
-#endif
-
 	engine->rpmCalculator.Register();
 
 	// Module configuration hooks and the like, now that the controllers are set up (config_steps.cpp)

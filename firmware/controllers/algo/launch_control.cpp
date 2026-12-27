@@ -12,7 +12,6 @@
 #include "launch_control.h"
 #include "engine_state.h"
 #include "clutch_state.h"
-#include "tinymt32.h"
 
 /**
  * We can have active condition from switch or from clutch.
@@ -134,27 +133,6 @@ bool LaunchControlBase::isLaunchSparkRpmRetardCondition() const {
 
 bool LaunchControlBase::isLaunchFuelRpmRetardCondition() const {
 	return isLaunchRpmRetardCondition() && engineConfiguration->launchFuelCutEnable;
-}
-
-void SoftSparkLimiter::setTargetSkipRatio(float targetSkipRatio) {
-	m_targetSkipRatio = targetSkipRatio;
-}
-
-static tinymt32_t tinymt;
-
-bool SoftSparkLimiter::shouldSkip() {
-	if (m_targetSkipRatio == 0 || wasJustSkipped) {
-		wasJustSkipped = false;
-		return false;
-	}
-
-	float r = tinymt32_generate_float(&tinymt);
-	wasJustSkipped = r < 2 * m_targetSkipRatio;
-	return wasJustSkipped;
-}
-
-void initLaunchControl() {
-	tinymt32_init(&tinymt, 1345135);
 }
 
 #endif /* EFI_LAUNCH_CONTROL */

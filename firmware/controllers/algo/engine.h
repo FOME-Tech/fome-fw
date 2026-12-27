@@ -25,6 +25,7 @@
 #include "idle_thread.h"
 #include "injector_model.h"
 #include "launch_control.h"
+#include "soft_spark_limiter.h"
 #include "antilag_system.h"
 #include "torque_reduction_controller.h"
 #include "torque_model.h"
@@ -246,11 +247,13 @@ public:
 
 #if EFI_LAUNCH_CONTROL
 	LaunchControlBase launchController;
+#endif // EFI_LAUNCH_CONTROL
+
+	// Cut limiter set by Lua
 	SoftSparkLimiter softSparkLimiter;
 
 	// Cut limiter armed by the torque-reduction controller (spark-only TC / torque coordinator)
 	SoftSparkLimiter torqueReductionSparkLimiter;
-#endif // EFI_LAUNCH_CONTROL
 
 	TorqueReductionController torqueReductionController;
 

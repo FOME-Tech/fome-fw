@@ -443,7 +443,6 @@ void onTriggerEventSparkLogic(const EnginePhaseInfo& phase) {
 				continue;
 			}
 
-#if EFI_LAUNCH_CONTROL
 			if (engine->softSparkLimiter.shouldSkip()) {
 				continue;
 			}
@@ -451,14 +450,13 @@ void onTriggerEventSparkLogic(const EnginePhaseInfo& phase) {
 			if (engine->torqueReductionSparkLimiter.shouldSkip()) {
 				continue;
 			}
-#endif // EFI_LAUNCH_CONTROL
 
-#if EFI_ANTILAG_SYSTEM && EFI_LAUNCH_CONTROL
+#if EFI_ANTILAG_SYSTEM
+			engine->ALSsoftSparkLimiter.setTargetSkipRatio(
+					engine->antilagController.isAntilagCondition ? (float)engineConfiguration->ALSSkipRatio : 0);
 			if (engine->ALSsoftSparkLimiter.shouldSkip()) {
 				continue;
 			}
-			auto ALSSkipRatio = engineConfiguration->ALSSkipRatio;
-			engine->ALSsoftSparkLimiter.setTargetSkipRatio(ALSSkipRatio);
 #endif // EFI_ANTILAG_SYSTEM
 
 			scheduleSparkEvent(limitedSpark, event, dwellMs, {dwellAngle}, {sparkAngle}, phase);

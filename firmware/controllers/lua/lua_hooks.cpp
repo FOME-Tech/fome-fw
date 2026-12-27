@@ -687,13 +687,11 @@ void configureRusefiLuaHooks(lua_State* l) {
 	lua_register(l, "getPersistentValue", lua_getPersistentValue);
 	lua_register(l, "storePersistentValue", lua_storePersistentValue);
 
-#if EFI_LAUNCH_CONTROL
 	lua_register(l, "setSparkSkipRatio", [](lua_State* l2) {
 		auto targetSkipRatio = luaL_checkFiniteNumber(l2, 1);
 		engine->softSparkLimiter.setTargetSkipRatio(targetSkipRatio);
 		return 1;
 	});
-#endif // EFI_LAUNCH_CONTROL
 
 #if EFI_SHAFT_POSITION_INPUT && !EFI_UNIT_TEST
 	lua_register(l, "selfStimulateRPM", [](lua_State* l2) {

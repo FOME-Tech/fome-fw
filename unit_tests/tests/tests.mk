@@ -37,6 +37,7 @@ TESTS_SRC_CPP = \
 	tests/ignition_injection/test_first_motion_injection.cpp \
 	tests/ignition_injection/test_injection_outputs.cpp \
 	tests/ignition_injection/test_spark_outputs.cpp \
+	tests/ignition_injection/test_soft_spark_limiter.cpp \
 	tests/ignition_injection/test_startOfCrankingPrimingPulse.cpp \
 	tests/ignition_injection/test_multispark.cpp \
 	tests/ignition_injection/test_ignition_scheduling.cpp \

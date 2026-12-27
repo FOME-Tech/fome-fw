@@ -46,7 +46,7 @@ function onTick()
 		sparkRetard = curve(sparkRetardByTorqueCurve, torqueReduction)
 
 		setTimingAdd(sparkRetard)
-		setSparkSkipRatio(sparkRetard)
+		setSparkSkipRatio(sparkCut)
 		print ("Setting current " ..sparkRetard .." boost=" ..sparkRetard)
 
 	else

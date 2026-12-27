@@ -10,8 +10,6 @@
 #include "efi_timer.h"
 #include "launch_control_state_generated.h"
 
-void initLaunchControl();
-
 class LaunchControlBase : public launch_control_state_s {
 public:
 	LaunchControlBase();
@@ -32,21 +30,4 @@ private:
 	bool isLaunchRpmRetardCondition() const;
 
 	Timer m_launchTimer;
-};
-
-/**
- * See also SoftLimiterSandbox.java
- */
-class SoftSparkLimiter {
-public:
-	/**
-	 * targetSkipRatio of '0' means 'do not skip', would always return false
-	 */
-	void setTargetSkipRatio(float targetSkipRatio);
-
-	bool shouldSkip();
-
-private:
-	bool wasJustSkipped = false;
-	float m_targetSkipRatio = 0;
 };
