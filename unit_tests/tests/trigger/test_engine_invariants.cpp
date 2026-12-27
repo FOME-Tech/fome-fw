@@ -78,6 +78,33 @@ TEST(EngineSim, SteadyRunningIsAccurate) {
 	EXPECT_TRUE(noSparkWithoutCharge(recorder));
 }
 
+// The fewest teeth a trigger can have: one on the cam, so the next tooth is always the same one, a whole cycle later
+TEST(EngineSim, OneToothPerCycle) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configureSparkOnly(IM_INDIVIDUAL_COILS);
+	setCamOperationMode();
+	setToothedWheel(eth, 1, 0);
+
+	OutputRecorder recorder;
+	EngineSim sim(eth, &recorder);
+	ASSERT_EQ(720, sim.wheelPeriod());
+
+	// Cranking, then fast enough for implausible teeth to be rejected
+	for (float rpm : {300, 2000}) {
+		SCOPED_TRACE(rpm);
+		sim.setRpm(rpm);
+		sim.runCycles(10);
+		auto from = sim.nowUs();
+		sim.runCycles(20);
+
+		EXPECT_TRUE(noTriggerErrors(sim));
+		EXPECT_TRUE(staysSynced(sim, from));
+		EXPECT_TRUE(rpmWithin(sim, 0.01f, from));
+		EXPECT_TRUE(evenPulseCount(recorder, OutputKind::Coil, 19, from));
+	}
+	EXPECT_EQ(0, engine->triggerCentral.triggerIgnoredToothCount);
+}
+
 TEST(EngineSim, AngleFollowsSpeedProfile) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	setToothedWheel(eth, 36, 1);
