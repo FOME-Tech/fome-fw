@@ -35,3 +35,4 @@ void setMiataNB2_Hellen72();
 void setMiataNB2_Hellen72_36();
 
 void setHellenNB1();
+void setHellenNB1_36();

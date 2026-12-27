@@ -753,6 +753,13 @@ void setHellenNB1() {
 	engineConfiguration->injector.flow = 256;
 }
 
+void setHellenNB1_36() {
+	setHellenNB1();
+
+	engineConfiguration->trigger.type = trigger_type_e::TT_TOOTHED_WHEEL_36_1;
+	engineConfiguration->globalTriggerAngleOffset = 76;
+}
+
 void setMiataNB2_Hellen72() {
 	setMazdaMiataEngineNB2Defaults();
 	strcpy(engineConfiguration->vehicleName, "H72 test");

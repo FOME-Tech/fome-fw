@@ -47,6 +47,7 @@ or
  - Numbers in console, warning and error messages are now rounded correctly. Previously the extra digits were cut off, so 2.3 could show as 2.2, and some whole numbers such as RPM showed nine decimals.
  - Unplugging USB while the PC is writing to the ECU's SD card no longer fills the unfinished part of the write with repeated data, which could corrupt files on the card if the ECU stayed powered.
  - Turning off injection now also stops the priming pulse. Previously every injector still fired once when the ignition was switched on.
+ - The "Hellen NB1 36 wheel" preset button now loads an NB1 preset. Previously it loaded the NB2 one, with the wrong gearbox ratios, compression ratio and VVT settings.
 
 ## December 2026 Release
 

@@ -680,6 +680,9 @@ void resetConfigurationExt(configuration_callback_t boardCallback, engine_type_e
 		case engine_type_e::HELLEN_NB1:
 			setHellenNB1();
 			break;
+		case engine_type_e::HELLEN_NB1_36:
+			setHellenNB1_36();
+			break;
 		case engine_type_e::HELLEN_121_NISSAN_4_CYL:
 			setHellen121nissanQR();
 			break;
