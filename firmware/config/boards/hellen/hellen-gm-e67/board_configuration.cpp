@@ -25,7 +25,6 @@ static void setInjectorPins() {
 
 	engineConfiguration->clutchDownPin = Gpio::C4; // Clutch switch input
 	engineConfiguration->clutchDownPinMode = PI_PULLDOWN;
-	engineConfiguration->launchActivationMode = CLUTCH_INPUT_LAUNCH;
 	engineConfiguration->malfunctionIndicatorPin = H144_OUT_IO8;
 }
 
@@ -143,6 +142,5 @@ void setBoardDefaultConfiguration() {
 
 	engineConfiguration->clutchDownPin = H144_IN_D_2;
 	engineConfiguration->clutchDownPinMode = PI_PULLDOWN;
-	engineConfiguration->launchActivationMode = CLUTCH_INPUT_LAUNCH;
 	// ?	engineConfiguration->malfunctionIndicatorPin = Gpio::G4; //1E - Check Engine Light
 }

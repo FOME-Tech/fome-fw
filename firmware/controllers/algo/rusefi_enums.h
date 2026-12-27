@@ -485,17 +485,6 @@ typedef enum __attribute__((__packed__)) {
 } boostType_e;
 
 typedef enum __attribute__((__packed__)) {
-	SWITCH_INPUT_LAUNCH = 0,
-	CLUTCH_INPUT_LAUNCH = 1,
-	ALWAYS_ACTIVE_LAUNCH = 2,
-} launchActivationMode_e;
-
-typedef enum __attribute__((__packed__)) {
-	SWITCH_INPUT_ANTILAG = 0,
-	ALWAYS_ON_ANTILAG = 1,
-} antiLagActivationMode_e;
-
-typedef enum __attribute__((__packed__)) {
 	GPPWM_Zero = 0,
 	GPPWM_Tps = 1,
 	GPPWM_Map = 2,

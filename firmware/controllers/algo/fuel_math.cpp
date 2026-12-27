@@ -113,14 +113,6 @@ float getRunningFuel(float baseFuel) {
 
 	float correction = baroCorrection * iatCorrection * cltCorrection * postCrankingFuelCorrection;
 
-#if EFI_ANTILAG_SYSTEM
-	correction *= (1 + engine->antilagController.fuelALSCorrection / 100);
-#endif /* EFI_ANTILAG_SYSTEM */
-
-#if EFI_LAUNCH_CONTROL
-	correction *= engine->launchController.getFuelCoefficient();
-#endif
-
 	float runningFuel = baseFuel * correction;
 
 	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, !std::isnan(runningFuel), "NaN runningFuel", 0);
@@ -386,24 +378,6 @@ float getBaroCorrection() {
 		return correction;
 	} else {
 		return 1;
-	}
-}
-
-percent_t getFuelALSCorrection(float rpm) {
-#if EFI_ANTILAG_SYSTEM
-	if (engine->antilagController.isAntilagCondition) {
-		float throttleIntent = Sensor::getOrZero(SensorType::DriverThrottleIntent);
-		auto AlsFuelAdd = interpolate3d(
-				config->ALSFuelAdjustment,
-				config->alsFuelAdjustmentLoadBins,
-				throttleIntent,
-				config->alsFuelAdjustmentrpmBins,
-				rpm);
-		return AlsFuelAdd;
-	} else
-#endif /* EFI_ANTILAG_SYSTEM */
-	{
-		return 0;
 	}
 }
 

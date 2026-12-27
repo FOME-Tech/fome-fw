@@ -9,14 +9,6 @@
 
 #pragma once
 
-#ifndef EFI_LAUNCH_CONTROL
-#define EFI_LAUNCH_CONTROL TRUE
-#endif
-
-#ifndef EFI_ANTILAG_SYSTEM
-#define EFI_ANTILAG_SYSTEM TRUE
-#endif
-
 #ifndef EFI_TOOTH_LOGGER
 #define EFI_TOOTH_LOGGER TRUE
 #endif

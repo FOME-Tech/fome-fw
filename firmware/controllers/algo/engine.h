@@ -24,9 +24,7 @@
 #include "idle_state_generated.h"
 #include "idle_thread.h"
 #include "injector_model.h"
-#include "launch_control.h"
 #include "soft_spark_limiter.h"
-#include "antilag_system.h"
 #include "torque_reduction_controller.h"
 #include "torque_model.h"
 #include "traction_control.h"
@@ -245,10 +243,6 @@ public:
 		return engineModules.get<get_t>();
 	}
 
-#if EFI_LAUNCH_CONTROL
-	LaunchControlBase launchController;
-#endif // EFI_LAUNCH_CONTROL
-
 	// Cut limiter set by Lua
 	SoftSparkLimiter softSparkLimiter;
 
@@ -258,14 +252,6 @@ public:
 	TorqueReductionController torqueReductionController;
 
 	TractionController tractionController;
-
-#if EFI_ANTILAG_SYSTEM
-	AntilagSystemBase antilagController;
-#endif // EFI_ANTILAG_SYSTEM
-
-#if EFI_ANTILAG_SYSTEM
-	SoftSparkLimiter ALSsoftSparkLimiter;
-#endif /* EFI_ANTILAG_SYSTEM */
 
 	LambdaMonitor lambdaMonitor;
 

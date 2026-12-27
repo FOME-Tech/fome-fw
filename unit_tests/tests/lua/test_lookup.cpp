@@ -10,8 +10,8 @@ TEST(LuaBasic, configLookup) {
 	}
 
 	{
-		const char* name = "launchRpm";
-		engineConfiguration->launchRpm = 100;
+		const char* name = "rpmHardLimit";
+		engineConfiguration->rpmHardLimit = 100;
 		ASSERT_EQ(100.0, getConfigValueByName(name).value_or(-1));
 		setConfigValueByName(name, 160);
 		ASSERT_EQ(160.0, getConfigValueByName(name).value_or(-1));
@@ -43,8 +43,8 @@ TEST(LuaBasic, configLookupKinds) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
 	// Names are case insensitive
-	engineConfiguration->launchRpm = 2500;
-	EXPECT_EQ(2500, getConfigValueByName("LAUNCHRPM").value_or(-1));
+	engineConfiguration->rpmHardLimit = 2500;
+	EXPECT_EQ(2500, getConfigValueByName("RPMHARDLIMIT").value_or(-1));
 
 	// An unknown name isn't found, and setting it changes nothing
 	EXPECT_FALSE(getConfigValueByName("noSuchSetting"));
@@ -64,14 +64,14 @@ TEST(LuaBasic, configLookupKinds) {
 
 	// A bit high in its group, without changing its neighbours
 	engineConfiguration->brakePedalPinInverted = false;
-	engineConfiguration->launchActivateInverted = true;
+	engineConfiguration->tcuEnabled = true;
 	setConfigValueByName("brakePedalPinInverted", 1);
 	EXPECT_TRUE(engineConfiguration->brakePedalPinInverted);
 	EXPECT_EQ(1, getConfigValueByName("brakePedalPinInverted").value_or(-1));
 	setConfigValueByName("brakePedalPinInverted", 0);
 	EXPECT_FALSE(engineConfiguration->brakePedalPinInverted);
 	EXPECT_EQ(0, getConfigValueByName("brakePedalPinInverted").value_or(-1));
-	EXPECT_TRUE(engineConfiguration->launchActivateInverted);
+	EXPECT_TRUE(engineConfiguration->tcuEnabled);
 }
 
 TEST(LuaBasic, outputLookup) {

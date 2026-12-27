@@ -346,12 +346,6 @@ percent_t EtbController::getSetpointEtbNonTorqueModel(percent_t pedalTableValue)
 	// Adjust up/down by Lua adjustment
 	targetPosition += getLuaAdjustment();
 
-#if EFI_ANTILAG_SYSTEM
-	if (engine->antilagController.isAntilagCondition) {
-		targetPosition += engineConfiguration->ALSEtbAdd;
-	}
-#endif /* EFI_ANTILAG_SYSTEM */
-
 	return targetPosition;
 }
 

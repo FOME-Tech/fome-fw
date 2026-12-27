@@ -44,8 +44,6 @@ void setManualIdleValvePosition(int positionPercent) {
 #endif /* EFI_UNIT_TEST */
 
 static ConfiguredInputPin brakePedalInput("brake pedal switch");
-static ConfiguredInputPin launchInput("Launch Button");
-static ConfiguredInputPin antilagInput("Antilag Button");
 
 percent_t getIdlePosition() {
 #if EFI_IDLE_CONTROL
@@ -57,15 +55,10 @@ percent_t getIdlePosition() {
 
 void startPedalPins(bool /*isStartup*/) {
 	brakePedalInput.start(engineConfiguration->brakePedalPin, engineConfiguration->brakePedalPinMode);
-	launchInput.start(engineConfiguration->launchActivatePin, engineConfiguration->launchActivatePinMode);
-	antilagInput.start(engineConfiguration->ALSActivatePin, engineConfiguration->ALSActivatePinMode);
 }
 
 void stopPedalPins() {
 	brakePedalInput.stopUnlessConfiguredAs(engineConfiguration->brakePedalPin, engineConfiguration->brakePedalPinMode);
-	launchInput.stopUnlessConfiguredAs(
-			engineConfiguration->launchActivatePin, engineConfiguration->launchActivatePinMode);
-	antilagInput.stopUnlessConfiguredAs(engineConfiguration->ALSActivatePin, engineConfiguration->ALSActivatePinMode);
 }
 
 void setTargetIdleRpm(int value) {

@@ -387,7 +387,6 @@ end_struct
 custom engine_type_e 4 bits, S32, @OFFSET@, [0:6], @@engine_type_e_auto_enum@@
 engine_type_e engineType;Which vehicle preset these settings were loaded from. Set by the 'Popular vehicles' buttons, which overwrite the settings with that vehicle's defaults.
 
-uint16_t launchRpm;RPM above which launch control can activate.;"rpm", 1, 0, 0, 20000, 0
 uint16_t rpmHardLimit;Fuel or spark is cut above this RPM. Set it slightly below the engine's true maximum, because RPM can overshoot.;"rpm", 1, 0, 0, 20000, 0
 uint16_t engineSnifferRpmThreshold;The engine sniffer and the verbose trigger messages only run below this RPM.;"RPM", 1, 0, 0, 30000, 0
 
@@ -433,9 +432,7 @@ bit isDoubleSolenoidIdle;For idle valves that rest part open, such as some Subar
 bit enableStagedInjection;Use a second injector per cylinder. Each cylinder's fuel is shared between the two according to the 'Staged injection %' table.
 bit useTLE8888_cranking_hack;
 bit useSeparateIdleTablesForCrankingTaper;Treat the taper after cranking as idle. The idle ignition table, idle VE table and closed loop fuel idle region are then used during 'After cranking IAC taper duration' too.
-bit launchControlEnabled;
 bit doNotFilterTriggerEdgeNoise,"without filter","with filter";"Detect double trigger edges"
-bit antiLagEnabled;
 bit useRunningMathForCranking,"Fuel Map","Fixed";'Fixed' uses 'Base fuel mass', 'Fuel Map' uses the base fuel from the running fuel calculation. The cranking multipliers apply to either.
 bit useTLE8888_stepper
 bit usescriptTableForCanSniffingFiltering
@@ -467,7 +464,6 @@ MAP_sensor_config_s map
 	ThermistorConf clt;
 	ThermistorConf iat;
 	
-	int launchTimingRetard;;"deg", 1, 0, -180, 180, 2
 	float knockBandCustom;Centre frequency of the knock band-pass filter. Leave at 0 to calculate it from 'Cylinder bore'.;"kHz", 1, 0, 0, 20, 2
 
 uint16_t autoscale displacement;Total engine displacement in litres, for all cylinders combined. Scales the air mass calculation, so changing it shifts fueling.;"L", 0.001, 0, 0, 65, 3
@@ -487,7 +483,6 @@ float cylinderBore;Cylinder diameter in mm. Used to calculate the knock filter f
 
 custom engine_load_mode_e 1 bits, U08, @OFFSET@, [0:2], @@engine_load_mode_e_enum@@
 engine_load_mode_e fuelAlgorithm;How the ECU works out the air mass in each cylinder.\nSpeed Density: MAP sensor and VE table. The usual choice.\nMAF Air Charge: air flow sensor.\nAlpha-N: throttle position and VE table.\nLua: a Lua script.;
-uint8_t ALSMaxTPS;;"%", 1, 0, 0, 10, 0
 
 custom injection_mode_e 1 bits, U08, @OFFSET@, [0:1], "Simultaneous", "Sequential", "Batch", "Single Point"
 injection_mode_e crankingInjectionMode;Injection mode used while cranking. 'Simultaneous' is a good starting point.
@@ -772,7 +767,6 @@ output_pin_e acFanPin;Optional Radiator Fan used with A/C
 	int16_t stepperParkingExtraSteps;Extra steps to drive past the end of travel when parking the idle stepper, as a percentage of 'Stepper total steps'.;"%", 1, 0, 0, 3000, 0
 	uint16_t tps1SecondaryMin;Second sensor reading with the throttle closed, 1 volt = 200 units;"ADC", 1, 0, 0, 1000, 0
 	uint16_t tps1SecondaryMax;Second sensor reading with the throttle wide open, 1 volt = 200 units;"ADC", 1, 0, 0, 1000, 0
-	int16_t antiLagRpmTreshold;;"rpm", 1, 0, 0, 20000, 0
 	uint16_t startCrankingDuration;Longest the starter runs after the start/stop button is pressed.;"Seconds", 1, 0, 0, 30, 0
 
 	uint8_t lambdaProtectionMinTps;Only check lambda above this throttle position.;"%", 1, 0, 0, 100, 0
@@ -818,7 +812,6 @@ output_pin_e acFanPin;Optional Radiator Fan used with A/C
 	bit clutchDownPinInverted;Reverses the clutch down switch logic. Tick this if the switch pulls the input to ground when the pedal is down.
 	bit useHbridgesToDriveIdleStepper;Drive the two coils of the idle stepper directly, using two H-bridges.
 	bit multisparkEnable
-	bit enableLaunchRetard
 	bit enableCanVss;Read vehicle speed from a supported ABS module on CAN. Set the wired speed sensor 'Input' to NONE before enabling this.
 	bit enableOilPressureProtect;Cut fuel while the engine is running if oil pressure stays below the minimum for longer than the timeout.
 	bit stftIgnoreErrorMagnitude;Correct at a constant rate, 10% of fuel per 'Time const', however large the lambda error is. Copes better with a noisy sensor, but never settles completely.
@@ -854,28 +847,11 @@ bit verboseCan2,"Print all","Do not print";Print every message sent or received 
 	custom boostType_e 1 bits, U08, @OFFSET@, [0:0], "Open Loop", "Open + Closed Loop"
 	boostType_e boostType;'Open Loop' uses only the open loop duty table. 'Open + Closed Loop' adds a PID correction that steers MAP towards the boost target table.
 
-	switch_input_pin_e ALSActivatePin;
-	switch_input_pin_e launchActivatePin;
 
 	pid_s boostPid;
 	uint16_t boostPwmFrequency;PWM frequency of the boost control solenoid output. Below 1 Hz the output isn't driven.;"Hz", 1, 0, 0, 3000, 0
 
-	#define launchActivationMode_e_enum "Launch Button", "Clutch pressed", "Always Active(Disabled By Speed)"
-    custom launchActivationMode_e  1 bits, S08, @OFFSET@, [0:1], @@launchActivationMode_e_enum@@
-    launchActivationMode_e launchActivationMode;
-
-    #define antiLagActivationMode_e_enum "Switch Input", "Always Active"
-    custom antiLagActivationMode_e  1 bits, S08, @OFFSET@, [0:0], @@antiLagActivationMode_e_enum@@
-    antiLagActivationMode_e antiLagActivationMode;
-
-    int launchSpeedThreshold;Launch control is off at or above this speed. Only used in the 'Always Active' activation mode.;"Kph", 1, 0, 0, 300, 0
-    int launchTimingRpmRange;With 'Smooth Retard Mode' on, timing reaches the full 'Ignition Retard' at this many RPM above 'Launch RPM'.;"RPM", 1, 0, 0, 8000, 0
-    int launchFuelAdded;Extra Fuel Added;"%", 1, 0, 0, 100, 0
-    int launchBoostDuty;Duty Cycle for the Boost Solenoid;"%", 1, 0, 0, 100, 0
-	int hardCutRpmRange;Launch control cuts fuel or spark at this many RPM above 'Launch RPM'.;"RPM", 1, 0, 0, 3000, 0
 	uint8_t turboSpeedWindowMs;Turbocharger speed is averaged over this long. Longer is smoother but slower to respond.;"ms", 1, 0, 0, 255, 0
-	int launchTpsThreshold;;"", 1, 0, 0, 20000, 0
-	float launchActivateDelay;;"", 1, 0, 0, 20000, 0
 
 	stft_s stft
 
@@ -925,8 +901,6 @@ custom idle_mode_e 1 bits, U08, @OFFSET@, [0:0], "Open Loop + Closed Loop", "Ope
 	
 bit cutFuelOnHardLimit,"yes","no";Cut fuel above the hard RPM limit.
 bit cutSparkOnHardLimit,"yes","no";WARNING: a spark cut is known to destroy the valvetrain on some engines, and a fuel cut is much safer. Cut spark above the RPM limit.
-bit launchFuelCutEnable
-bit launchSparkCutEnable;During launch control, cut spark above 'Launch RPM' plus 'Hard Cut RPM Adder'.
 	bit boardUseCrankPullUp,"Hall","VR"
 	bit boardUseCamPullDown,"With Pull Down","With Pull Up"
 	bit boardUseCamVrPullUp,"Hall","VR"
@@ -935,7 +909,6 @@ bit launchSparkCutEnable;During launch control, cut spark above 'Launch RPM' plu
 	bit boardUseD4PullDown,"With Pull Down","With Pull Up"
 	bit boardUseD5PullDown,"With Pull Down","With Pull Up"
 bit verboseIsoTp
-bit launchActivateInverted
 bit twoStroke,"Two Stroke","Four Stroke";Select Two Stroke for a two-stroke engine, where the engine cycle is one crank revolution (360 degrees).
 bit skippedWheelOnCam,"On camshaft","On crankshaft";Whether the primary trigger wheel turns at camshaft speed (once per engine cycle) or crankshaft speed. Only used for wheels where the location is not implied by the trigger type.
 
@@ -964,14 +937,12 @@ bit useSeparateAdvanceForCranking,"Table","Fixed (auto taper)";'Fixed (auto tape
 bit useAdvanceCorrectionsForCranking;Apply the ignition timing corrections, such as IAT and CLT, during cranking too. Most engines don't need this.
 bit flexCranking;Use a second cranking CLT multiplier curve for E85, blending between the two by the ethanol content from the flex fuel sensor.
 bit isBoostControlEnabled;Turns boost control on. When off, the boost output is 0 %, which is also the position target sent to an electric wastegate.
-bit launchSmoothRetard;Interpolates the Ignition Retard from 0 to 100% within the RPM Range
 bit isPhaseSyncRequiredForIgnition;No fuel or spark until the cam sensor has given full sync. Don't turn this on without a working cam sensor. When off, the engine starts sooner on wasted spark and batch fuel, unless its trigger always needs the cam.
 bit useCltBasedRpmLimit,"yes","no";Also limit RPM by a curve based on coolant temperature. The lowest of the hard limit, this curve and the RPM limit table applies.
 bit forceO2Heating,"yes","no";WARNING: this shortens sensor life, because condensation from a cold start can crack the sensing element. Heat the O2 sensor without waiting for the engine to start.
 bit invertVvtControlIntake,"retard","advance";Set to 'advance' if more duty raises the cam's VVT reading, or 'retard' if it lowers it. Most intake cams use 'advance'. With 'retard', values in the intake target table must be negative.
 bit invertVvtControlExhaust,"retard","advance";Set to 'advance' if more duty raises the cam's VVT reading, or 'retard' if it lowers it. Most exhaust cams use 'retard'. With 'retard', values in the exhaust target table must be negative.
 bit sdTriggerLog,"trigger","normal";'normal' logs sensors and engine data, like a TunerStudio log. 'trigger' logs every trigger event at high speed, which uses a lot of space.
-bit ALSActivateInverted
 
 	uint16_t engineChartSize;;"count", 1, 0, 0, 300, 0
 
@@ -1090,7 +1061,6 @@ int16_t tps2Max;Second throttle body, primary sensor reading with the throttle w
 	uint8_t lambdaProtectionRestoreTps;After a cut, fuel only returns once throttle position is at or below this, along with load and RPM.;"%", 1, 0, 0, 100, 0
 	uint8_t autoscale lambdaProtectionRestoreLoad;After a cut, fuel only returns once fuel load (MAP in kPa for speed density) is at or below this, along with TPS and RPM.;"%", 10, 0, 0, 1000, 0
 
-	pin_input_mode_e launchActivatePinMode;
 	Gpio can2TxPin;CAN transmit pin of the secondary bus.
 	Gpio can2RxPin;CAN receive pin of the secondary bus.
 	pin_output_mode_e starterControlPinMode;
@@ -1218,7 +1188,6 @@ tChargeMode_e tChargeMode;How the split between IAT and CLT is worked out: from 
 	uint8_t auxSpeedWindowMs;Aux speed sensors are averaged over this long. Longer is smoother but slower to respond.;"ms", 1, 0, 0, 255, 0
 	int16_t vvtControlMinRpm;VVT control stays off until RPM is above this.;"RPM", 1, 0, 0, 3000, 0
 
-	int8_t launchFuelAdderPercent;;"%", 1, 0, 0, 100, 0
 	uint8_t autoscale etbJamTimeout;How long the position error must stay above 'Jam detection error max' before the throttle counts as jammed. 0 disables jam detection.;"sec", 0.02, 0, 0, 5, 2
 
 	int16_t coastingFuelCutRpmHigh;The fuel cut only starts above this RPM.;"rpm", 1, 0, 0, 5000, 0
@@ -1356,23 +1325,11 @@ output_pin_e acrPin2;
 
 
 switch_input_pin_e[LUA_DIGITAL_INPUT_COUNT iterate] luaDigitalInputPins;
-	int16_t ALSMinRPM;;"rpm", 1, 0, 0, 20000, 0
-	int16_t ALSMaxRPM;;"rpm", 1, 0, 0, 20000, 0
-int16_t ALSMaxDuration;;"sec", 1, 0, 0, 10, 0
-	int8_t autotemp ALSMinCLT;;"C", 1, 0, 0, 90, 0
-	int8_t autotemp ALSMaxCLT;;"C", 1, 0, 0, 105, 0
-uint8_t alsMinTimeBetween;;"", 1, 0, 0, 20000, 0
-uint8_t alsEtbPosition;;"", 1, 0, 0, 20000, 0
 	uint8_t instantRpmRange;Crank angle that instant RPM is measured over, back from the current tooth.;"deg", 1, 0, 0, 250, 0
 	uint8_t widebandPumpGain;;"%", 1, 0, 0, 200, 0
 
 	uint16_t autoscale canVssScaling;Multiplier applied to vehicle and wheel speeds received over CAN. 1.1 turns 50 kph into 55 kph.;"ratio", 0.0001, 0, 0.5, 1.5, 4
 
-	uint8_t ALSIdleAdd;;"%", 1, 0, 0, 100, 0
-	uint8_t ALSEtbAdd;;"%", 1, 0, 0, 100, 0
-	uint8_t autoscale ALSSkipRatio;;"", 0.1, 0, 0.1, 2, 1
-	uint8_t ALSMaxDriverThrottleIntent;;"%", 1, 0, 0, 10, 0
-	pin_input_mode_e ALSActivatePinMode;
 
 	custom WidebandMode 1 bits, S08, @OFFSET@, [0:1], "Analog", "FOME Internal (CAN)", "AEM X-Series (CAN)"
 	WidebandMode widebandMode;How the ECU reads the wideband controller. 'Analog' reads a voltage, the CAN types need CAN read and write enabled. Power cycle after changing.
@@ -1709,14 +1666,6 @@ uint8_t[6] autoscale throttle2TrimRpmBins;;"RPM", 100, 0, 0, 25000, 0
 uint8_t[6 x 6] autoscale maxKnockRetardTable;Most timing that knock retard may remove at this operating point.;"deg", 0.25, 0, 0, 30, 2
 uint8_t[6] maxKnockRetardLoadBins;;"%", 1, 0, 0, 250, 0
 uint8_t[6] autoscale maxKnockRetardRpmBins;;"RPM", 100, 0, 0, 25000, 0
-
-int16_t[4 x 4] autoscale ALSTimingRetardTable;;"deg", 0.1, 0, -720, 720, 1
-uint16_t[4] alsIgnRetardLoadBins;;"TPS", 1, 0, 0, 100, 0
-uint16_t[4] alsIgnRetardrpmBins;;"RPM",	   1, 0, 0, 25000, 0
-
-int16_t[4 x 4] autoscale ALSFuelAdjustment;;"percent", 0.1, 0, 0, 500, 1
-uint16_t[4] alsFuelAdjustmentLoadBins;;"TPS", 1, 0, 0, 100, 0
-uint16_t[4] alsFuelAdjustmentrpmBins;;"RPM",	1, 0, 0, 25000, 0
 
 custom VeTableType 1 bits, S08, @OFFSET@, [0:1], "Speed density (MAP)", "Alpha-N", "MAF (trim table)"
 

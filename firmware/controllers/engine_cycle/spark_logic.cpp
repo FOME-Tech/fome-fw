@@ -451,14 +451,6 @@ void onTriggerEventSparkLogic(const EnginePhaseInfo& phase) {
 				continue;
 			}
 
-#if EFI_ANTILAG_SYSTEM
-			engine->ALSsoftSparkLimiter.setTargetSkipRatio(
-					engine->antilagController.isAntilagCondition ? (float)engineConfiguration->ALSSkipRatio : 0);
-			if (engine->ALSsoftSparkLimiter.shouldSkip()) {
-				continue;
-			}
-#endif // EFI_ANTILAG_SYSTEM
-
 			scheduleSparkEvent(limitedSpark, event, dwellMs, {dwellAngle}, {sparkAngle}, phase);
 		}
 	}

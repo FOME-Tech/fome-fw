@@ -85,18 +85,6 @@ void LimpManager::updateState(float rpm, efitick_t nowNt) {
 
 #endif // EFI_SHAFT_POSITION_INPUT
 
-#if EFI_LAUNCH_CONTROL
-	// Fuel cut if launch control engaged
-	if (engine->launchController.isLaunchFuelRpmRetardCondition()) {
-		allowFuel.clear(ClearReason::LaunchCut);
-	}
-
-	// Spark cut if launch control engaged
-	if (engine->launchController.isLaunchSparkRpmRetardCondition()) {
-		allowSpark.clear(ClearReason::LaunchCut);
-	}
-#endif // EFI_LAUNCH_CONTROL
-
 	m_transientAllowInjection = allowFuel;
 	m_transientAllowIgnition = allowSpark;
 

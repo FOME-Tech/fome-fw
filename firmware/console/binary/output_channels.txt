@@ -21,7 +21,6 @@ struct_no_prefix output_channels_s
 	bit hasCriticalError;Error: Active
 	bit isWarnNow;Warning: Active
 	bit isPedalError;Error: Pedal
-	bit launchTriggered;Launch control: Triggered
 	bit isTps2Error;Error: TPS2
 	bit injectorFault;Error: Injector Fault
 	bit ignitionFault;Error: Ignition Fault

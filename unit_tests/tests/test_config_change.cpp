@@ -338,15 +338,13 @@ static const char* pinOwner(brain_pin_e pin) {
 }
 
 // Switch inputs only change hands when their pin or mode changes. A burn that left them alone used to release and
-// re-claim brake and launch every time; the antilag button was never released at all.
+// re-claim the brake switch every time.
 TEST(ConfigChange, SwitchInputsFollowPins) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
 		cfg->brakePedalPin = Gpio::G7;
-		cfg->ALSActivatePin = Gpio::G8;
 		cfg->clutchUpPin = Gpio::G9;
 	});
 	EXPECT_STREQ("brake pedal switch", pinOwner(Gpio::G7));
-	EXPECT_STREQ("Antilag Button", pinOwner(Gpio::G8));
 	EXPECT_STREQ("clutch up switch", pinOwner(Gpio::G9));
 
 	// Unrelated burn: still held, and no "pin already used" from claiming it again
@@ -357,14 +355,11 @@ TEST(ConfigChange, SwitchInputsFollowPins) {
 
 	// Moved: the old pins are free for something else
 	engineConfiguration->brakePedalPin = Gpio::G10;
-	engineConfiguration->ALSActivatePin = Gpio::G11;
 	engineConfiguration->clutchUpPin = Gpio::G12;
 	incrementGlobalConfigurationVersion();
 	EXPECT_EQ(nullptr, pinOwner(Gpio::G7));
-	EXPECT_EQ(nullptr, pinOwner(Gpio::G8));
 	EXPECT_EQ(nullptr, pinOwner(Gpio::G9));
 	EXPECT_STREQ("brake pedal switch", pinOwner(Gpio::G10));
-	EXPECT_STREQ("Antilag Button", pinOwner(Gpio::G11));
 	EXPECT_STREQ("clutch up switch", pinOwner(Gpio::G12));
 
 	// Mode only: set up again on the same pin
@@ -381,11 +376,9 @@ TEST(ConfigChange, SwitchInputsFollowPins) {
 	EXPECT_STREQ("clutch down switch", pinOwner(Gpio::G10));
 
 	engineConfiguration->clutchDownPin = Gpio::Unassigned;
-	engineConfiguration->ALSActivatePin = Gpio::Unassigned;
 	engineConfiguration->clutchUpPin = Gpio::Unassigned;
 	incrementGlobalConfigurationVersion();
 	EXPECT_EQ(nullptr, pinOwner(Gpio::G10));
-	EXPECT_EQ(nullptr, pinOwner(Gpio::G11));
 	EXPECT_EQ(nullptr, pinOwner(Gpio::G12));
 }
 

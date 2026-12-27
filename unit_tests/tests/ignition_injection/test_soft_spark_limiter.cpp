@@ -148,36 +148,3 @@ TEST(SoftSparkLimiter, TorqueReductionCutsRequestedSparks) {
 	controller.setReductionRequest(0);
 	EXPECT_NEAR(1, measureFiredRatio(sim, recorder), 0.005f);
 }
-
-// The antilag spark skip setting must do nothing unless antilag is active
-TEST(SoftSparkLimiter, AntilagSkipsOnlyWhileActive) {
-	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
-	setupSparkCutEngine(eth);
-
-	// The most TunerStudio allows
-	engineConfiguration->ALSSkipRatio = 2;
-	engineConfiguration->antiLagActivationMode = ALWAYS_ON_ANTILAG;
-	engineConfiguration->antiLagEnabled = false;
-
-	engineConfiguration->ALSMinRPM = 1000;
-	engineConfiguration->ALSMaxRPM = 4000;
-	engineConfiguration->ALSMinCLT = 0;
-	engineConfiguration->ALSMaxCLT = 105;
-	engineConfiguration->ALSMaxTPS = 5;
-	Sensor::setMockValue(SensorType::Clt, 70);
-	Sensor::setMockValue(SensorType::DriverThrottleIntent, 0);
-
-	OutputRecorder recorder;
-	EngineSim sim(eth, &recorder);
-	sim.setRpm(3000);
-	sim.runCycles(10);
-
-	EXPECT_NEAR(1, measureFiredRatio(sim, recorder), 0.005f);
-
-	engineConfiguration->antiLagEnabled = true;
-	EXPECT_EQ(0, measureFiredRatio(sim, recorder));
-
-	// Must come back once it's over, even from a full cut
-	engineConfiguration->antiLagEnabled = false;
-	EXPECT_NEAR(1, measureFiredRatio(sim, recorder), 0.005f);
-}

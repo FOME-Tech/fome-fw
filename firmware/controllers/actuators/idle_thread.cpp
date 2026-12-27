@@ -189,12 +189,6 @@ percent_t IdleController::getRunningOpenLoop(float clt) {
 	running += openLoopFanBump;
 	running += luaAdd;
 
-#if EFI_ANTILAG_SYSTEM
-	if (engine->antilagController.isAntilagCondition) {
-		running += engineConfiguration->ALSIdleAdd;
-	}
-#endif /* EFI_ANTILAG_SYSTEM */
-
 	return std::clamp<float>(running, 0, 100);
 }
 

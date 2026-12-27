@@ -70,7 +70,6 @@ TESTS_SRC_CPP = \
 	tests/test_fasterEngineSpinningUp.cpp \
 	tests/test_dwell_corner_case_issue_796.cpp \
 	tests/test_idle_controller.cpp \
-	tests/test_launch.cpp \
 	tests/test_torque_reduction_controller.cpp \
 	tests/test_driver_torque_demand.cpp \
 	tests/test_torque_model.cpp \
@@ -132,7 +131,6 @@ TESTS_SRC_CPP = \
 	tests/sensor/test_turbocharger_speed_converter.cpp \
 	tests/sensor/test_vehicle_speed_converter.cpp \
 	tests/sensor/test_flex_sensor_converter.cpp \
-	tests/actuators/test_antilag.cpp \
 	tests/actuators/test_boost.cpp \
 	tests/actuators/test_dc_motor.cpp \
 	tests/actuators/test_etb.cpp \

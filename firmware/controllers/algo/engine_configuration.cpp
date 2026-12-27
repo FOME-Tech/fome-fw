@@ -374,11 +374,6 @@ static void setDefaultEngineConfiguration() {
 	setLinearCurve(config->scriptCurve5Bins, 0, 100, 1);
 	setLinearCurve(config->scriptCurve6Bins, 0, 100, 1);
 
-	setLinearCurve(config->alsIgnRetardLoadBins, 2, 10, 1);
-	setRpmTableBin(config->alsIgnRetardrpmBins);
-	setLinearCurve(config->alsFuelAdjustmentLoadBins, 2, 10, 1);
-	setRpmTableBin(config->alsFuelAdjustmentrpmBins);
-
 #if EFI_ENGINE_CONTROL
 	setDefaultWarmupIdleCorrection();
 
@@ -411,13 +406,6 @@ static void setDefaultEngineConfiguration() {
 
 	// todo: this value is way off! I am pretty sure temp coeffs are off also
 	engineConfiguration->iat.config = {32, 75, 120, 9500, 2100, 1000, 2700};
-
-	// wow unit tests have much cooler setDefaultLaunchParameters method
-	engineConfiguration->launchRpm = 3000;
-	// 	engineConfiguration->launchTimingRetard = 10;
-	engineConfiguration->launchTimingRpmRange = 500;
-	engineConfiguration->launchSpeedThreshold = 30;
-	engineConfiguration->hardCutRpmRange = 500;
 
 	engineConfiguration->engineSnifferRpmThreshold = 2500;
 
