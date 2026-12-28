@@ -150,12 +150,14 @@ public class OutputFrequencyTest extends RusefiTestBase {
     }
 
     /**
-     * Audit 3.9: fan PWM mode switched on and off, frequency followed, by burn. The rig has no CLT, so the fan runs at
-     * its safety duty.
+     * Audit 3.9: fan PWM mode switched on and off, frequency followed, by burn. Without a CLT sensor, the fan runs at its
+     * safety duty. It's unassigned, not just unconnected: on USB power the pullup is low enough that an open input can
+     * read as a cold engine.
      */
     @Test
     public void testFanPwm() {
         ecu.writeConfiguration(image -> {
+            Fields.CLT_ADCCHANNEL.setValue(image, 0);
             Fields.FANPIN.setValue(image, Fields.FANPIN.enumIndex(Rig.FREQUENCY_A_OUT));
             Fields.FAN1USEPWMMODE.setValue(image, 1);
             Fields.FANPWMFREQUENCY.setValue(image, 110);

@@ -31,6 +31,7 @@ on the pins, not just in what the firmware reports.
 - Proteus and Atlas default to the trigger simulator on Ign 11/12 (`board_configuration.cpp`).
 - The `HW_CI_RIG` engine preset (`setHwCiRig()`, `config/engines/test_engine.cpp`) sets up the rest of
   the rig: see [Wiring](#wiring).
+- Battery voltage is faked at 10 V if it reads under 8 V at boot (`init_sensors.cpp`), for rigs on USB power.
 - The idle valve output follows "manual idle position" directly, so tests can use it as a PWM source.
 - The main loop reports a stall that overlaps a flash write (`main_loop.cpp`), which tests fail on.
 
@@ -81,6 +82,11 @@ Why this works:
 - The RC filter on the analog loop turns duty cycle into voltage.
 - Both boards terminate CAN on the board, so bridging their two buses makes a working two-node bus.
 - The inputs' EXTI lines don't collide (Proteus 6/11/12/14, Atlas 0/1/10/11).
+
+**12 V is optional.** On USB power alone the battery reads about 0 V, which the firmware takes as ignition off, so HW CI
+firmware fakes 10 V whenever it reads under 8 V at boot. Two things still differ from a rig with 12 V: the 5 V sensor
+supply can sag, so an unconnected temperature input may read as a valid cold sensor instead of a failed one (unassign it
+if a test needs it missing), and `ProteusAnalogTest.testVbatt` needs the real thing. Only the Proteus F4 rig has 12 V.
 
 Rules for presets and tests:
 - **Keep Ign 8-12 free.** Only coils 1 to the cylinder count are initialized, so a preset with 7 or
