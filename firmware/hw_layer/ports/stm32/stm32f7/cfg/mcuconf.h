@@ -121,11 +121,10 @@
 #define STM32_SDMMCSEL                      STM32_SDMMCSEL_PLL48CLK
 
 // Region numbers for every chip: hw_layer/ports/stm32/mpu_regions.h
-#ifndef STM32_SRAM2_NOCACHE
-#define STM32_SRAM2_NOCACHE                 TRUE
-#endif
-// ChibiOS 21.11's names for the same thing. It ignores the one above, and leaves everything cached unless told otherwise.
-#define STM32_NOCACHE_ENABLE                STM32_SRAM2_NOCACHE
+// SRAM2, where NO_CACHE variables are: DMA to them is corrupted if it's cached
+#ifndef STM32_NOCACHE_ENABLE
+#define STM32_NOCACHE_ENABLE                TRUE
+#endif // STM32_NOCACHE_ENABLE
 #define STM32_NOCACHE_RBAR                  SRAM2_BASE
 #define STM32_NOCACHE_RASR                  MPU_RASR_SIZE_16K
 

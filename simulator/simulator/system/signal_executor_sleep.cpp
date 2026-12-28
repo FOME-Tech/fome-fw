@@ -37,7 +37,7 @@ bool SleepExecutor::schedule(const char* msg, scheduling_s* scheduling, efitick_
 }
 
 // Events that aren't in use, for callers that don't bring their own. They're reused instead of deleted because ChibiOS
-// 21.11 looks at the timer again after its callback returns.
+// looks at the timer again after its callback returns.
 static scheduling_s* freeList = nullptr;
 
 // Call with the kernel locked
@@ -61,14 +61,7 @@ static void returnToPool(scheduling_s* scheduling) {
 	freeList = scheduling;
 }
 
-// ChibiOS 21.11 passes the timer to its callback, 20.3 doesn't
-#if CH_KERNEL_MAJOR < 7
-#define TIMER_CALLBACK_ARGS void* arg
-#else
-#define TIMER_CALLBACK_ARGS virtual_timer_t*, void* arg
-#endif
-
-static void timerCallback(TIMER_CALLBACK_ARGS) {
+static void timerCallback(virtual_timer_t*, void* arg) {
 	auto scheduling = static_cast<scheduling_s*>(arg);
 
 	// Grab the action but clear it in the event so we can reschedule from the action's execution
@@ -78,7 +71,7 @@ static void timerCallback(TIMER_CALLBACK_ARGS) {
 	action.execute();
 }
 
-static void pooledTimerCallback(TIMER_CALLBACK_ARGS) {
+static void pooledTimerCallback(virtual_timer_t*, void* arg) {
 	auto scheduling = static_cast<scheduling_s*>(arg);
 
 	action_s action = scheduling->action;

@@ -58,13 +58,6 @@ extern "C"
     }                                                                       \
   } while (0)
 
-/*
- * FOME's patched ChibiOS calls these from chdebug.h. They're empty because fome_chdebug.c calls the real ones above,
- * with or without the patch. Can be removed once the ChibiOS submodule is unmodified.
- */
-#define ON_LOCK_HOOK do {} while (0)
-#define ON_UNLOCK_HOOK do {} while (0)
-
 #if !defined(_FROM_ASM_)
 #ifdef __cplusplus
 extern "C" {
@@ -76,17 +69,8 @@ extern "C" {
 #endif /* _FROM_ASM_ */
 
 /*
- * ChibiOS 21.11 (RT 7) renamed its main instance from ch to ch0. The version isn't defined when this is included
- * from anything but ch.h, but then nothing uses ch0 either.
+ * Settings every chconf.h needs that aren't in it
  */
-#if defined(CH_KERNEL_MAJOR) && CH_KERNEL_MAJOR < 7
-#define ch0 ch
-#endif
-
-/*
- * What ChibiOS 21.11 (RT 7) needs in addition to each chconf.h. 20.3 ignores all of this.
- */
-#define _CHIBIOS_RT_CONF_VER_7_0_
 #define CH_CFG_SMP_MODE                     FALSE
 #define CH_CFG_USE_TIMESTAMP                FALSE
 #define CH_CFG_OS_INSTANCE_EXTRA_FIELDS

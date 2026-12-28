@@ -24,6 +24,6 @@ else
 endif
 
 # Make all cpp objects explicitly depend on the PCH
-# TCPPOBJS is from ChibiOS 20.3's rules.mk, and CPPOBJS from 21.11's
-$(TCPPOBJS) $(CPPOBJS) : $(PCHOBJ)
+# CPPOBJS is from ChibiOS's rules.mk, and ACPPOBJS from the unit tests'
+$(CPPOBJS) : $(PCHOBJ)
 $(ACPPOBJS) : $(PCHOBJ)

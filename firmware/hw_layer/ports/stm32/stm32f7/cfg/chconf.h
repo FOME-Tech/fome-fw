@@ -29,7 +29,7 @@
 #define CHCONF_H
 
 #define _CHIBIOS_RT_CONF_
-#define _CHIBIOS_RT_CONF_VER_6_1_
+#define _CHIBIOS_RT_CONF_VER_7_0_
 
 /*
  * __process_stack_size__ and __process_stack_size__ defaults are each hard-coded as 0x400 in ChibiOS rules.mk files
@@ -727,8 +727,7 @@
 
 #define PORT_ENABLE_GUARD_PAGES TRUE
 // Region numbers for every chip: hw_layer/ports/stm32/mpu_regions.h
-// ChibiOS 20.3 fixes the no-cache region at 7. 21.11 has it on 6, so there the guard can outrank it.
-#define PORT_USE_GUARD_MPU_REGION       (CH_KERNEL_MAJOR < 7 ? MPU_REGION_6 : MPU_REGION_7)
+#define PORT_USE_GUARD_MPU_REGION       MPU_REGION_7
 
 /**
  * @brief   Stack size for the idle thread, on top of what ChibiOS adds for context and interrupts.

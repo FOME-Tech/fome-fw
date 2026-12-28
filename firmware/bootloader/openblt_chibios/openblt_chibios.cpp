@@ -29,11 +29,6 @@ extern "C" void __cpu_init() {
 #endif
 }
 
-#if CH_KERNEL_MAJOR < 7
-// The same function's name before ChibiOS 21.11
-extern "C" void __core_init() {}
-#endif
-
 void AssertFailure(blt_char* file, blt_int32u line) {
 	/* hang the software so that it requires a hard reset */
 	for (;;) {
