@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 
-# After a failed HW CI run: attach to the ECU over SWD without resetting it (the CI OpenOCD configs use
-# reset_config none), halt it, and print where it is and why. Tells a hung or faulted ECU (one that went silent on
-# USB) apart from a plain test failure, and points at the code.
+# After a failed HW CI run: attach to the ECU over SWD without resetting it, halt it, and print where it is and why.
+# Tells a hung or faulted ECU (one that went silent on USB) apart from a plain test failure, and points at the code.
 #
 # - halted already: "target halted due to breakpoint" is a fault handler's BKPT, since OpenOCD leaves
 #   DHCSR.C_DEBUGEN set after flashing (README.md, gotchas)
@@ -63,7 +62,8 @@ while [ $# -ge 2 ]; do
 done
 
 echo "=== ECU core state after the failure"
-openocd -f "$OPENOCD_CFG" -c "gdb_port disabled" -c "tcl_port disabled" -c "telnet_port disabled" \
+# Override the config's reset_config: Proteus F7's connects with reset held, which would lose the state we're after
+openocd -f "$OPENOCD_CFG" -c "reset_config none separate connect_deassert_srst" -c "gdb_port disabled" -c "tcl_port disabled" -c "telnet_port disabled" \
 	-c init \
 	-c "halt 1000" \
 	-c "reg pc" -c "reg lr" -c "reg sp" -c "reg msp" -c "reg psp" -c "reg xPSR" \

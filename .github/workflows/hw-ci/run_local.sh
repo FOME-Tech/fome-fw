@@ -38,6 +38,8 @@ cd "$ROOT"
 BOARD=${1:-}
 shift || true
 
+RESET_CONFIG="none separate"
+
 case "$BOARD" in
 	atlas)
 		FOLDER=config/boards/atlas
@@ -59,6 +61,8 @@ case "$BOARD" in
 		TARGET=proteus_f7
 		SUITE=com.rusefi.HwCiF7Proteus
 		OPENOCD_TARGET=target/stm32f7x.cfg
+		# See openocd_ci_proteus_f7.cfg
+		RESET_CONFIG="srst_only srst_nogate connect_assert_srst"
 		ERASE_SECTORS="0 0 last"
 		;;
 	f407-discovery)
@@ -153,7 +157,7 @@ openocd_run() {
 		-c "transport select hla_swd" \
 		-c "set WORKAREASIZE 0x20000" \
 		-f "$OPENOCD_TARGET" \
-		-c "reset_config none separate" \
+		-c "reset_config $RESET_CONFIG" \
 		-c init -c targets -c "reset halt" \
 		"$@" \
 		-c "reset run" -c shutdown
@@ -163,7 +167,7 @@ swd_reset() {
 	openocd -f interface/stlink.cfg \
 		-c "transport select hla_swd" \
 		-f "$OPENOCD_TARGET" \
-		-c "reset_config none separate" \
+		-c "reset_config $RESET_CONFIG" \
 		-c init -c "reset run" -c shutdown
 }
 
