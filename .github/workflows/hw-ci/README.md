@@ -119,7 +119,8 @@ Each rig needs a Linux machine running a self-hosted GitHub Actions runner with 
 - Access for the runner's user to the ST-Link and to `/dev/serial/by-id`.
 
 To add a rig:
-1. Wire it as in [Wiring](#wiring).
+1. Wire it as in [Wiring](#wiring), and the ST-Link to the ECU's 10-pin Cortex debug header: SWDIO, SWCLK, NRST, 3.3 V
+   and ground, the same on every rig.
 2. Add `.github/workflows/openocd_ci_<rig>.cfg`, copying an existing one, with the ST-Link's serial in
    `hla_serial`.
 3. Add a matrix entry to `hardware-ci.yaml` with the ECU's serial (the 24 hex digits in its
@@ -143,6 +144,10 @@ a terminal for as long as the run lasts:
 
 ## Gotchas
 
+- **A Proteus F7 can't be attached to over SWD after a power cycle** without holding reset ("examination failed").
+  Most likely because its firmware sleeps when idle, and OpenOCD only enables debug during sleep once it has connected.
+  Its OpenOCD config connects under reset, using the ST-Link's NRST. Don't copy that to Atlas: OpenOCD's H7 support
+  can't connect under reset through this ST-Link transport.
 - **OpenOCD leaves `DHCSR.C_DEBUGEN` set** after a session, so a fault handler's `BKPT` then halts the
   core instead of resetting it: the ECU looks dead. Clear it with `mww 0xE000EDF0 0xA05F0000` before
   `reset run`.
