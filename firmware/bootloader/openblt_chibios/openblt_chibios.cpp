@@ -21,6 +21,12 @@ extern "C" void __cpu_init() {
 	// We do this to avoid enabling the D/I caches, which
 	// we'll immediately have to turn back off when jumping
 	// to the main firmware (which will then enable them itself)
+
+#if defined(STM32F7XX) || defined(STM32H7XX)
+	// But do invalidate the D cache. Its contents are random after power-up, or whatever the firmware left there after
+	// a reset, and ChibiOS's __init_ram_areas() cleans it, which would write all of that to memory.
+	SCB_InvalidateDCache();
+#endif
 }
 
 #if CH_KERNEL_MAJOR < 7
