@@ -112,6 +112,7 @@ TESTS_SRC_CPP = \
 	tests/sensor/test_sensor_cycles.cpp \
 	tests/sensor/test_fixed_baro.cpp \
 	tests/sensor/test_map_cylinder_balance.cpp \
+	tests/sensor/test_map_sampling_window.cpp \
 	tests/sensor/test_rate_sensor.cpp \
 	tests/util/test_closed_loop_controller.cpp \
 	tests/util/test_directory_walker.cpp \

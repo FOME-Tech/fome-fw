@@ -380,7 +380,8 @@ static void setDefaultEngineConfiguration() {
 	setDefaultWarmupIdleCorrection();
 
 	setLinearCurve(engineConfiguration->map.samplingAngleBins, 800, 7000, 1);
-	setLinearCurve(engineConfiguration->map.samplingAngle, 100, 130, 1);
+	// Late in each cylinder's own intake stroke, which runs from 360 to 540 degrees after its firing TDC
+	setLinearCurve(engineConfiguration->map.samplingAngle, 460, 490, 1);
 	setLinearCurve(engineConfiguration->map.samplingWindowBins, 800, 7000, 1);
 	setLinearCurve(engineConfiguration->map.samplingWindow, 50, 50, 1);
 
