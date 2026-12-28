@@ -6,7 +6,7 @@
 #
 # Usage: .github/workflows/hw-ci/run_local.sh <board> [options] [-- TestClass[#method] ...]
 #
-# Boards: atlas, proteus_f4, f407-discovery
+# Boards: atlas, proteus_f4, proteus_f7, f407-discovery
 #
 # Options:
 #   --no-build      don't rebuild the firmware, flash what's in firmware/deliver
@@ -53,6 +53,13 @@ case "$BOARD" in
 		SUITE=com.rusefi.HwCiF4Proteus
 		OPENOCD_TARGET=target/stm32f4x.cfg
 		ERASE_SECTORS="0 0 11"
+		;;
+	proteus_f7)
+		FOLDER=config/boards/proteus
+		TARGET=proteus_f7
+		SUITE=com.rusefi.HwCiF7Proteus
+		OPENOCD_TARGET=target/stm32f7x.cfg
+		ERASE_SECTORS="0 0 last"
 		;;
 	f407-discovery)
 		FOLDER=config/boards/f407-discovery

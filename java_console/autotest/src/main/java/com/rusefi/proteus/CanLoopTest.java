@@ -1,4 +1,4 @@
-package com.rusefi.atlas;
+package com.rusefi.proteus;
 
 import com.rusefi.RusefiTestBase;
 import com.rusefi.config.generated.Fields;

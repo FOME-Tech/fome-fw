@@ -34,6 +34,15 @@ case "$OPENOCD_CFG" in
 	# Where it boots from: FLASH_BOOT_CURR's low half is BOOT_ADD0 >> 16 (0x0800 for the bootloader)
 	EXTRA=(-c "echo {FLASH_BOOT_CURR:}" -c "mdw 0x52002040")
 	;;
+*proteus_f7*)
+	# F76x: DTCM and SRAM1-2 (contiguous), backup SRAM
+	REGIONS="0x20000000 0x80000 0x40024000 0x1000"
+	# RCC_AHB1ENR BKPSRAMEN
+	CLOCKS=(-c "mmw 0x40023830 0x00040000 0")
+	BKPSRAM=0x40024000
+	# Where it boots from: FLASH_OPTCR1's low half is BOOT_ADD0 >> 14 (0x2000 for the bootloader)
+	EXTRA=(-c "echo {FLASH_OPTCR1:}" -c "mdw 0x40023C18")
+	;;
 *)
 	# F42x: SRAM1-3, CCM, backup SRAM
 	REGIONS="0x20000000 0x30000 0x10000000 0x10000 0x40024000 0x1000"

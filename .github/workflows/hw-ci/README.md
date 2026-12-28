@@ -9,10 +9,11 @@ on the pins, not just in what the firmware reports.
 - Workflow: `.github/workflows/hardware-ci.yaml`, one job per rig, on self-hosted runners
 - Scripts: this directory
 - Tests: `java_console/autotest`, run against the ECU over its USB serial port. Each rig runs a suite
-  class (`com.rusefi.HwCiAtlas`, `com.rusefi.HwCiF4Proteus`) listing its test classes. Tests for any
-  board are in `com.rusefi.common`, tests for the loopback rig (Proteus and Atlas) in
-  `com.rusefi.proteus`, and ones needing what only Atlas has (second CAN bus, onboard sensors) in
-  `com.rusefi.atlas`.
+  class (`com.rusefi.HwCiAtlas`, `com.rusefi.HwCiF4Proteus`, `com.rusefi.HwCiF7Proteus`) listing its
+  test classes. Tests for any board are in `com.rusefi.common`, tests for the loopback rig (Proteus and
+  Atlas) in `com.rusefi.proteus`, and ones needing what only Atlas has (onboard sensors) in
+  `com.rusefi.atlas`. A suite leaves out what its rig isn't wired for, or its chip doesn't do: the CAN
+  loop needs jumpers 5-6, and only F7 and H7 rewrite their own bootloader (`BootloaderUpdateTest`).
 
 ## What a run does
 
@@ -39,6 +40,7 @@ on the pins, not just in what the firmware reports.
 |---|---|---|---|---|
 | Atlas (STM32H7) | `atlas` | `hw-ci-atlas` | `HwCiAtlas` | 1-6. Analog loop (0) not yet |
 | Proteus (STM32F4) | `proteus_f4` | `hw-ci-proteus` | `HwCiF4Proteus` | 0-4. An older Proteus without the second CAN bus, so no CAN loop |
+| Proteus (STM32F7) | `proteus_f7` | `hw-ci-proteus-f7` | `HwCiF7Proteus` | 1-6. Analog loop (0) not yet |
 
 The F4 Discovery suite (`HwCiF4Discovery`) no longer has a CI job and is being retired, but
 `run_local.sh` can still run it. Its jumpers are PD1 to PC6 and PD2 to PA5.
@@ -52,8 +54,8 @@ Matrix fields in `hardware-ci.yaml`:
 | `test-suite` | Suite class to run |
 | `openocd-script` | `.github/workflows/openocd_ci_<rig>.cfg`. Pins the rig's ST-Link by its USB serial (`hla_serial`), so several rigs can share a machine |
 | `ecu-serial` | The ECU's USB serial number, which comes from the STM32's unique ID. Firmware and OpenBLT both use it, so it's how the scripts find the ECU in `/dev/serial/by-id` across reboots. They never scan other ports |
-| `erase-sectors` | Flash erased before writing the bootloader. On Atlas only bank 1 (`0 0 last`): bank 2 holds the tune |
-| `pre-flash` | Extra OpenOCD commands before the erase. Atlas resets `BOOT_ADD0` to the bootloader: an interrupted bootloader update can leave it pointing at the firmware, which the erase removes, and the chip then faults on every reset |
+| `erase-sectors` | Flash erased before writing the bootloader. On Atlas only bank 1 (`0 0 last`): bank 2 holds the tune. On F7 `0 0 last` is all of it, tune included |
+| `pre-flash` | Extra OpenOCD commands before the erase. Atlas and Proteus F7 reset `BOOT_ADD0` to the bootloader: an interrupted bootloader update can leave it pointing at the firmware, which the erase removes, and the chip then faults on every reset |
 
 ## Wiring
 
@@ -61,7 +63,7 @@ Proteus and Atlas use the same roles on the same connector names: Atlas is desig
 a Proteus goes. Tests refer to the roles by TunerStudio pin name, through `com.rusefi.Rig`, so one suite
 runs on both.
 
-| # | Role | From | To | Proteus F4 MCU | Proteus connector | Atlas MCU |
+| # | Role | From | To | Proteus MCU (F4 and F7) | Proteus connector | Atlas MCU |
 |---|---|---|---|---|---|---|
 | 0 | Analog loop | Ign 10, through 1 kΩ, to Analog Volt 2, with 100 µF from Analog Volt 2 to ground | Analog Volt 2 (TPS1) | G4 -> C1 (`EFI_ADC_11`) | black35-27 -> white35-24 | D6 -> A1 (`EFI_ADC_1`) |
 | 1 | Crank trigger | Ign 11 | Digital 1 | G3 -> C6 | black35-26 -> black23-10 | D5 -> G0 |
@@ -129,6 +131,10 @@ On WSL, the ECU re-enumerates on every reset and on every jump to or from OpenBL
 Windows with `usbipd attach --wsl --auto-attach --busid <id>`, or it drops out of WSL at the first
 reboot.
 
+On any other Linux machine using USB/IP, a one-off `usbip attach` has the same problem. Keep retrying it in
+a terminal for as long as the run lasts:
+`sudo sh -c 'while :; do usbip attach --remote=<server> --busid=<id> 2>/dev/null; sleep 1; done'`
+
 ## Gotchas
 
 - **OpenOCD leaves `DHCSR.C_DEBUGEN` set** after a session, so a fault handler's `BKPT` then halts the
@@ -144,7 +150,7 @@ reboot.
   mode carry over from one test to the next.
 - **Starting the stimulator is a configuration change**: with the engine stopped, it applies like a
   burn. Any test that starts the engine also exercises the stopped-burn path.
-- **F4 doesn't write flash while a hardware trigger is running** (only stopped or self-stimulated
+- **F4 and F7 don't write flash while a hardware trigger is running** (only stopped or self-stimulated
   engines write), so waiting for `FLASH_SUCCESS` after a burn times out there. Running-burn tests on the
   hardware trigger use `burnWithoutWaitingForFlash()`.
 - **`Fields.java` comes from whichever board's config was generated last.** A unit test build

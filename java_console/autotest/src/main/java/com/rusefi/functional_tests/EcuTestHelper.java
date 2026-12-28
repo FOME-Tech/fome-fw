@@ -238,7 +238,7 @@ public class EcuTestHelper {
             onCommunicationThread(() -> linkManager.getCurrentStreamState().burn());
             if (!flashed.await(BURN_FLASH_TIMEOUT_SEC, TimeUnit.SECONDS)) {
                 throw new IllegalStateException("ECU did not report a flash write within " + BURN_FLASH_TIMEOUT_SEC
-                        + "s of the burn. On F4 the write waits until the engine stops, unless it's self-stimulated");
+                        + "s of the burn. On F4 and F7 the write waits until the engine stops, unless it's self-stimulated");
             }
         } catch (InterruptedException e) {
             throw new IllegalStateException(e);
@@ -311,7 +311,7 @@ public class EcuTestHelper {
 
     /**
      * Burn the way TunerStudio does, without waiting for the flash write: the ECU applies the change at once, and on
-     * F4 only writes the flash once the engine stops (unless it's self-stimulated)
+     * F4 and F7 only write the flash once the engine stops (unless it's self-stimulated)
      */
     public void burnWithoutWaitingForFlash() {
         onCommunicationThread(() -> linkManager.getCurrentStreamState().burn());

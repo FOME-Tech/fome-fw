@@ -95,7 +95,7 @@ static void flashBootloader() {
 	updateResult = "updated";
 }
 
-// One line for HW CI (atlas/BootloaderUpdateTest): what this boot's update did, and the state it left
+// One line for HW CI (proteus/BootloaderUpdateTest): what this boot's update did, and the state it left
 static void printBootloaderInfo() {
 	efiPrintf(
 			"Bootloader info: update %s, intact %d, CRC 0x%08x, embedded CRC 0x%08x, boot address 0x%08x",

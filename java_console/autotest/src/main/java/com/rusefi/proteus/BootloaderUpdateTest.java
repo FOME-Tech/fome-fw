@@ -1,4 +1,4 @@
-package com.rusefi.atlas;
+package com.rusefi.proteus;
 
 import com.rusefi.RusefiTestBase;
 import com.rusefi.core.MessagesCentral;
@@ -15,7 +15,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The firmware rewriting its own bootloader (H7, bootloader_updater.cpp).
+ * The firmware rewriting its own bootloader (F7 and H7, bootloader_updater.cpp).
  * <p>
  * CI flashes the raw bootloader over SWD, which has no checksum, so the first firmware boot after the OpenBLT update
  * has to find it corrupt and replace it with the checksummed copy it carries. The result only lasts until the next

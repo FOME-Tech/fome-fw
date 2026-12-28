@@ -1,11 +1,11 @@
 package com.rusefi;
 
-import com.rusefi.atlas.BootloaderUpdateTest;
-import com.rusefi.atlas.CanLoopTest;
 import com.rusefi.atlas.OnboardSensorsTest;
 import com.rusefi.common.ConfigFieldsTest;
 import com.rusefi.common.MiscTest;
+import com.rusefi.proteus.BootloaderUpdateTest;
 import com.rusefi.proteus.ButtonInputTest;
+import com.rusefi.proteus.CanLoopTest;
 import com.rusefi.proteus.EcuTemperatureTest;
 import com.rusefi.proteus.FlexLoopTest;
 import com.rusefi.proteus.FrequencyLoopTest;

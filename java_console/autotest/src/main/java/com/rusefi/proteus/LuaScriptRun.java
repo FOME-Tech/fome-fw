@@ -1,4 +1,4 @@
-package com.rusefi.atlas;
+package com.rusefi.proteus;
 
 import com.rusefi.config.generated.Fields;
 import com.rusefi.core.MessagesCentral;
