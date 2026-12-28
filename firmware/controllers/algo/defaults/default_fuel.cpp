@@ -172,7 +172,10 @@ static void setDefaultLambdaTable() {
 
 static void setDefaultWallWetting() {
 #if !EFI_UNIT_TEST
-	// todo: this is a reasonable default for what kinds of engines exactly?
+	// The curves below account for temperature, which the basic model can't
+	engineConfiguration->complexWallModel = true;
+
+	// Only used by the basic model
 	engineConfiguration->wwaeTau = 0.3;
 	engineConfiguration->wwaeBeta = 0.3;
 #endif // EFI_UNIT_TEST
@@ -181,9 +184,16 @@ static void setDefaultWallWetting() {
 	setLinearCurve(config->wwCltBins, -40, 100, 1);
 	setLinearCurve(config->wwMapBins, 10, 80, 1);
 
-	// These values are derived from the GM factory tune for a gen3 LS engine
-	// Who knows if they're good for anything else, but at least they look nice?
-	static constexpr float tauClt[] = {1.45, 1.30, 1.17, 1.05, 0.90, 0.82, 0.75, 0.70};
+	// The scaling settings leave the curves below unchanged
+	engineConfiguration->wwAmountCold = 100;
+	engineConfiguration->wwAmountWarm = 100;
+	engineConfiguration->wwDurationCold = 100;
+	engineConfiguration->wwDurationWarm = 100;
+
+	// These values are derived from the GM factory tune for a gen3 LS engine, with the evaporation time against
+	// coolant temperature halved. Too long is the harmful direction: the model removes fuel after a lift-off that the
+	// walls don't give back.
+	static constexpr float tauClt[] = {0.73, 0.65, 0.59, 0.53, 0.45, 0.41, 0.38, 0.35};
 	copyArray(config->wwTauCltValues, tauClt);
 
 	static constexpr float tauMap[] = {0.38, 0.55, 0.69, 0.86, 0.90, 0.95, 0.97, 1.00};

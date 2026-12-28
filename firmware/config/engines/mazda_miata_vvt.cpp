@@ -333,6 +333,8 @@ static void setCommonMazdaNB() {
 	// second harmonic (aka double) is usually quieter background noise
 	engineConfiguration->knockBandCustom = 13.8;
 
+	// Tuned with the basic wall wetting model
+	engineConfiguration->complexWallModel = false;
 	engineConfiguration->wwaeTau = 0.1;
 
 	miataNA_setCltIdleCorrBins();

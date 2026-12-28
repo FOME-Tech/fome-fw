@@ -35,6 +35,9 @@ or
 
 ### Added
  - Knock spectrogram: a new "Knock Spectrogram" tab in the FOME console shows the frequency content of the knock sensor signal after each spark. Capture a run with knock and one without, and it shows which knock filter frequency tells them apart best. STM32F7 and H7 ECUs only, with software knock enabled.
+ - Wall wetting "Amount" and "Duration" settings, each for a cold and a warm engine. They scale the "Advanced (tables)" curves, so you can tune tip-ins without editing the curves point by point.
+ - New tunes now use the "Advanced (tables)" wall wetting model instead of "Basic (constants)", so the correction follows coolant temperature. Existing tunes keep their setting.
+ - The default "Advanced (tables)" wall wetting evaporation times for new tunes are half what they were. The old ones were too long, which could remove too much fuel after lifting off the throttle. Existing tunes keep their curves.
 
 ### Fixed
  - A bad calculation in a Lua script, such as dividing by zero, can no longer upset engine control. Previously one such value could stop throttle control or injection, or cause a critical error. Now functions like `setTimingAdd` report a Lua error and keep the previous value, and Lua sensors and gauges read as invalid.

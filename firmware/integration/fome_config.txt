@@ -987,6 +987,10 @@ int16_t tps2Max;Second throttle body, primary sensor reading with the throttle w
 	uint16_t autoscale multisparkDwell;This sets the dwell time for subsequent sparks. The main spark's dwell is set by the dwell table.;"ms", 0.001, 0, 0, 3, 2
 	pid_s idleRpmPid
 	float wwaeBeta;Fraction of each injection that lands on the port walls. 0 = none, 1 = all of it. Below 0.01 disables wall wetting.;"Fraction", 1, 0, 0, 1, 2
+	uint8_t wwAmountCold;Scales how much fuel is assumed to stick to the port walls, at 20 C (68 F) coolant and below. Raise it if cold tip-ins are lean the whole way through. 100 leaves the curves as they are.;"%", 1, 0, 0, 250, 0
+	uint8_t wwAmountWarm;Scales how much fuel is assumed to stick to the port walls, at 80 C (176 F) coolant and above. Raise it if warm tip-ins are lean the whole way through. 100 leaves the curves as they are.;"%", 1, 0, 0, 250, 0
+	uint8_t wwDurationCold;Scales how long fuel is assumed to stay on the port walls, at 20 C (68 F) coolant and below. Raise it if cold tip-ins start right, then go lean. 100 leaves the curves as they are.;"%", 1, 0, 0, 250, 0
+	uint8_t wwDurationWarm;Scales how long fuel is assumed to stay on the port walls, at 80 C (176 F) coolant and above. Raise it if warm tip-ins start right, then go lean. 100 leaves the curves as they are.;"%", 1, 0, 0, 250, 0
 
 	float throttlePedalUpVoltage;Primary pedal sensor voltage with the pedal released.;"volts", 1, 0, -6, 6, 2
 	float throttlePedalWOTVoltage;Primary pedal sensor voltage with the pedal fully pressed.;"volts", 1, 0, -6, 6, 2

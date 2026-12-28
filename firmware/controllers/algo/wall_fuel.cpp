@@ -73,6 +73,18 @@ float WallFuel::getWallFuel() const {
 	return wallFuel;
 }
 
+// Coolant temperatures at which the cold and warm scaling settings apply in full
+static constexpr float wwColdClt = 20;
+static constexpr float wwWarmClt = 80;
+
+// Blend between the cold and warm scaling settings, as a multiplier
+static float getWallWettingScale(float clt, uint8_t coldPercent, uint8_t warmPercent) {
+	return PERCENT_DIV * interpolateClamped(wwColdClt, coldPercent, wwWarmClt, warmPercent, clt);
+}
+
+// The correction divides by (1 - beta), so it blows up as beta approaches 1
+static constexpr float maxBeta = 0.9f;
+
 float WallFuelController::computeTau() const {
 	if (!engineConfiguration->complexWallModel) {
 		return engineConfiguration->wwaeTau;
@@ -83,6 +95,7 @@ float WallFuelController::computeTau() const {
 	float clt = Sensor::get(SensorType::Clt).value_or(90);
 
 	float tau = interpolate2d(clt, config->wwCltBins, config->wwTauCltValues);
+	tau *= getWallWettingScale(clt, engineConfiguration->wwDurationCold, engineConfiguration->wwDurationWarm);
 
 	// If you have a MAP sensor, apply MAP correction
 	if (Sensor::hasSensor(SensorType::Map)) {
@@ -104,6 +117,7 @@ float WallFuelController::computeBeta() const {
 	float clt = Sensor::get(SensorType::Clt).value_or(90);
 
 	float beta = interpolate2d(clt, config->wwCltBins, config->wwBetaCltValues);
+	beta *= getWallWettingScale(clt, engineConfiguration->wwAmountCold, engineConfiguration->wwAmountWarm);
 
 	// If you have a MAP sensor, apply MAP correction
 	if (Sensor::hasSensor(SensorType::Map)) {
@@ -112,8 +126,7 @@ float WallFuelController::computeBeta() const {
 		beta *= interpolate2d(map, config->wwMapBins, config->wwBetaMapValues);
 	}
 
-	// Clamp to 0..1 (you can't have more than 100% of the fuel hit the wall!)
-	return std::clamp<float>(beta, 0, 1);
+	return std::clamp<float>(beta, 0, maxBeta);
 }
 
 void WallFuelController::onFastCallback() {
