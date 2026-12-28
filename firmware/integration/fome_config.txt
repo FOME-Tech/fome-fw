@@ -417,7 +417,6 @@ injector_s injector
 injector_s injectorSecondary
 
 bit isForcedInduction;Set this if the engine has a turbo or supercharger. For reference, not used by the ECU.
-bit useMapEstimateDuringTransient;During TPS-based acceleration enrichment, use the MAP estimate table if it reads higher than the MAP sensor. Avoids running lean while the MAP reading catches up.
 bit lambdaProtectionEnable;Cut fuel if lambda 1 stays leaner than the target plus the 'Lambda Difference Table' value under load. Does nothing if the lambda sensor has failed.
 bit overrideTriggerGaps;Replace the sync gap ratios of the selected trigger with the ones below. A last resort for debugging an unusual wheel.
 bit enableFan1WithAc;Turn on this fan when AC is on.
