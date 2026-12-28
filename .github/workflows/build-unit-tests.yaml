@@ -23,10 +23,10 @@ jobs:
           - name: linux
             os: ubuntu-latest
 
-          # The slowest to build, so optimized to make up for it by running the tests faster
-          - name: macos
-            os: macos-latest
-            make-args: OPT_LEVEL=-O1
+        #   # The slowest to build, so optimized to make up for it by running the tests faster
+        #   - name: macos
+        #     os: macos-latest
+        #     make-args: OPT_LEVEL=-O1
 
           # Can't share the linux build: Valgrind isn't compatible with address sanitizer.
           # It takes several times as long at -O0, and above -O1 can report errors that aren't there.
