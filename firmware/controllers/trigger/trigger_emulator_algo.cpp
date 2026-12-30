@@ -4,9 +4,6 @@
  * This file is about producing real electrical signals which emulate trigger signal based on
  * a known TriggerWaveform.
  *
- * Historically this implementation was implemented based on PwmConfig which is maybe not the
- * best way to implement it. (todo: why is not the best way?)
- *
  * A newer implementation of pretty much the same thing is TriggerStimulatorHelper
  * todo: one emulator should be enough! another one should be eliminated
  *
@@ -57,13 +54,6 @@ void TriggerEmulatorHelper::handleEmulatorCallback(
 #endif // EFI_SHAFT_POSITION_INPUT
 }
 
-PwmConfig triggerSignal;
-
-static int atTriggerVersion = 0;
-
-// The RPM the stimulator was last set to, by a burn, the console or Lua
-static int appliedRpm = 0;
-
 /**
  * todo: why is this method NOT reciprocal to getCrankDivider?!
  * todo: oh this method has only one usage? there must me another very similar method!
@@ -87,69 +77,167 @@ static float getRpmMultiplier(operation_mode_e mode) {
 	return 1;
 }
 
+static TriggerEmulatorHelper helper;
+static bool hasStimPins = false;
+
+/**
+ * Plays the configured trigger pattern over and over, at the speed it's given.
+ */
+class TriggerPlayer {
+public:
+	// These are called from several threads, and the timer interrupt plays the pattern
+	void start() {
+		chibios_rt::CriticalSectionLocker csl;
+		m_started = true;
+		update();
+	}
+
+	void stop() {
+		chibios_rt::CriticalSectionLocker csl;
+		m_started = false;
+		update();
+	}
+
+	bool isStarted() const {
+		return m_started;
+	}
+
+	// 0 pauses. A different speed while playing applies from the next time through the pattern.
+	void setRpm(int rpm) {
+		chibios_rt::CriticalSectionLocker csl;
+		m_rpm = rpm;
+		update();
+	}
+
+private:
+	void update() {
+		bool shouldPlay = m_started && m_rpm > 0;
+		if (shouldPlay == m_playing) {
+			return;
+		}
+		m_playing = shouldPlay;
+
+		if (shouldPlay) {
+			beginCycle(getTimeNowNt());
+			scheduleNextEdge();
+		} else {
+			engine->scheduler.cancel(&m_scheduling);
+		}
+	}
+
+	static const TriggerWaveform& shape() {
+		return engine->triggerCentral.triggerShape;
+	}
+
+	void beginCycle(efitick_t start) {
+		// Where this pattern's wheel is, not where the settings say: they may have been edited but not burned yet
+		float cyclesPerMinute = m_rpm * getRpmMultiplier(shape().getWheelOperationMode());
+
+		m_cycleStart = start;
+		m_periodNt = USF2NT(60 * US_PER_SECOND_F / cyclesPerMinute);
+		m_index = 0;
+	}
+
+	efitick_t timeInCycle(float fraction) const {
+		return m_cycleStart + efidur_t{static_cast<int64_t>(fraction * m_periodNt + 0.5f)};
+	}
+
+	void scheduleNextEdge() {
+		efitick_t now = getTimeNowNt();
+		efitick_t next;
+
+		if (shape().wave.phaseCount == 0) {
+			// Nothing to play. Look again later, in case there is by then.
+			next = now + MS2NT(100);
+		} else {
+			m_edge = shape().wave.getSwitchTime(m_index);
+			next = timeInCycle(m_edge);
+
+			// If we're very far behind, start again instead of playing everything that was missed all at once. This
+			// happens when the CPU stops for a while, such as to write flash.
+			if (next < now - MS2NT(10)) {
+				beginCycle(now);
+				m_edge = shape().wave.getSwitchTime(m_index);
+				next = timeInCycle(m_edge);
+			}
+		}
+
+		engine->scheduler.schedule("trigger stimulator", &m_scheduling, next, {onEdge, this});
+	}
+
+	void playEdge() {
+		const auto& wave = shape().wave;
+
+		if (engine->triggerCentral.directSelfStimulation) {
+			// Straight in to the decoder
+			helper.handleEmulatorCallback(wave, m_index);
+		} else if (hasStimPins) {
+			for (size_t i = 0; i < efi::size(emulatorOutputs); i++) {
+				emulatorOutputs[i].setValue(wave.getChannelState(i, m_index));
+			}
+		}
+	}
+
+	static void onEdge(TriggerPlayer* player) {
+		const auto& wave = shape().wave;
+
+		if (player->m_index >= wave.phaseCount || wave.getSwitchTime(player->m_index) != player->m_edge) {
+			// The edge we're here to play is gone, so this is a different pattern: start it from the beginning. A burn
+			// can also rebuild the shape with the same pattern, and that carries on where it was.
+			player->beginCycle(getTimeNowNt());
+		} else {
+			player->playEdge();
+			player->m_index++;
+
+			if (player->m_index >= wave.phaseCount) {
+				player->beginCycle(player->timeInCycle(1));
+			}
+		}
+
+		player->scheduleNextEdge();
+	}
+
+	bool m_started = false;
+	int m_rpm = 0;
+	// Started and not paused, so there's always an event scheduled
+	bool m_playing = false;
+
+	// The time through the pattern that's being played
+	efitick_t m_cycleStart;
+	float m_periodNt = 0;
+
+	// The next edge: which one, and how far through the pattern it was when it was scheduled
+	int m_index = 0;
+	float m_edge = 0;
+
+	scheduling_s m_scheduling;
+};
+
+static TriggerPlayer player;
+
+// The RPM the stimulator was last set to, by a burn, the console or Lua
+static int appliedRpm = 0;
+
 void setTriggerEmulatorRPM(int rpm) {
+	// The setting can't hold just anything: it has 16 bits and no sign
+	rpm = std::clamp(rpm, 0, 30000);
+
 	engineConfiguration->triggerSimulatorRpm = rpm;
 	appliedRpm = rpm;
-	/**
-	 * All we need to do here is to change the periodMs
-	 * togglePwmState() would see that the periodMs has changed and act accordingly
-	 */
-	if (rpm == 0) {
-		triggerSignal.setFrequency(NAN);
-	} else {
-		float rpmM = getRpmMultiplier(getEngineRotationState()->getOperationMode());
-		float rPerSecond = rpm * rpmM / 60.0; // per minute converted to per second
-		triggerSignal.setFrequency(rPerSecond);
-	}
+	player.setRpm(rpm);
 	engine->resetEngineSnifferIfInTestMode();
 
 	efiPrintf("Emulating position sensor(s). RPM=%d", rpm);
 }
 
-static void updateTriggerWaveformIfNeeded(PwmConfig* state) {
-	if (atTriggerVersion < engine->triggerCentral.triggerShape.version) {
-		atTriggerVersion = engine->triggerCentral.triggerShape.version;
-		efiPrintf(
-				"Stimulator: updating trigger shape: %d/%d", atTriggerVersion, engine->getGlobalConfigurationVersion());
-
-		TriggerWaveform* s = &engine->triggerCentral.triggerShape;
-		copyPwmParameters(state, &s->wave);
-		state->safe.periodNt = -1; // this would cause loop re-initialization
-	}
-}
-
-static TriggerEmulatorHelper helper;
-static bool hasStimPins = false;
-
-static bool hasInitTriggerEmulator = false;
-
-static void emulatorApplyPinState(int stateIndex, PwmConfig* state) /* pwm_gen_callback */ {
-	if (engine->triggerCentral.directSelfStimulation) {
-		/**
-		 * this callback would invoke the input signal handlers directly
-		 */
-		helper.handleEmulatorCallback(*state->multiChannelStateSequence, stateIndex);
-	}
-
-#if EFI_PROD_CODE
-	// Only set pins if they're configured - no need to waste the cycles otherwise
-	else if (hasStimPins) {
-		applyPinState(stateIndex, state);
-	}
-#endif /* EFI_PROD_CODE */
-}
-
 static void startSimulatedTriggerSignal() {
 	// No need to start more than once
-	if (hasInitTriggerEmulator) {
+	if (player.isStarted()) {
 		return;
 	}
 
-	TriggerWaveform* s = &engine->triggerCentral.triggerShape;
 	setTriggerEmulatorRPM(engineConfiguration->triggerSimulatorRpm);
-	triggerSignal.weComplexInit(&s->wave, updateTriggerWaveformIfNeeded, (pwm_gen_callback*)emulatorApplyPinState);
-
-	hasInitTriggerEmulator = true;
+	player.start();
 }
 
 void enableTriggerStimulator() {
@@ -166,8 +254,7 @@ void enableExternalTriggerStimulator() {
 
 void disableTriggerStimulator() {
 	engine->triggerCentral.directSelfStimulation = false;
-	triggerSignal.stop();
-	hasInitTriggerEmulator = false;
+	player.stop();
 	incrementGlobalConfigurationVersion();
 }
 
@@ -178,8 +265,6 @@ void initTriggerEmulator() {
 void startTriggerEmulator(bool isStartup) {
 	hasStimPins = false;
 	for (size_t i = 0; i < efi::size(emulatorOutputs); i++) {
-		triggerSignal.outputPins[i] = &emulatorOutputs[i];
-
 		brain_pin_e pin = engineConfiguration->triggerSimulatorPins[i];
 
 		// Only bother trying to set output pins if they're configured

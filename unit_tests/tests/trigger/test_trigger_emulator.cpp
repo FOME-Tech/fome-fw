@@ -1,10 +1,8 @@
 /**
  * @file test_trigger_emulator.cpp
  *
- * The trigger stimulator ("self stimulation"), which plays the configured trigger pattern in to the decoder.
- *
- * Tests named DISABLED_ reproduce known firmware bugs. They are written to pass once the bug is fixed:
- * enable them as part of the fix. Run them today with --gtest_also_run_disabled_tests.
+ * The trigger stimulator, which plays the configured trigger pattern in to the decoder ("self stimulation"), or on
+ * output pins.
  */
 
 #include "pch.h"
@@ -99,18 +97,20 @@ TEST_F(TriggerEmulator, PlaysThePattern) {
 
 	// 60 ms per revolution, 1.667 ms per tooth
 	constexpr float tooth = 60'000.0f / 36;
-	int gaps = 0;
+	std::vector<uint32_t> gapEnds;
 	for (size_t i = 1; i < teeth.size(); i++) {
 		float delta = teeth[i] - teeth[i - 1];
 		if (delta > 1.5f * tooth) {
 			ASSERT_NEAR(delta, 2 * tooth, 10) << i;
-			gaps++;
+			gapEnds.push_back(teeth[i]);
 		} else {
 			ASSERT_NEAR(delta, tooth, 10) << i;
 		}
 	}
-	EXPECT_NEAR(gaps, 167, 1);
-	EXPECT_NEAR(teeth.back() - teeth.front(), 10e6, 2 * tooth);
+	EXPECT_NEAR(gapEnds.size(), 167, 1);
+	// The speed is right over all of it, not only from one tooth to the next
+	ASSERT_GE(gapEnds.size(), 2u);
+	EXPECT_NEAR(gapEnds.back() - gapEnds.front(), (gapEnds.size() - 1) * 60'000.0, 20);
 
 	EXPECT_NEAR(rpm(), 1000, 5);
 	EXPECT_TRUE(synced());
@@ -237,15 +237,274 @@ TEST_F(TriggerEmulator, ResumesFromZeroRpm) {
 	EXPECT_TRUE(synced());
 }
 
-// While paused, it plays the pattern's first edge again every 100 ms
-TEST_F(TriggerEmulator, DISABLED_ZeroRpmIsSilent) {
+// Paused means nothing at all reaches the decoder, straight away
+TEST_F(TriggerEmulator, ZeroRpmIsSilent) {
+	for (int paused : {0, -100}) {
+		SCOPED_TRACE(paused);
+		start(1000);
+		run(1000);
+		EXPECT_NEAR(rpm(), 1000, 10);
+
+		setTriggerEmulatorRPM(paused);
+		EnableToothLogger();
+		run(5000);
+		EXPECT_EQ(getCompositeEvents().size(), 0u);
+		EXPECT_EQ(rpm(), 0);
+	}
+}
+
+// Setting a speed doesn't start it, but it's what it runs at when it is started
+TEST_F(TriggerEmulator, RpmWhileStopped) {
+	EnableToothLogger();
+	setTriggerEmulatorRPM(700);
+	run(2000);
+	EXPECT_EQ(getCompositeEvents().size(), 0u);
+
+	enableTriggerStimulator();
+	run(2000);
+	EXPECT_NEAR(rpm(), 700, 7);
+
+	disableTriggerStimulator();
+	run(100);
+	EnableToothLogger();
+	setTriggerEmulatorRPM(800);
+	run(2000);
+	EXPECT_EQ(getCompositeEvents().size(), 0u);
+}
+
+// Moving the wheel between the crank and the cam doesn't change the engine's speed
+TEST_F(TriggerEmulator, WheelMovesBetweenCrankAndCam) {
 	start(1000);
 	run(1000);
-	setTriggerEmulatorRPM(0);
-	run(1000);
+	EXPECT_NEAR(rpm(), 1000, 10);
+
+	for (bool onCam : {true, false}) {
+		SCOPED_TRACE(onCam);
+		engineConfiguration->skippedWheelOnCam = onCam;
+		setToothedWheel(onCam ? 24 : 36, 1);
+		run(3000);
+		EXPECT_NEAR(rpm(), 1000, 10);
+		EXPECT_TRUE(synced());
+	}
+}
+
+// Played on output pins instead, for a wire back to the trigger inputs. Nothing goes straight in to the decoder.
+TEST_F(TriggerEmulator, ExternalStimulation) {
+	engineConfiguration->triggerSimulatorPins[0] = Gpio::G2;
+	engineConfiguration->triggerSimulatorPins[1] = Gpio::G3;
+	incrementGlobalConfigurationVersion();
+
+	std::vector<int64_t> pinRises;
+	int secondaryRises = 0;
+	unitTestOutputPinObserver = [&](OutputPin& pin, bool state) {
+		if (state && !pin.getLogicValue()) {
+			if (&pin == &getTriggerEmulatorOutput(0)) {
+				pinRises.push_back(getTimeNowUs());
+			} else if (&pin == &getTriggerEmulatorOutput(1)) {
+				secondaryRises++;
+			}
+		}
+	};
 
 	EnableToothLogger();
-	run(5000);
+	setTriggerEmulatorRPM(600);
+	enableExternalTriggerStimulator();
+	run(1000);
+	unitTestOutputPinObserver = nullptr;
+
+	// 10 revolutions of 35 teeth, 2.78 ms apart or twice that at the gap
+	EXPECT_NEAR(pinRises.size(), 350, 2);
+	EXPECT_EQ(secondaryRises, 0);
+	int gaps = 0;
+	for (size_t i = 1; i < pinRises.size(); i++) {
+		float teeth = (pinRises[i] - pinRises[i - 1]) / (100'000.0f / 36);
+		EXPECT_NEAR(teeth, std::round(teeth), 0.01f);
+		gaps += teeth > 1.5f;
+	}
+	EXPECT_NEAR(gaps, 10, 1);
+
 	EXPECT_EQ(getCompositeEvents().size(), 0u);
 	EXPECT_EQ(rpm(), 0);
+}
+
+// A burn rebuilds the trigger shape for plenty of settings that leave its pattern alone. Someone trying them out with
+// the stimulator running shouldn't lose sync every time.
+TEST_F(TriggerEmulator, BurnWithoutPatternChangeKeepsSync) {
+	start(1000);
+	run(1000);
+	ASSERT_EQ(errors(), 0u);
+
+	for (int i = 0; i < 20; i++) {
+		SCOPED_TRACE(i);
+		engineConfiguration->globalTriggerAngleOffset = 10 + i;
+		incrementGlobalConfigurationVersion();
+
+		for (int j = 0; j < 7; j++) {
+			// Not a whole number of revolutions, so each burn is at a different point in one
+			run(15);
+			ASSERT_TRUE(synced());
+			ASSERT_NEAR(rpm(), 1000, 10);
+		}
+	}
+
+	EXPECT_EQ(errors(), 0u);
+}
+
+// Settings are written to the ECU as they're edited, but the trigger only follows at the next burn
+TEST_F(TriggerEmulator, EditWithoutBurnChangesNothing) {
+	start(1000);
+	run(1000);
+
+	engineConfiguration->skippedWheelOnCam = true;
+	EnableToothLogger();
+	run(1000);
+	EXPECT_NEAR(rises().size(), 583, 3);
+
+	engineConfiguration->skippedWheelOnCam = false;
+	engineConfiguration->trigger.type = trigger_type_e::TT_MAZDA_MIATA_NA;
+	EnableToothLogger();
+	run(1000);
+	EXPECT_NEAR(rises().size(), 583, 3);
+}
+
+// Some wheels only make sense on the crank, or on the cam, whatever the setting says
+TEST_F(TriggerEmulator, WheelWithFixedLocation) {
+	engineConfiguration->triggerSimulatorPins[0] = Gpio::G2;
+
+	for (bool onCam : {false, true}) {
+		for (auto type : {trigger_type_e::TT_36_2_2_2, trigger_type_e::TT_3_1_CAM}) {
+			SCOPED_TRACE(testing::Message() << "on cam " << onCam << ", type " << (int)type);
+			engineConfiguration->skippedWheelOnCam = onCam;
+			eth.setTriggerType(type);
+
+			const auto& wave = engine->triggerCentral.triggerShape.wave;
+			int teeth = 0;
+			for (int i = 0; i < wave.phaseCount; i++) {
+				teeth += needEvent(i, wave, 0) && wave.getChannelState(0, i);
+			}
+
+			int rises = 0;
+			unitTestOutputPinObserver = [&](OutputPin& pin, bool state) {
+				rises += &pin == &getTriggerEmulatorOutput(0) && state && !pin.getLogicValue();
+			};
+
+			// 100 turns of the crank, so 50 of the cam
+			setTriggerEmulatorRPM(1000);
+			enableExternalTriggerStimulator();
+			run(6000);
+			unitTestOutputPinObserver = nullptr;
+			EXPECT_NEAR(rises, teeth * (type == trigger_type_e::TT_36_2_2_2 ? 100 : 50), 2);
+
+			disableTriggerStimulator();
+		}
+	}
+}
+
+// The setting holds 16 bits and no sign. Whatever is asked for has to still mean the same after a burn or a restart.
+TEST_F(TriggerEmulator, RpmOutOfRange) {
+	start(1000);
+	run(1000);
+
+	for (int silent : {-1, -100, -100'000}) {
+		SCOPED_TRACE(silent);
+		setTriggerEmulatorRPM(silent);
+		EXPECT_EQ(engineConfiguration->triggerSimulatorRpm, 0);
+		EnableToothLogger();
+
+		incrementGlobalConfigurationVersion();
+		run(100);
+		disableTriggerStimulator();
+		enableTriggerStimulator();
+		run(100);
+		EXPECT_EQ(getCompositeEvents().size(), 0u);
+	}
+
+	setTriggerEmulatorRPM(70'000);
+	EXPECT_EQ(engineConfiguration->triggerSimulatorRpm, 30'000);
+}
+
+// How TunerStudio sets the speed
+TEST_F(TriggerEmulator, RpmFollowsBurn) {
+	start(1000);
+	run(1000);
+
+	engineConfiguration->triggerSimulatorRpm = 2000;
+	run(1000);
+	EXPECT_NEAR(rpm(), 1000, 10);
+
+	incrementGlobalConfigurationVersion();
+	run(1000);
+	EXPECT_NEAR(rpm(), 2000, 20);
+
+	engineConfiguration->triggerSimulatorRpm = 0;
+	incrementGlobalConfigurationVersion();
+	EnableToothLogger();
+	run(3000);
+	EXPECT_EQ(getCompositeEvents().size(), 0u);
+}
+
+// With no pattern there's nothing to play, until there is one
+TEST_F(TriggerEmulator, EmptyPattern) {
+	engine->triggerCentral.triggerShape.wave.phaseCount = 0;
+	start(1000);
+	EnableToothLogger();
+	run(1000);
+	EXPECT_EQ(getCompositeEvents().size(), 0u);
+
+	setToothedWheel(60, 2);
+	run(2000);
+	EXPECT_NEAR(rpm(), 1000, 10);
+
+	// And if it goes away while playing
+	engine->triggerCentral.triggerShape.wave.phaseCount = 0;
+	EnableToothLogger();
+	run(1000);
+	EXPECT_EQ(getCompositeEvents().size(), 0u);
+}
+
+// The trigger inputs are inverted once by the stimulator and once by the decoder, so it still makes sense of them
+TEST_F(TriggerEmulator, InvertedInputs) {
+	engineConfiguration->invertPrimaryTriggerSignal = true;
+	engineConfiguration->invertSecondaryTriggerSignal = true;
+	eth.setTriggerType(trigger_type_e::TT_MAZDA_MIATA_NA);
+	start(1000);
+	run(3000);
+	EXPECT_NEAR(rpm(), 1000, 10);
+	EXPECT_TRUE(synced());
+	EXPECT_EQ(errors(), 0u);
+}
+
+// Both pins follow both channels of the pattern, and neither moves while it's going straight in to the decoder
+TEST_F(TriggerEmulator, ExternalStimulationSecondChannel) {
+	engineConfiguration->triggerSimulatorPins[0] = Gpio::G2;
+	engineConfiguration->triggerSimulatorPins[1] = Gpio::G3;
+	eth.setTriggerType(trigger_type_e::TT_MAZDA_MIATA_NA);
+	const auto& wave = engine->triggerCentral.triggerShape.wave;
+
+	int edges[2] = {};
+	unitTestOutputPinObserver = [&](OutputPin& pin, bool state) {
+		for (size_t i = 0; i < 2; i++) {
+			edges[i] += &pin == &getTriggerEmulatorOutput(i) && state != pin.getLogicValue();
+		}
+	};
+
+	setTriggerEmulatorRPM(1200);
+	enableTriggerStimulator();
+	run(1000);
+	EXPECT_EQ(edges[0], 0);
+	EXPECT_EQ(edges[1], 0);
+
+	// 10 engine cycles
+	enableExternalTriggerStimulator();
+	run(1000);
+	unitTestOutputPinObserver = nullptr;
+
+	for (int channel = 0; channel < 2; channel++) {
+		int expected = 0;
+		for (int i = 0; i < wave.phaseCount; i++) {
+			expected += needEvent(i, wave, channel);
+		}
+		ASSERT_GT(expected, 0);
+		EXPECT_NEAR(edges[channel], 10 * expected, 2);
+	}
 }

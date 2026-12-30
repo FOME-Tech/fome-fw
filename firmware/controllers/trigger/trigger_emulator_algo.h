@@ -7,7 +7,6 @@
 
 #pragma once
 
-class PwmConfig;
 class MultiChannelStateSequence;
 
 void initTriggerEmulator();

@@ -808,12 +808,7 @@ void triggerInfo() {
 	if (ts.needSecondTriggerInput) {
 		efiPrintf("secondary trigger input: %s", hwPortname(engineConfiguration->triggerInputPins[1]));
 #if EFI_EMULATE_POSITION_SENSORS
-		extern PwmConfig triggerSignal;
-
-		efiPrintf(
-				"secondary trigger simulator: %s phase=%d",
-				hwPortname(engineConfiguration->triggerSimulatorPins[1]),
-				triggerSignal.safe.phaseIndex);
+		efiPrintf("secondary trigger simulator: %s", hwPortname(engineConfiguration->triggerSimulatorPins[1]));
 #endif /* EFI_EMULATE_POSITION_SENSORS */
 	}
 

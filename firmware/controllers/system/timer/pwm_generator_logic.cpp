@@ -229,8 +229,7 @@ efitick_t PwmConfig::togglePwmState() {
 	bool isVeryBehindSchedule = nextSwitchTimeNt < getTimeNowNt() - MS2NT(10);
 
 	safe.phaseIndex++;
-	// Past the end, not only at it: the trigger stimulator's sequence can get shorter while it's being played
-	if (isVeryBehindSchedule || safe.phaseIndex >= multiChannelStateSequence->phaseCount || mode != PM_NORMAL) {
+	if (isVeryBehindSchedule || safe.phaseIndex == multiChannelStateSequence->phaseCount || mode != PM_NORMAL) {
 		safe.phaseIndex = 0; // restart
 		safe.iteration++;
 
