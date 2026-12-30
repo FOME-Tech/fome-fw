@@ -443,7 +443,6 @@ void onTriggerEventSparkLogic(const EnginePhaseInfo& phase) {
 				continue;
 			}
 
-#if EFI_LAUNCH_CONTROL
 			if (engine->softSparkLimiter.shouldSkip()) {
 				continue;
 			}
@@ -451,15 +450,6 @@ void onTriggerEventSparkLogic(const EnginePhaseInfo& phase) {
 			if (engine->torqueReductionSparkLimiter.shouldSkip()) {
 				continue;
 			}
-#endif // EFI_LAUNCH_CONTROL
-
-#if EFI_ANTILAG_SYSTEM && EFI_LAUNCH_CONTROL
-			if (engine->ALSsoftSparkLimiter.shouldSkip()) {
-				continue;
-			}
-			auto ALSSkipRatio = engineConfiguration->ALSSkipRatio;
-			engine->ALSsoftSparkLimiter.setTargetSkipRatio(ALSSkipRatio);
-#endif // EFI_ANTILAG_SYSTEM
 
 			scheduleSparkEvent(limitedSpark, event, dwellMs, {dwellAngle}, {sparkAngle}, phase);
 		}
@@ -490,6 +480,11 @@ int getNumberOfSparks(ignition_mode_e mode) {
  * @see getInjectorDutyCycle
  */
 percent_t getCoilDutyCycle(float rpm) {
+	if (rpm == 0) {
+		// Not turning, so there's no engine cycle to be a share of
+		return 0;
+	}
+
 	floatms_t totalPerCycle = engine->ignitionState.getDwell() * getNumberOfSparks(getCurrentIgnitionMode());
 	floatms_t engineCycleDuration =
 			getCrankshaftRevolutionTimeMs(rpm) * (getEngineRotationState()->getOperationMode() == TWO_STROKE ? 1 : 2);

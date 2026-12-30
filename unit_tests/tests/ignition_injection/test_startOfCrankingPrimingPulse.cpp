@@ -88,6 +88,15 @@ TEST(priming, notSkippedForOpenThrottleWithPedalUp) {
 	EXPECT_EQ(1, engine->scheduler.size());
 }
 
+// Turning injection off is how you keep fuel out of the engine, so it has to stop the prime too
+TEST(priming, skippedWithInjectionDisabled) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->isInjectionEnabled = false;
+
+	engine->module<PrimeController>()->onIgnitionStateChanged(true);
+	EXPECT_EQ(0, engine->scheduler.size());
+}
+
 static void setupPrimeTest(MockInjectorModel2& injectorModel) {
 	engine->module<InjectorModelPrimary>().set(&injectorModel);
 	EXPECT_CALL(injectorModel, getInjectionDuration(::testing::_)).WillRepeatedly(Return(20.0f));

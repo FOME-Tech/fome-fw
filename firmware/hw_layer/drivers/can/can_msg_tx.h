@@ -34,9 +34,15 @@ public:
 
 #if EFI_CAN_SUPPORT
 	/**
-	 * Configures the device for all messages to transmit from.
+	 * Configures the device that messages for this bus are transmitted from. nullptr if the bus isn't in use.
 	 */
-	static void setDevice(CANDriver* device1, CANDriver* device2);
+	static void setDevice(CanBusIndex bus, CANDriver* device);
+
+	/**
+	 * Drop messages for this bus, until setDevice() is called again. On return, nobody uses the device any more (though
+	 * they may still be waiting on it until canStop() wakes them).
+	 */
+	static void pauseBus(CanBusIndex bus);
 #endif // EFI_CAN_SUPPORT
 
 	/**
@@ -56,22 +62,18 @@ public:
 
 	void setDlc(uint8_t dlc);
 
-#if HAL_USE_CAN || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 	const CANTxFrame* getFrame() const {
 		return &m_frame;
 	}
-#endif // HAL_USE_CAN || EFI_UNIT_TEST
-
-protected:
-#if HAL_USE_CAN || EFI_UNIT_TEST
-	CANTxFrame m_frame;
-#endif // HAL_USE_CAN || EFI_UNIT_TEST
-
-private:
-#if EFI_CAN_SUPPORT
-	static CANDriver* s_devices[2];
 #endif // EFI_CAN_SUPPORT
 
+protected:
+#if EFI_CAN_SUPPORT
+	CANTxFrame m_frame;
+#endif // EFI_CAN_SUPPORT
+
+private:
 	const CanBusIndex m_busIndex;
 };
 
@@ -113,19 +115,3 @@ void transmitStruct(uint32_t id, bool isExtended, CanBusIndex canChannel) {
 	// see CanTxMessage::~CanTxMessage()
 	populateFrame(frame.get());
 }
-
-struct ICanTransmitMock {
-	virtual void
-	onTx(uint32_t id,
-		 uint8_t dlc,
-		 uint8_t d0,
-		 uint8_t d1,
-		 uint8_t d2,
-		 uint8_t d3,
-		 uint8_t d4,
-		 uint8_t d5,
-		 uint8_t d6,
-		 uint8_t d7) = 0;
-};
-
-void setCanTxMockHandler(ICanTransmitMock* handler);

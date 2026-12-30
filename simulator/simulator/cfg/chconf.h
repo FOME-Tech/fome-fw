@@ -29,7 +29,7 @@
 #define CHCONF_H
 
 #define _CHIBIOS_RT_CONF_
-#define _CHIBIOS_RT_CONF_VER_6_1_
+#define _CHIBIOS_RT_CONF_VER_7_0_
 
 /*
  * __process_stack_size__ and __process_stack_size__ defaults are each hard-coded as 0x400 in ChibiOS rules.mk files
@@ -738,6 +738,11 @@
 #define CORTEX_ENABLE_WFI_IDLE TRUE
 
 #define PORT_GUARD_PAGE_SIZE 0
+
+// ChibiOS's simulator port doesn't have these two, and without them chSysGetStatusAndLockX() (CriticalSectionLocker)
+// doesn't work
+#define port_get_lock_status() port_get_irq_status()
+#define port_is_locked(sts) (!port_irq_enabled(sts))
 
 #endif  /* CHCONF_H */
 

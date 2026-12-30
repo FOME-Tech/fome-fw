@@ -120,6 +120,8 @@ void incrementGlobalConfigurationVersion() {
 	// Startup holds the lock until it has finished, so this is only false if it stopped short: engine
 	// control isn't running, and the new configuration applies at the next reboot
 	if (!isStartupFinished()) {
+		engine->outputChannels.rebootRequired = true;
+		efiPrintf("Configuration saved, but the ECU has to restart to use it");
 		return;
 	}
 
@@ -374,16 +376,12 @@ static void setDefaultEngineConfiguration() {
 	setLinearCurve(config->scriptCurve5Bins, 0, 100, 1);
 	setLinearCurve(config->scriptCurve6Bins, 0, 100, 1);
 
-	setLinearCurve(config->alsIgnRetardLoadBins, 2, 10, 1);
-	setRpmTableBin(config->alsIgnRetardrpmBins);
-	setLinearCurve(config->alsFuelAdjustmentLoadBins, 2, 10, 1);
-	setRpmTableBin(config->alsFuelAdjustmentrpmBins);
-
 #if EFI_ENGINE_CONTROL
 	setDefaultWarmupIdleCorrection();
 
 	setLinearCurve(engineConfiguration->map.samplingAngleBins, 800, 7000, 1);
-	setLinearCurve(engineConfiguration->map.samplingAngle, 100, 130, 1);
+	// Late in each cylinder's own intake stroke, which runs from 360 to 540 degrees after its firing TDC
+	setLinearCurve(engineConfiguration->map.samplingAngle, 460, 490, 1);
 	setLinearCurve(engineConfiguration->map.samplingWindowBins, 800, 7000, 1);
 	setLinearCurve(engineConfiguration->map.samplingWindow, 50, 50, 1);
 
@@ -411,13 +409,6 @@ static void setDefaultEngineConfiguration() {
 
 	// todo: this value is way off! I am pretty sure temp coeffs are off also
 	engineConfiguration->iat.config = {32, 75, 120, 9500, 2100, 1000, 2700};
-
-	// wow unit tests have much cooler setDefaultLaunchParameters method
-	engineConfiguration->launchRpm = 3000;
-	// 	engineConfiguration->launchTimingRetard = 10;
-	engineConfiguration->launchTimingRpmRange = 500;
-	engineConfiguration->launchSpeedThreshold = 30;
-	engineConfiguration->hardCutRpmRange = 500;
 
 	engineConfiguration->engineSnifferRpmThreshold = 2500;
 
@@ -679,6 +670,9 @@ void resetConfigurationExt(configuration_callback_t boardCallback, engine_type_e
 			break;
 		case engine_type_e::HELLEN_NB1:
 			setHellenNB1();
+			break;
+		case engine_type_e::HELLEN_NB1_36:
+			setHellenNB1_36();
 			break;
 		case engine_type_e::HELLEN_121_NISSAN_4_CYL:
 			setHellen121nissanQR();

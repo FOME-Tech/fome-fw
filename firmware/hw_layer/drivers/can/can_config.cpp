@@ -2,7 +2,9 @@
 
 #include "pch.h"
 
-#if HAL_USE_CAN
+#if EFI_CAN_SUPPORT
+
+#include "can_hw.h"
 
 #if EFI_PROD_CODE
 
@@ -134,4 +136,4 @@ const CANConfig* findCanConfig(can_baudrate_e rate) {
 	}
 }
 
-#endif // HAL_USE_CAN
+#endif // EFI_CAN_SUPPORT

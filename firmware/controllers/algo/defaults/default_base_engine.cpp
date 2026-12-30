@@ -98,15 +98,6 @@ void setDefaultBaseEngine() {
 	setLinearCurve(config->revLimitYBins, 0, 100, 1);
 	setTable(config->revLimitTable, 7000);
 
-	engineConfiguration->ALSMinRPM = 400;
-	engineConfiguration->ALSMaxRPM = 3200;
-	engineConfiguration->ALSMaxDuration = 3.5;
-	engineConfiguration->ALSMaxCLT = 105;
-	//	engineConfiguration->alsMinPps = 10;
-	engineConfiguration->alsMinTimeBetween = 5;
-	engineConfiguration->alsEtbPosition = 30;
-	engineConfiguration->ALSMaxTPS = 5;
-
 	// Trigger
 	engineConfiguration->trigger.type = trigger_type_e::TT_TOOTHED_WHEEL_60_2;
 

@@ -421,6 +421,44 @@ TEST(SensorInit, Lambda) {
 	EXPECT_NE(nullptr, Sensor::getSensorOfType(SensorType::Lambda2));
 }
 
+// The analog and CAN widebands both register as lambda 1 and 2: whichever a burn stops using has to let go of them
+// first
+TEST(SensorInit, LambdaControllerTypeFollowsBurn) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	engineConfiguration->canReadEnabled = true;
+	engineConfiguration->canWriteEnabled = true;
+	engineConfiguration->widebandMode = WidebandMode::Analog;
+	// Still assigned while a CAN type is selected
+	engineConfiguration->afr.hwChannel = EFI_ADC_0;
+	engineConfiguration->afr.hwChannel2 = EFI_ADC_1;
+	incrementGlobalConfigurationVersion();
+
+	auto analog1 = Sensor::getSensorOfType(SensorType::Lambda1);
+	auto analog2 = Sensor::getSensorOfType(SensorType::Lambda2);
+	ASSERT_NE(nullptr, analog1);
+	ASSERT_NE(nullptr, analog2);
+
+	for (auto canMode : {WidebandMode::FOMEInternal, WidebandMode::AemXSeries}) {
+		engineConfiguration->widebandMode = canMode;
+		incrementGlobalConfigurationVersion();
+
+		for (auto type : {SensorType::Lambda1, SensorType::Lambda2, SensorType::Lambda3, SensorType::Lambda4}) {
+			EXPECT_NE(nullptr, Sensor::getSensorOfType(type));
+		}
+		EXPECT_NE(analog1, Sensor::getSensorOfType(SensorType::Lambda1));
+		EXPECT_NE(analog2, Sensor::getSensorOfType(SensorType::Lambda2));
+
+		engineConfiguration->widebandMode = WidebandMode::Analog;
+		incrementGlobalConfigurationVersion();
+
+		EXPECT_EQ(analog1, Sensor::getSensorOfType(SensorType::Lambda1));
+		EXPECT_EQ(analog2, Sensor::getSensorOfType(SensorType::Lambda2));
+		EXPECT_EQ(nullptr, Sensor::getSensorOfType(SensorType::Lambda3));
+		EXPECT_EQ(nullptr, Sensor::getSensorOfType(SensorType::Lambda4));
+	}
+}
+
 TEST(SensorInit, Map) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->map.sensor.hwChannel = EFI_ADC_4;

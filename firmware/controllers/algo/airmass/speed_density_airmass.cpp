@@ -64,13 +64,7 @@ float SpeedDensityAirmass::getMap(float rpm, bool postState) const {
 	if (!map) {
 		// MAP sensor is dead, nothing we can do
 		return fallbackMap;
-	} else if (
-			engineConfiguration->useMapEstimateDuringTransient &&
-			engine->module<TpsAccelEnrichment>()->isAboveAccelThreshold) {
-		// Take the greater of real or estimated map so we don't under-fuel on a transient
-		return std::max(map.Value, fallbackMap);
-	} else {
-		// Normal operation,
-		return map.Value;
 	}
+
+	return map.Value;
 }

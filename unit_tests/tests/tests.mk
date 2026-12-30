@@ -24,6 +24,7 @@ TESTS_SRC_CPP = \
 	tests/trigger/test_toyota_3_tooth_cam.cpp \
 	tests/trigger/test_real_noisy_trigger.cpp \
 	tests/trigger/test_engine_invariants.cpp \
+	tests/trigger/test_trigger_emulator.cpp \
 	tests/trigger/test_trigger_error_recovery.cpp \
 	tests/trigger/test_map_cam.cpp \
 	tests/trigger/test_rpm_multiplier.cpp \
@@ -37,6 +38,7 @@ TESTS_SRC_CPP = \
 	tests/ignition_injection/test_first_motion_injection.cpp \
 	tests/ignition_injection/test_injection_outputs.cpp \
 	tests/ignition_injection/test_spark_outputs.cpp \
+	tests/ignition_injection/test_soft_spark_limiter.cpp \
 	tests/ignition_injection/test_startOfCrankingPrimingPulse.cpp \
 	tests/ignition_injection/test_multispark.cpp \
 	tests/ignition_injection/test_ignition_scheduling.cpp \
@@ -66,10 +68,10 @@ TESTS_SRC_CPP = \
 	tests/test_start_stop.cpp \
 	tests/test_engine_math.cpp \
 	tests/test_throttle_model.cpp \
+	tests/test_map_prediction.cpp \
 	tests/test_fasterEngineSpinningUp.cpp \
 	tests/test_dwell_corner_case_issue_796.cpp \
 	tests/test_idle_controller.cpp \
-	tests/test_launch.cpp \
 	tests/test_torque_reduction_controller.cpp \
 	tests/test_driver_torque_demand.cpp \
 	tests/test_torque_model.cpp \
@@ -78,7 +80,10 @@ TESTS_SRC_CPP = \
 	tests/test_fuel_map.cpp \
 	tests/test_clutch_state.cpp \
 	tests/test_gear_detector.cpp \
+	tests/test_burn_matches_boot.cpp \
 	tests/test_config_change.cpp \
+	tests/test_engine_presets.cpp \
+	tests/test_bench_test.cpp \
 	tests/test_config_sequence.cpp \
 	tests/ignition_injection/test_fuel_wall_wetting.cpp \
 	tests/test_one_cylinder_logic.cpp \
@@ -110,8 +115,8 @@ TESTS_SRC_CPP = \
 	tests/sensor/test_sensor_cycles.cpp \
 	tests/sensor/test_fixed_baro.cpp \
 	tests/sensor/test_map_cylinder_balance.cpp \
+	tests/sensor/test_map_sampling_window.cpp \
 	tests/sensor/test_rate_sensor.cpp \
-	tests/sensor/table_func.cpp \
 	tests/util/test_closed_loop_controller.cpp \
 	tests/util/test_directory_walker.cpp \
 	tests/test_stft.cpp \
@@ -122,15 +127,16 @@ TESTS_SRC_CPP = \
 	tests/test_binary_log.cpp \
 	tests/test_gpio.cpp \
 	tests/test_limp.cpp \
+	tests/test_can_hw.cpp \
 	tests/test_can_rx.cpp \
 	tests/test_can_serial.cpp \
+	tests/test_can_vss.cpp \
 	tests/test_can_wideband.cpp \
 	tests/test_hellen_board_id.cpp \
 	tests/sensor/test_frequency_sensor.cpp \
 	tests/sensor/test_turbocharger_speed_converter.cpp \
 	tests/sensor/test_vehicle_speed_converter.cpp \
 	tests/sensor/test_flex_sensor_converter.cpp \
-	tests/actuators/test_antilag.cpp \
 	tests/actuators/test_boost.cpp \
 	tests/actuators/test_dc_motor.cpp \
 	tests/actuators/test_etb.cpp \

@@ -37,16 +37,30 @@ or
  - Trigger scope on Atlas: see the raw trigger signal in TunerStudio's Trigger Oscilloscope logger.
  - The trigger scope now works with software knock enabled. Knock sensing is suspended while the scope is running.
  - Knock spectrogram: a new "Knock Spectrogram" tab in the FOME console shows the frequency content of the knock sensor signal after each spark. Capture a run with knock and one without, and it shows which knock filter frequency tells them apart best. STM32F7 and H7 ECUs only, with software knock enabled.
+ - Wall wetting "Amount" and "Duration" settings, each for a cold and a warm engine. They scale the "Advanced (tables)" curves, so you can tune tip-ins without editing the curves point by point.
+ - New tunes now use the "Advanced (tables)" wall wetting model instead of "Basic (constants)", so the correction follows coolant temperature. Existing tunes keep their setting.
+ - The default "Advanced (tables)" wall wetting evaporation times for new tunes are half what they were. The old ones were too long, which could remove too much fuel after lifting off the throttle. Existing tunes keep their curves.
 
 ### Fixed
  - A bad calculation in a Lua script, such as dividing by zero, can no longer upset engine control. Previously one such value could stop throttle control or injection, or cause a critical error. Now functions like `setTimingAdd` report a Lua error and keep the previous value, and Lua sensors and gauges read as invalid.
- - Electronic throttle control now turns off the motor and recovers if its output can't be calculated, instead of staying stuck until restart.
+ - The Lua function `startPwm` now limits its duty to between 0 and 1, like `setPwmDuty`. Previously a duty outside that range, such as 50 instead of 0.5, caused a critical error.
+ - Negative decimal numbers in console commands are now read correctly. Previously -1.5 was read as -0.5. A mistyped decimal number is now rejected, instead of being saved as 0 or an invalid number.
  - Charge temperature rate limits below 2.5 deg/s now work as set. Previously, limits below 1.25 deg/s stopped the charge temperature estimate from moving at all.
  - Closed loop boost corrections larger than about 63% no longer wrap around to the opposite direction. This could only happen with "Min adjustment" or "Max adjustment" set beyond that, and could add wastegate duty during a large overboost.
  - DFCO no longer cuts fuel while after-start enrichment is still active #820
+ - Burning a tune with the engine stopped no longer occasionally causes a "Watchdog: no events for 2 seconds" critical error, which stopped all outputs until the ECU was restarted. Mostly affected STM32F7 ECUs.
+ - F4 ECUs updated with the console no longer rewrite their option bytes on every power-up, which could lock the ECU into read protection
  - Ignition coils are no longer sometimes left charging for a whole engine cycle or more when the engine speeds up suddenly between trigger teeth. This mostly affected cranking, and trigger wheels with few teeth.
  - Numbers in console, warning and error messages are now rounded correctly. Previously the extra digits were cut off, so 2.3 could show as 2.2, and some whole numbers such as RPM showed nine decimals.
  - Unplugging USB while the PC is writing to the ECU's SD card no longer fills the unfinished part of the write with repeated data, which could corrupt files on the card if the ECU stayed powered.
+ - Turning off injection now also stops the priming pulse. Previously every injector still fired once when the ignition was switched on.
+ - The "Hellen NB1 36 wheel" preset button now loads an NB1 preset. Previously it loaded the NB2 one, with the wrong gearbox ratios, compression ratio and VVT settings.
+ - Fix "Check Engine" and "A/C Relay" bench test buttons.
+ - The "Starter Relay" bench test no longer runs while the engine is running.
+ - Pressing a second bench test button during a test now runs it afterwards, instead of changing the output and timing of the test in progress.
+
+### Removed
+ - "Use MAP estimate during transient" setting. The MAP estimate table is still used if the MAP sensor fails.
 
 ## December 2026 Release
 

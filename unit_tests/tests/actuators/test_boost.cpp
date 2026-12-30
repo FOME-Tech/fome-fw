@@ -108,6 +108,10 @@ TEST(BoostControl, TestClosedLoop) {
 	// Actual is above target -> negative output
 	EXPECT_FLOAT_EQ(-25.0f, bc.getClosedLoop(150, 175).value_or(-1000));
 
+	// Can't be calculated -> invalid, so that the safe duty is used
+	EXPECT_FALSE(bc.getClosedLoop(NAN, 175).Valid);
+	EXPECT_FLOAT_EQ(-25.0f, bc.getClosedLoop(150, 175).value_or(-1000));
+
 	// Disabling closed loop should return 0
 	engineConfiguration->boostType = OPEN_LOOP;
 	EXPECT_FLOAT_EQ(0, bc.getClosedLoop(150, 175).value_or(-1000));

@@ -141,7 +141,7 @@ void can_lld_stop(CANDriver* canp) {
 	(void)canp;
 
 	// Remove from the "interrupt handler" list
-	(void)std::remove(instances.begin(), instances.end(), canp);
+	std::erase(instances, canp);
 
 	// Close the socket.
 	close(canp->sock);
@@ -149,6 +149,7 @@ void can_lld_stop(CANDriver* canp) {
 
 	// Free the rx queue
 	delete reinterpret_cast<std::queue<can_frame>*>(canp->rx);
+	canp->rx = nullptr;
 }
 
 /**

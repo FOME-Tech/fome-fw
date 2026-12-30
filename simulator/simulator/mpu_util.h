@@ -2,11 +2,8 @@
 
 #if HAL_USE_CAN
 CANDriver* detectCanDevice(brain_pin_e pinRx, brain_pin_e pinTx);
-inline bool isValidCanTxPin(brain_pin_e) {
-	return true;
-}
-inline bool isValidCanRxPin(brain_pin_e) {
-	return true;
+inline void stopCanDevice(CANDriver* device) {
+	canStop(device);
 }
 #endif // HAL_USE_CAN
 

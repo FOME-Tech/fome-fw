@@ -1,0 +1,9 @@
+struct_no_prefix map_prediction_s
+	bit mapPredictionActive;Active
+	uint16_t autoscale predictedMap;Predicted MAP;"kPa",{1/@@PACK_MULT_PRESSURE@@}, 0, 0, 0, 1
+	uint16_t autoscale modelMap;Model MAP;"kPa",{1/@@PACK_MULT_PRESSURE@@}, 0, 0, 0, 1
+	! Measured minus predicted, once the MAP that was predicted has been measured
+	int16_t autoscale mapPredictionError;Error;"kPa",{1/@@PACK_MULT_PRESSURE@@}, 0, 0, 0, 1
+	uint16_t mapPredictionLookAhead;Look ahead;"deg", 1, 0, 0, 0, 0
+	uint16_t autoscale mapReadingAge;MAP reading age;"ms", 0.01, 0, 0, 0, 1
+end_struct

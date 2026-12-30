@@ -44,8 +44,6 @@ void setManualIdleValvePosition(int positionPercent) {
 #endif /* EFI_UNIT_TEST */
 
 static ConfiguredInputPin brakePedalInput("brake pedal switch");
-static ConfiguredInputPin launchInput("Launch Button");
-static ConfiguredInputPin antilagInput("Antilag Button");
 
 percent_t getIdlePosition() {
 #if EFI_IDLE_CONTROL
@@ -57,18 +55,11 @@ percent_t getIdlePosition() {
 
 void startPedalPins(bool /*isStartup*/) {
 	brakePedalInput.start(engineConfiguration->brakePedalPin, engineConfiguration->brakePedalPinMode);
-	launchInput.start(engineConfiguration->launchActivatePin, engineConfiguration->launchActivatePinMode);
-	antilagInput.start(engineConfiguration->ALSActivatePin, engineConfiguration->ALSActivatePinMode);
 }
 
 void stopPedalPins() {
 	brakePedalInput.stopUnlessConfiguredAs(engineConfiguration->brakePedalPin, engineConfiguration->brakePedalPinMode);
-	launchInput.stopUnlessConfiguredAs(
-			engineConfiguration->launchActivatePin, engineConfiguration->launchActivatePinMode);
-	antilagInput.stopUnlessConfiguredAs(engineConfiguration->ALSActivatePin, engineConfiguration->ALSActivatePinMode);
 }
-
-#if !EFI_UNIT_TEST
 
 void setTargetIdleRpm(int value) {
 	setTargetRpmCurve(value);
@@ -82,8 +73,6 @@ void startIdleBench() {
 	engine->timeToStopIdleTest = getTimeNowUs() + MS2US(3000); // 3 seconds
 	efiPrintf("idle valve bench test");
 }
-
-#endif /* EFI_UNIT_TEST */
 
 #if EFI_IDLE_CONTROL
 

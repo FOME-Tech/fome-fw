@@ -23,7 +23,7 @@
 
 #include "pch.h"
 
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 
 #include "obd2.h"
 #include "can.h"
@@ -301,7 +301,6 @@ static void handleDtcRequest(uint8_t service, size_t numCodes, ObdCode* dtcCode,
 	}
 }
 
-// #if HAL_USE_CAN || EFI_UNIT_TEST
 void obdOnCanPacketRx(const CANRxFrame& rx, CanBusIndex busIndex) {
 	if (CAN_SID(rx) != OBD_TEST_REQUEST) {
 		return;
@@ -330,6 +329,5 @@ void obdOnCanPacketRx(const CANRxFrame& rx, CanBusIndex busIndex) {
 			break;
 	}
 }
-// #endif /* HAL_USE_CAN */
 
-#endif /* EFI_CAN_SUPPORT || EFI_UNIT_TEST */
+#endif /* EFI_CAN_SUPPORT */

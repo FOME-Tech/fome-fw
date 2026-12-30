@@ -44,6 +44,10 @@ static CI roundTxPeriodToCycle(uint16_t period) {
 }
 
 void CanWrite::PeriodicTask(efitick_t) {
+	if (!m_enabled) {
+		return;
+	}
+
 	CanCycle cycle(m_cycleCount);
 
 	// in case we have Verbose Can enabled, we should keep user configured period

@@ -53,19 +53,17 @@ There's no mapping file, so work it out from the change:
 - **Larger changes** (a new feature, a reworked feature): use the `wiki-chunk` agent in `revise` mode (or
   `new` for a new page), giving it the wiki checkout path, the page path(s) and the firmware files involved.
   Then wire up any short links or TS help links it reports, and build once at the end.
-  Otherwise, follow the page conventions below by hand.
 
-Page conventions (the full version is under "Feature page conventions" in the wiki's `docs/98-How-to-edit-wiki.md`):
+Before any edit, however small, read the "Writing style" and "Feature page conventions" sections of
+`<wiki>/docs/98-How-to-edit-wiki.md`, and follow them. They cover wording, layout, TS labels and links.
 
-- Describe behaviour for a tuner. No file, function or variable names, except TS output channel and gauge names.
-- Quote TS labels exactly, in bold. Write menu paths as `**Menu > Item**`.
+On the firmware side:
+
 - Check every behavioural claim against the code as it is after your change.
-- Use "If it fails" sections only for real fallback or inhibit behaviour.
-- Internal links are absolute and use no number prefixes or `.md`, e.g. `/Base-Engine/Trigger/Trigger-Setup`.
-- TunerStudio links to the wiki only through `/r/<slug>` short links (in `docusaurus.config.ts`, linked from
-  the ini with `topicHelp` / `webHelp`). If you add a dialog for a documented feature, link it this way.
-  If you move or rename a page, repoint its short link and fix inbound wiki links. Old URLs don't get redirects.
-- Never put `;` inside `fome_config.txt` help text: it breaks the generator.
+- If you add a dialog for a documented feature, link it to its page: add a `/r/<slug>` short link in
+  `<wiki>/docusaurus.config.ts`, and point to it from the ini with `topicHelp` / `webHelp`.
+- If you write or change a tooltip, follow the rules under "Writing the comment" at the top of
+  `firmware/integration/fome_config.txt`.
 
 ## Check
 

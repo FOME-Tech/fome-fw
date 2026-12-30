@@ -19,26 +19,17 @@ static std::vector<std::string> calls;
 FAKE_STEP(hw)
 FAKE_STEP(a)
 FAKE_STEP(b)
-FAKE_STEP(reboot)
-
-static bool rebootStepDiffers = false;
-
-static bool rebootStepNeedsReboot() {
-	return rebootStepDiffers;
-}
 
 static constexpr ConfigStep fakeSteps[] = {
-		{"hw", BootPhase::Hardware, ApplyWhen::Immediately, stop_hw, start_hw, nullptr},
-		{"reboot", BootPhase::Hardware, ApplyWhen::RebootOnly, stop_reboot, start_reboot, rebootStepNeedsReboot},
-		{"a", BootPhase::Controller, ApplyWhen::Immediately, stop_a, start_a, nullptr},
-		{"b", BootPhase::Controller, ApplyWhen::Immediately, stop_b, start_b, nullptr},
+		{"hw", BootPhase::Hardware, stop_hw, start_hw},
+		{"a", BootPhase::Controller, stop_a, start_a},
+		{"b", BootPhase::Controller, stop_b, start_b},
 };
 
 class ConfigSequenceTest : public ::testing::Test {
 protected:
 	void SetUp() override {
 		calls.clear();
-		rebootStepDiffers = false;
 	}
 
 	void boot() {
@@ -57,13 +48,11 @@ protected:
 
 TEST_F(ConfigSequenceTest, BootStartsEachPhaseInOrder) {
 	dut.boot(BootPhase::Hardware);
-	EXPECT_EQ(calls, (std::vector<std::string>{"start hw (scratch)", "start reboot (scratch)"}));
+	EXPECT_EQ(calls, (std::vector<std::string>{"start hw (scratch)"}));
 
 	calls.clear();
 	dut.boot(BootPhase::Controller);
 	EXPECT_EQ(calls, (std::vector<std::string>{"start a (scratch)", "start b (scratch)"}));
-
-	EXPECT_FALSE(dut.isRebootRequired());
 }
 
 TEST_F(ConfigSequenceTest, BurnStopsEverythingInReverseBeforeStartingInOrder) {
@@ -71,34 +60,6 @@ TEST_F(ConfigSequenceTest, BurnStopsEverythingInReverseBeforeStartingInOrder) {
 
 	burn();
 
-	// Reboot-only steps don't restart. Every stop happens before any start.
+	// Every stop happens before any start
 	EXPECT_EQ(calls, (std::vector<std::string>{"stop b", "stop a", "stop hw", "start hw", "start a", "start b"}));
-}
-
-TEST_F(ConfigSequenceTest, RebootRequiredFollowsTheStep) {
-	boot();
-
-	rebootStepDiffers = true;
-	burn();
-	EXPECT_TRUE(dut.isRebootRequired());
-
-	// Changed back to what it started with: no reboot needed after all
-	rebootStepDiffers = false;
-	burn();
-	EXPECT_FALSE(dut.isRebootRequired());
-}
-
-TEST_F(ConfigSequenceTest, RebootClearsRebootRequired) {
-	boot();
-
-	rebootStepDiffers = true;
-	burn();
-	ASSERT_TRUE(dut.isRebootRequired());
-
-	// A reboot starts everything again with the configuration that's now stored
-	rebootStepDiffers = false;
-	dut.boot(BootPhase::Hardware);
-	dut.boot(BootPhase::Controller);
-
-	EXPECT_FALSE(dut.isRebootRequired());
 }

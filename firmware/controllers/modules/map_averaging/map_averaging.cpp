@@ -30,8 +30,13 @@ static NamedOutputPin mapAveragingPin("map");
 
 // allow smoothing up to number of cylinders
 #define MAX_MAP_BUFFER_LENGTH (MAX_CYLINDER_COUNT)
-// in MAP units, not voltage!
-static float averagedMapRunningBuffer[MAX_MAP_BUFFER_LENGTH];
+struct AveragedMapSample {
+	// in MAP units, not voltage!
+	float map;
+	// Middle of the window it was averaged over
+	efitick_t time;
+};
+static AveragedMapSample averagedMapRunningBuffer[MAX_MAP_BUFFER_LENGTH];
 int mapMinBufferLength = 0;
 static int averagedMapBufIdx = 0;
 
@@ -82,6 +87,7 @@ void MapAverager::start(uint8_t cylinderNumber) {
 	m_sum = 0;
 	m_isAveraging = true;
 	m_cylinderNumber = cylinderNumber;
+	m_windowStart = getTimeNowNt();
 }
 
 SensorResult MapAverager::submit(float volts) {
@@ -108,7 +114,9 @@ void MapAverager::stop() {
 		float averageMap = m_sum / m_counter;
 		m_lastCounter = m_counter;
 
-		onSample(averageMap, m_cylinderNumber);
+		efitick_t windowMiddle = m_windowStart + (getTimeNowNt() - m_windowStart) / 2;
+
+		onSample(averageMap, m_cylinderNumber, windowMiddle);
 	} else {
 #if EFI_PROD_CODE
 		warning(ObdCode::CUSTOM_UNEXPECTED_MAP_VALUE, "No MAP values");
@@ -116,7 +124,14 @@ void MapAverager::stop() {
 	}
 }
 
-void MapAverager::onSample(float map, uint8_t cylinderNumber) {
+efitick_t MapAverager::getSampleTime() const {
+	// 64 bits, and written from an interrupt
+	chibios_rt::CriticalSectionLocker csl;
+
+	return m_sampleTime;
+}
+
+void MapAverager::onSample(float map, uint8_t cylinderNumber, efitick_t sampleTime) {
 	if (cylinderNumber < efi::size(engine->engineState.mapPerCylinder)) {
 		// Display only: this channel is a uint8_t, so saturate rather than wrapping around to zero
 		engine->engineState.mapPerCylinder[cylinderNumber] = std::clamp<float>(map, 0, 255);
@@ -134,18 +149,19 @@ void MapAverager::onSample(float map, uint8_t cylinderNumber) {
 	}
 
 	// TODO: this should be per-sensor, not one for all MAP sensors
-	averagedMapRunningBuffer[averagedMapBufIdx] = map;
+	averagedMapRunningBuffer[averagedMapBufIdx] = {map, sampleTime};
 	// increment circular running buffer index
 	averagedMapBufIdx = (averagedMapBufIdx + 1) % mapMinBufferLength;
 	// find min. value (only works for pressure values, not raw voltages!)
-	float minPressure = averagedMapRunningBuffer[0];
+	AveragedMapSample minSample = averagedMapRunningBuffer[0];
 	for (int i = 1; i < mapMinBufferLength; i++) {
-		if (averagedMapRunningBuffer[i] < minPressure) {
-			minPressure = averagedMapRunningBuffer[i];
+		if (averagedMapRunningBuffer[i].map < minSample.map) {
+			minSample = averagedMapRunningBuffer[i];
 		}
 	}
 
-	setValidValue(minPressure, getTimeNowNt());
+	m_sampleTime = minSample.time;
+	setValidValue(minSample.map, getTimeNowNt());
 }
 
 /**
@@ -174,7 +190,7 @@ static void applyMapMinBufferLength(int length) {
 	averagedMapBufIdx = 0;
 	// fill with maximum values
 	for (int i = 0; i < mapMinBufferLength; i++) {
-		averagedMapRunningBuffer[i] = FLT_MAX;
+		averagedMapRunningBuffer[i] = {FLT_MAX, 0};
 	}
 }
 

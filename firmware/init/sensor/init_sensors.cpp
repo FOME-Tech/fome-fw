@@ -53,11 +53,17 @@ void initFixedSensors() {
 	// Init CLI functionality for sensors (mocking)
 	initSensorCli();
 
-#if defined(HARDWARE_CI) && !defined(HW_PROTEUS)
-	chThdSleepMilliseconds(100);
+#if defined(HARDWARE_CI) && HAL_USE_ADC
+	// The main loop samples the ADC, but it hasn't started yet: do it here, for long enough to settle the filter
+	for (int i = 0; i < 50; i++) {
+		updateSlowAdc(getTimeNowNt());
+		chThdSleepMilliseconds(2);
+	}
 
-	if (Sensor::getOrZero(SensorType::BatteryVoltage) < 8) {
-		// Fake that we have battery voltage, some tests rely on it
+	float batteryVoltage = Sensor::getOrZero(SensorType::BatteryVoltage);
+	if (batteryVoltage < 8) {
+		// The rig runs on USB power. Fake that we have battery voltage, some tests rely on it
+		efiPrintf("HW CI: battery voltage reads %.2f, faking 10", batteryVoltage);
 		Sensor::setMockValue(SensorType::BatteryVoltage, 10);
 	}
 #endif
@@ -111,9 +117,15 @@ static void initSensorCli() {
 			return;
 		}
 
-		float value = atoff(valueStr);
+		auto value = atoff(valueStr);
 
-		Sensor::setMockValue(type, value);
+		if (!value) {
+			efiPrintf("Invalid sensor value specified: %s", valueStr);
+			failConsoleCommand();
+			return;
+		}
+
+		Sensor::setMockValue(type, value.Value);
 	});
 
 	addConsoleAction("reset_sensor_mocks", Sensor::resetAllMocks);

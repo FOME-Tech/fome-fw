@@ -14,6 +14,15 @@ void initBenchTest();
 
 bool isRunningBenchTest();
 
+// True while a bench test is driving this output, so its normal control must leave it alone
+bool isBenchTesting(const OutputPin& pin);
+
+// Stops the running test, turning its output off
+void cancelBenchTest();
+
+// Runs the requested test, if any, and returns once it's done. For the bench test thread.
+void runPendingBenchTest();
+
 void fanBench();
 void fan2Bench();
 void fuelPumpBench();

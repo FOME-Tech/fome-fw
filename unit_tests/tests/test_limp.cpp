@@ -592,4 +592,8 @@ TEST(limp, injectorDutyZeroSustainedDelay) {
 	updateWithRealisticTime(dut, rpm);
 	EXPECT_FALSE(dut.allowInjection());
 	EXPECT_EQ(ClearReason::InjectorDutyCycle, dut.allowInjection().reason);
+
+	// Zero duty with the engine stopped, so the cut doesn't carry over to the next start
+	updateWithRealisticTime(dut, 0);
+	EXPECT_NE(ClearReason::InjectorDutyCycle, dut.allowInjection().reason);
 }

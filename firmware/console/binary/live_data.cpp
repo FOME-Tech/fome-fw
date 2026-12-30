@@ -7,7 +7,6 @@
 #include "electronic_throttle_impl.h"
 #include "knock_controller_generated.h"
 #include "fuel_computer.h"
-#include "antilag_system_state_generated.h"
 #include "torque_reduction_state_generated.h"
 #include "torque_model.h"
 #include "traction_control.h"
@@ -33,15 +32,6 @@ const high_pressure_fuel_pump_s* getLiveData(size_t) {
 }
 
 template <>
-const launch_control_state_s* getLiveData(size_t) {
-#if EFI_LAUNCH_CONTROL
-	return &engine->launchController;
-#else
-	return nullptr;
-#endif
-}
-
-template <>
 const torque_reduction_state_s* getLiveData(size_t) {
 	return &engine->torqueReductionController;
 }
@@ -54,15 +44,6 @@ const traction_control_state_s* getLiveData(size_t) {
 template <>
 const torque_model_s* getLiveData(size_t) {
 	return &engine->module<TorqueModel>().unmock();
-}
-
-template <>
-const antilag_system_state_s* getLiveData(size_t) {
-#if EFI_ANTILAG_SYSTEM
-	return &engine->antilagController;
-#else
-	return nullptr;
-#endif
 }
 
 template <>
@@ -217,6 +198,11 @@ const ignition_state_s* getLiveData(size_t) {
 template <>
 const throttle_model_s* getLiveData(size_t) {
 	return &engine->module<ThrottleModel>().unmock();
+}
+
+template <>
+const map_prediction_s* getLiveData(size_t) {
+	return &engine->module<MapPredictor>().unmock();
 }
 
 template <>

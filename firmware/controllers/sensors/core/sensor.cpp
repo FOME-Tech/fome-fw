@@ -349,11 +349,12 @@ void Sensor::setInvalidMockValue(SensorType type) {
 /*static*/ efitick_t Sensor::s_stallEndNt = 0;
 
 /*static*/ void Sensor::inhibitTimeouts(bool inhibit) {
+	// These are 64 bits, two stores each: a reader that preempts us must not see half of one, or one without the other
+	chibios_rt::CriticalSectionLocker csl;
+
 	bool stalled = s_stallEndNt == stallOngoing;
 
 	if (inhibit && !stalled) {
-		// A reader between these two stores judges values from before the previous stall as of that one's start:
-		// a window of a couple of instructions, a stall ago
 		s_stallEndNt = stallOngoing;
 		s_stallStartNt = getTimeNowNt();
 	} else if (!inhibit && stalled) {

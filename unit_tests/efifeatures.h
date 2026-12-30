@@ -7,8 +7,6 @@
 
 #pragma once
 
-#define EFI_ANTILAG_SYSTEM TRUE
-
 #define EFI_TUNER_STUDIO TRUE
 
 #define EFI_EMULATE_POSITION_SENSORS TRUE
@@ -28,8 +26,6 @@
 #define EFI_KNOCK_SPECTRUM TRUE
 
 #define TRIGGER_SCOPE FALSE
-
-#define EFI_LAUNCH_CONTROL TRUE
 
 #define EFI_IDLE_CONTROL TRUE
 
@@ -52,6 +48,11 @@
 
 #define EFI_LUA TRUE
 
+// On a fake CAN driver, see chibios-mock/mock_can.h
+#define EFI_CAN_SUPPORT TRUE
+
 #define EFI_HPFP TRUE
 
 #define EFI_MAIN_RELAY_CONTROL TRUE
+
+#define EFI_MALFUNCTION_INDICATOR TRUE

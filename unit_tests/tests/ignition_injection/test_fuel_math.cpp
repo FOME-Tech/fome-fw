@@ -572,6 +572,28 @@ TEST(AirmassModes, SpeedDensityFailed) {
 	EXPECT_EQ(0, dut.getAirflow(3000, 100, false));
 }
 
+TEST(AirmassModes, SpeedDensityUsesMapEstimateOnlyWhenSensorFails) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	MockVp3d veTable;
+	StrictMock<MockVp3d> mapFallback;
+	SpeedDensityAirmass dut(&veTable, mapFallback);
+
+	EXPECT_CALL(veTable, getValue(_, _)).WillRepeatedly(Return(80.0f));
+	EXPECT_CALL(mapFallback, getValue(3000, 12)).WillRepeatedly(Return(75.0f));
+
+	engine->engineState.sd.tChargeK = 273.15f + 20;
+	Sensor::setMockValue(SensorType::Tps1, 12);
+
+	// Sensor works: its reading is used, even though the estimate is higher
+	Sensor::setMockValue(SensorType::Map, 40);
+	EXPECT_FLOAT_EQ(40, dut.getAirmass(3000, false).value_or(AirmassResult{}).EngineLoadPercent);
+
+	// Sensor failed: fall back to the estimate
+	Sensor::resetMockValue(SensorType::Map);
+	EXPECT_FLOAT_EQ(75, dut.getAirmass(3000, false).value_or(AirmassResult{}).EngineLoadPercent);
+}
+
 TEST(AirmassModes, VeOverride) {
 	StrictMock<MockVp3d> veTable;
 

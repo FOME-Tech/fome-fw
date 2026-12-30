@@ -22,7 +22,6 @@ static void setInjectorPins() {
 
 	engineConfiguration->clutchDownPin = Gpio::Unassigned;
 	engineConfiguration->clutchDownPinMode = PI_PULLDOWN;
-	engineConfiguration->launchActivationMode = CLUTCH_INPUT_LAUNCH;
 	engineConfiguration->malfunctionIndicatorPin = Gpio::Unassigned;
 }
 
@@ -142,7 +141,6 @@ void setBoardDefaultConfiguration() {
 
 	engineConfiguration->clutchDownPin = H144_IN_D_2;
 	engineConfiguration->clutchDownPinMode = PI_PULLDOWN;
-	engineConfiguration->launchActivationMode = CLUTCH_INPUT_LAUNCH;
 	// ?	engineConfiguration->malfunctionIndicatorPin = Gpio::G4; //1E - Check Engine Light
 	config->vrThreshold[0].pin = H144_OUT_PWM4;
 }

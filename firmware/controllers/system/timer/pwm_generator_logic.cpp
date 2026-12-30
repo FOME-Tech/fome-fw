@@ -229,7 +229,8 @@ efitick_t PwmConfig::togglePwmState() {
 	bool isVeryBehindSchedule = nextSwitchTimeNt < getTimeNowNt() - MS2NT(10);
 
 	safe.phaseIndex++;
-	if (isVeryBehindSchedule || safe.phaseIndex == multiChannelStateSequence->phaseCount || mode != PM_NORMAL) {
+	// Past the end, not only at it: the trigger stimulator's sequence can get shorter while it's being played
+	if (isVeryBehindSchedule || safe.phaseIndex >= multiChannelStateSequence->phaseCount || mode != PM_NORMAL) {
 		safe.phaseIndex = 0; // restart
 		safe.iteration++;
 
@@ -237,12 +238,6 @@ efitick_t PwmConfig::togglePwmState() {
 			forceCycleStart = true;
 		}
 	}
-#if EFI_UNIT_TEST
-	printf("PWM: nextSwitchTimeNt=%d phaseIndex=%d iteration=%d\r\n",
-		   nextSwitchTimeNt,
-		   safe.phaseIndex,
-		   safe.iteration);
-#endif /* EFI_UNIT_TEST */
 	return nextSwitchTimeNt;
 }
 
@@ -332,6 +327,8 @@ void startSimplePwm(SimplePwm* state, const char* msg, OutputPin* output, float 
 	state->outputPins[0] = output;
 
 	state->setFrequency(frequency);
+	// It may have been stopped before, and a stopped PWM ignores its duty
+	state->isStopRequested = false;
 	state->setSimplePwmDutyCycle(dutyCycle);
 	state->weComplexInit(&state->seq, nullptr, applyPinState);
 }
@@ -367,16 +364,6 @@ void startSimplePwmHard(
  * This method controls the actual hardware pins
  */
 void applyPinState(int stateIndex, PwmConfig* state) /* pwm_gen_callback */ {
-#if EFI_PROD_CODE
-	if (!engine->isPwmEnabled) {
-		for (int channelIndex = 0; channelIndex < state->multiChannelStateSequence->waveCount; channelIndex++) {
-			OutputPin* output = state->outputPins[channelIndex];
-			output->setValue(0);
-		}
-		return;
-	}
-#endif // EFI_PROD_CODE
-
 	efiAssertVoid(ObdCode::CUSTOM_ERR_6663, stateIndex < PWM_PHASE_MAX_COUNT, "invalid stateIndex");
 	efiAssertVoid(
 			ObdCode::CUSTOM_ERR_6664,

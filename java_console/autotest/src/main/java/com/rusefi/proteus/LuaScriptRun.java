@@ -1,4 +1,4 @@
-package com.rusefi.atlas;
+package com.rusefi.proteus;
 
 import com.rusefi.config.generated.Fields;
 import com.rusefi.core.MessagesCentral;
@@ -68,18 +68,6 @@ public class LuaScriptRun implements AutoCloseable {
                     throw new AssertionError("No verdict from the " + name + " script in " + timeoutSec + "s. Lua said: "
                             + luaMessages);
                 luaMessages.wait(left);
-            }
-        }
-    }
-
-    /**
-     * For a script that only drives the bus: fail on anything it reported as an error so far
-     */
-    public void assertNoErrors() {
-        synchronized (luaMessages) {
-            for (String message : luaMessages) {
-                if (isError(message))
-                    throw new AssertionError("Lua: " + message);
             }
         }
     }

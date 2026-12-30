@@ -1,13 +1,9 @@
 #pragma once
 
+// CAN frame types, for builds without a real CAN driver to define them: unit tests and the Windows simulator.
 // This corresponds to ChibiOS/os/hal/ports/STM32/LLD/CANv1/hal_can_lld.h
 
 typedef uint32_t canmbx_t;
-typedef int32_t can_msg_t;
-typedef int32_t can_sysinterval_t;
-
-#define CAN_MSG_OK (can_msg_t)0
-#define CAN_MSG_TIMEOUT (can_msg_t) - 1
 
 typedef struct {
 	struct {

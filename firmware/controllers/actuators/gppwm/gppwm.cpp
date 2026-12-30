@@ -87,6 +87,11 @@ void updateGppwm() {
 	static_assert(efi::size(channels) <= 8);
 
 	for (size_t i = 0; i < efi::size(channels); i++) {
+		if (!channels[i].isAttached() && isChannelWanted(i)) {
+			// In the middle of a burn (see stopGpPwm()): the output holds its state, so keep reporting that
+			continue;
+		}
+
 		auto result = channels[i].update();
 
 		engine->outputChannels.gppwmOutput[i] = result.Result;

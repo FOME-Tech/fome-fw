@@ -11,7 +11,7 @@
 #include "value_lookup.h"
 #include "can_filter.h"
 #include "lua_getchannel.h"
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 #include "can_msg_tx.h"
 #endif // EFI_CAN_SUPPORT
 #include "settings.h"
@@ -133,7 +133,7 @@ static uint32_t getArray(lua_State* l, int paramIndex, uint8_t* data, uint32_t s
 	return result;
 }
 
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 
 static CanBusIndex validateCanChannelAndConvertFromHumanIntoZeroIndex(lua_State* l) {
 	lua_Integer channel = luaL_checkinteger(l, 1);
@@ -203,7 +203,6 @@ AirmassModelBase& getLuaAirmassModel() {
 	return luaAirmass;
 }
 
-#if !EFI_UNIT_TEST
 static SimplePwm pwms[LUA_PWM_COUNT];
 
 struct P {
@@ -230,6 +229,8 @@ static int lua_startPwm(lua_State* l) {
 
 	// clamp to 1..1000 hz
 	freq = std::clamp<float>(freq, 1, 1000);
+	// clamp to 0..1
+	duty = std::clamp<float>(duty, 0, 1);
 
 	startSimplePwmExt(
 			&p.pwm, "lua", engineConfiguration->luaOutputPins[p.idx], &enginePins.luaOutputPins[p.idx], freq, duty);
@@ -268,6 +269,7 @@ static int lua_setPwmFreq(lua_State* l) {
 	return 0;
 }
 
+#if !EFI_UNIT_TEST
 static int lua_fan(lua_State* l) {
 	lua_pushboolean(l, enginePins.fanRelay.getLogicValue());
 	return 1;
@@ -509,7 +511,8 @@ struct LuaPid final {
 
 		float dt = m_lastUpdate.getElapsedSecondsAndReset(getTimeNowNt());
 
-		return m_pid.getOutput(target, input, dt);
+		// NaN in, NaN out, as with any other math in the script. Setters refuse to use it.
+		return m_pid.getOutput(target, input, dt).value_or(NAN);
 	}
 
 	void setOffset(float offset) {
@@ -662,8 +665,8 @@ void configureRusefiLuaHooks(lua_State* l) {
 	lua_register(l, "hasSensor", lua_hasSensor);
 	lua_register(l, "table3d", [](lua_State* l2) {
 		auto humanTableIdx = luaL_checkinteger(l2, 1);
-		auto x = luaL_checknumber(l2, 2);
-		auto y = luaL_checknumber(l2, 3);
+		auto x = luaL_checkFiniteNumber(l2, 2);
+		auto y = luaL_checkFiniteNumber(l2, 3);
 
 		// index table, compute table lookup
 		auto result = getscriptTable(humanTableIdx - HUMAN_OFFSET)->getValue(x, y);
@@ -675,7 +678,7 @@ void configureRusefiLuaHooks(lua_State* l) {
 	lua_register(l, "curve", [](lua_State* l2) {
 		// index starting from 1
 		auto humanCurveIdx = luaL_checkinteger(l2, 1);
-		auto x = luaL_checknumber(l2, 2);
+		auto x = luaL_checkFiniteNumber(l2, 2);
 
 		auto result = getCurveValue(humanCurveIdx - HUMAN_OFFSET, x);
 
@@ -686,13 +689,11 @@ void configureRusefiLuaHooks(lua_State* l) {
 	lua_register(l, "getPersistentValue", lua_getPersistentValue);
 	lua_register(l, "storePersistentValue", lua_storePersistentValue);
 
-#if EFI_LAUNCH_CONTROL
 	lua_register(l, "setSparkSkipRatio", [](lua_State* l2) {
 		auto targetSkipRatio = luaL_checkFiniteNumber(l2, 1);
 		engine->softSparkLimiter.setTargetSkipRatio(targetSkipRatio);
 		return 1;
 	});
-#endif // EFI_LAUNCH_CONTROL
 
 #if EFI_SHAFT_POSITION_INPUT && !EFI_UNIT_TEST
 	lua_register(l, "selfStimulateRPM", [](lua_State* l2) {
@@ -925,11 +926,11 @@ void configureRusefiLuaHooks(lua_State* l) {
 	});
 #endif // MODULE_GEAR_DETECT
 
-#if !EFI_UNIT_TEST
 	lua_register(l, "startPwm", lua_startPwm);
 	lua_register(l, "setPwmDuty", lua_setPwmDuty);
 	lua_register(l, "setPwmFreq", lua_setPwmFreq);
 
+#if !EFI_UNIT_TEST
 	lua_register(l, "getFan", lua_fan);
 	lua_register(l, "getDigital", lua_getDigital);
 	lua_register(l, "getAuxDigital", lua_getAuxDigital);
@@ -949,14 +950,12 @@ void configureRusefiLuaHooks(lua_State* l) {
 	});
 #endif // EFI_SHAFT_POSITION_INPUT
 
-#if EFI_CAN_SUPPORT
-	lua_register(l, "canRxAdd", lua_canRxAdd);
-	lua_register(l, "canRxAddMask", lua_canRxAddMask);
-#endif // EFI_CAN_SUPPORT
 #endif // not EFI_UNIT_TEST
 
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 	lua_register(l, "txCan", lua_txCan);
+	lua_register(l, "canRxAdd", lua_canRxAdd);
+	lua_register(l, "canRxAddMask", lua_canRxAddMask);
 #endif
 
 #ifdef MODULE_TRIP_ODO

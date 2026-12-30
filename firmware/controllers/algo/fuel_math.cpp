@@ -29,6 +29,7 @@
 #include "speed_density_airmass.h"
 #include "fuel_math.h"
 #include "fuel_computer.h"
+#include "map_predictor.h"
 #include "injector_model.h"
 #include "speed_density.h"
 #include "speed_density_base.h"
@@ -113,14 +114,6 @@ float getRunningFuel(float baseFuel) {
 
 	float correction = baroCorrection * iatCorrection * cltCorrection * postCrankingFuelCorrection;
 
-#if EFI_ANTILAG_SYSTEM
-	correction *= (1 + engine->antilagController.fuelALSCorrection / 100);
-#endif /* EFI_ANTILAG_SYSTEM */
-
-#if EFI_LAUNCH_CONTROL
-	correction *= engine->launchController.getFuelCoefficient();
-#endif
-
 	float runningFuel = baseFuel * correction;
 
 	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, !std::isnan(runningFuel), "NaN runningFuel", 0);
@@ -166,6 +159,9 @@ static float getBaseFuelMass(float rpm) {
 	// airmass modes - get airmass first, then convert to fuel
 	auto model = getAirmassModel(engineConfiguration->fuelAlgorithm);
 	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, model != nullptr, "Invalid airmass mode", 0.0f);
+
+	// Runs whatever the airmass mode is, using the speed density VE table
+	engine->module<MapPredictor>()->update(rpm, sdAirmass);
 
 	auto airmass = model->getAirmass(rpm, true).value_or(AirmassResult{});
 
@@ -263,6 +259,11 @@ float getInjectionModeDurationMultiplier(injection_mode_e mode) {
 }
 
 percent_t getInjectorDutyCycle(float rpm) {
+	if (rpm == 0) {
+		// Not turning, so there's no engine cycle to be a share of
+		return 0;
+	}
+
 	auto mode = getCurrentInjectionMode();
 	floatms_t totalInjectiorAmountPerCycle = engine->engineState.injectionDuration * getNumberOfInjections(mode);
 	floatms_t engineCycleDuration = getEngineCycleDuration(rpm);
@@ -270,6 +271,11 @@ percent_t getInjectorDutyCycle(float rpm) {
 }
 
 percent_t getInjectorDutyCycleStage2(float rpm) {
+	if (rpm == 0) {
+		// Not turning, so there's no engine cycle to be a share of
+		return 0;
+	}
+
 	auto mode = getCurrentInjectionMode();
 	floatms_t totalInjectiorAmountPerCycle = engine->engineState.injectionDurationStage2 * getNumberOfInjections(mode);
 	floatms_t engineCycleDuration = getEngineCycleDuration(rpm);
@@ -376,24 +382,6 @@ float getBaroCorrection() {
 		return correction;
 	} else {
 		return 1;
-	}
-}
-
-percent_t getFuelALSCorrection(float rpm) {
-#if EFI_ANTILAG_SYSTEM
-	if (engine->antilagController.isAntilagCondition) {
-		float throttleIntent = Sensor::getOrZero(SensorType::DriverThrottleIntent);
-		auto AlsFuelAdd = interpolate3d(
-				config->ALSFuelAdjustment,
-				config->alsFuelAdjustmentLoadBins,
-				throttleIntent,
-				config->alsFuelAdjustmentrpmBins,
-				rpm);
-		return AlsFuelAdd;
-	} else
-#endif /* EFI_ANTILAG_SYSTEM */
-	{
-		return 0;
 	}
 }
 

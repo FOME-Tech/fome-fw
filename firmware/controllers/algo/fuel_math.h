@@ -20,7 +20,6 @@ void initFuelMap();
 float getRunningFuel(float baseFuel);
 
 float getBaroCorrection();
-percent_t getFuelALSCorrection(float rpm);
 int getNumberOfInjections(injection_mode_e mode);
 angle_t getInjectionOffset(float rpm, float load);
 float getIatFuelCorrection();

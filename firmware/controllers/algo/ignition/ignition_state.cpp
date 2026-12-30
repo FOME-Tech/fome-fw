@@ -21,7 +21,6 @@
 #include "pch.h"
 
 #include "idle_thread.h"
-#include "launch_control.h"
 #include "gppwm_channel.h"
 
 #if EFI_ENGINE_CONTROL
@@ -44,19 +43,6 @@ static angle_t getRunningAdvance(float rpm, float engineLoad) {
 	// compute base ignition angle from main table
 	float advanceAngle =
 			interpolate3d(config->ignitionTable, config->ignitionLoadBins, engineLoad, config->ignitionRpmBins, rpm);
-
-#if EFI_ANTILAG_SYSTEM
-	if (engine->antilagController.isAntilagCondition) {
-		float throttleIntent = Sensor::getOrZero(SensorType::DriverThrottleIntent);
-		engine->antilagController.timingALSCorrection = interpolate3d(
-				config->ALSTimingRetardTable,
-				config->alsIgnRetardLoadBins,
-				throttleIntent,
-				config->alsIgnRetardrpmBins,
-				rpm);
-		advanceAngle += engine->antilagController.timingALSCorrection;
-	}
-#endif /* EFI_ANTILAG_SYSTEM */
 
 	// Add any adjustments if configured
 	for (size_t i = 0; i < efi::size(config->ignBlends); i++) {
@@ -86,20 +72,6 @@ static angle_t getRunningAdvance(float rpm, float engineLoad) {
 		}
 	}
 #endif
-
-#if EFI_LAUNCH_CONTROL
-	if (engine->launchController.isLaunchCondition && engineConfiguration->enableLaunchRetard) {
-		if (engineConfiguration->launchSmoothRetard) {
-			float launchAngle = engineConfiguration->launchTimingRetard;
-			int launchRpm = engineConfiguration->launchRpm;
-			int launchRpmWithTimingRange = launchRpm + engineConfiguration->launchTimingRpmRange;
-			// interpolate timing from rpm at launch triggered to full retard at launch launchRpm + launchTimingRpmRange
-			return interpolateClamped(launchRpm, advanceAngle, launchRpmWithTimingRange, launchAngle, rpm);
-		} else {
-			return engineConfiguration->launchTimingRetard;
-		}
-	}
-#endif /* EFI_LAUNCH_CONTROL */
 
 	return advanceAngle;
 }

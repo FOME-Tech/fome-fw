@@ -71,7 +71,6 @@ constexpr inline int djb2lowerCase(const char* str) {
 
 int efiPow10(int param);
 int indexOf(const char* string, char ch);
-float atoff(const char* string);
 int atoi(const char* string);
 
 #define UNUSED(x) (void)(x)
@@ -94,6 +93,10 @@ float limitRateOfChange(float newValue, float oldValue, float incrLimitPerSec, f
 }
 
 #include <bit>
+#include <rusefi/expected.h>
+
+// Parse a decimal number like -12.5. Unexpected if the whole string isn't a valid number.
+expected<float> atoff(const char* str);
 
 #define IS_NEGATIVE_ZERO(value) (__builtin_signbit(value) && value == 0)
 #define fixNegativeZero(value) (IS_NEGATIVE_ZERO(value) ? 0 : value)

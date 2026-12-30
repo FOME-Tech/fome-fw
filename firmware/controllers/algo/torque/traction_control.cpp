@@ -235,8 +235,12 @@ expected<float> TractionController::getTorqueLimit(float torqueRequested) {
 		m_slipPid.iTerm = axleDemand;
 	}
 
-	float rawAxle = m_slipPid.getOutput(targetSpeed, slipSpeed, dt);
-	float rawCeiling = std::clamp<float>(rawAxle, 0, axleDemand);
+	auto rawAxle = m_slipPid.getOutput(targetSpeed, slipSpeed, dt);
+	if (!rawAxle) {
+		return disarm();
+	}
+
+	float rawCeiling = std::clamp<float>(rawAxle.Value, 0, axleDemand);
 
 	// Rate-limit the cut depth (gap below the rail), not the absolute ceiling. Expressed relative to
 	// the rail, a moving rail (tip-in / upshift) produces no artificial motion, so the limit only

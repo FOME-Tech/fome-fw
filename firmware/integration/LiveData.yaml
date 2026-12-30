@@ -40,9 +40,6 @@ Usages:
     # constexpr: "___engine.module<InjectorModel>()"
     # isPtr: true
 
-  - name: launch_control_state
-    folder: controllers/algo
-
   - name: torque_reduction_state
     folder: controllers/algo/torque
     output_name: "Torque reduction"
@@ -55,10 +52,6 @@ Usages:
     folder: controllers/algo/torque
     prepend: integration/fome_config_shared.txt
     output_name: "Torque"
-
-  - name: antilag_system_state
-    folder: controllers/algo
-    prepend: integration/fome_config_shared.txt
 
   - name: boost_control
     folder: controllers/actuators
@@ -75,6 +68,11 @@ Usages:
     folder: controllers/modules/gear_detector
     prepend: integration/fome_config_shared.txt
     output_name: Gear
+
+  - name: map_prediction
+    folder: controllers/modules/map_prediction
+    prepend: integration/fome_config_shared.txt
+    output_name: "MAP prediction"
 
   - name: fan_control
     folder: controllers/modules/fan

@@ -12,4 +12,7 @@
 
 #if EFI_MALFUNCTION_INDICATOR
 void initMalfunctionIndicator();
+
+// Sets the light, or blinks out all stored fault codes before returning
+void updateMalfunctionIndicator();
 #endif /* EFI_MALFUNCTION_INDICATOR */

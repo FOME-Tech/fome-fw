@@ -4,9 +4,9 @@
  * Startup and configuration changes ("burn") run through the same ordered list of steps, so that a
  * setting written from TunerStudio takes effect the same way it would after a reboot with it.
  *
- * At startup each step's start() runs with isStartup set. On a burn, every step that can change has stop()
- * called, in reverse order, before any of them has start() called, in forward order: a pin released by one
- * step may be claimed by another. Order in the list is therefore dependency order.
+ * At startup each step's start() runs with isStartup set. On a burn, every step has stop() called, in reverse order,
+ * before any of them has start() called, in forward order: a pin released by one step may be claimed by another. Order
+ * in the list is therefore dependency order.
  *
  * Each step keeps its own record of what it applied, and compares the configuration with that: there's no
  * copy of the previous configuration to compare with.
@@ -22,14 +22,6 @@
 #include <cstddef>
 #include <cstdint>
 
-// When a step can apply a configuration change
-enum class ApplyWhen : uint8_t {
-	// As soon as it's burned
-	Immediately,
-	// Not reconfigurable at runtime. A change raises "reboot required" instead of taking effect.
-	RebootOnly,
-};
-
 // Which part of startup a step first starts in
 enum class BootPhase : uint8_t {
 	// initHardware(): before the consoles, Lua and engine control start
@@ -43,7 +35,6 @@ enum class BootPhase : uint8_t {
 struct ConfigStep {
 	const char* name;
 	BootPhase phase;
-	ApplyWhen when;
 
 	// Optional. Release whatever the new configuration (engineConfiguration) no longer wants, and nothing
 	// else: other threads keep using what stays. Never called at startup.
@@ -52,9 +43,6 @@ struct ConfigStep {
 	// Apply the current configuration. isStartup means start from scratch, forgetting anything an earlier
 	// start applied. Re-applying something that didn't change must not disturb it.
 	void (*start)(bool isStartup);
-
-	// RebootOnly steps: whether the current configuration differs from what the step started with
-	bool (*needsReboot)();
 };
 
 class ConfigSequence {
@@ -72,21 +60,7 @@ public:
 	void beginChange();
 	void finishChange();
 
-	// A RebootOnly step's configuration differs from what it started with
-	bool isRebootRequired() const {
-		return m_rebootRequired;
-	}
-
 private:
-	// Whether a burn stops and starts this step
-	static bool appliesChanges(const ConfigStep& step) {
-		return step.when == ApplyWhen::Immediately;
-	}
-
-	void updateRebootRequired();
-
 	const ConfigStep* const m_steps;
 	const size_t m_count;
-
-	bool m_rebootRequired = false;
 };

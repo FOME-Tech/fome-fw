@@ -25,6 +25,15 @@ void portSetHardwareSchedulerTimer(efitick_t nowNt, efitick_t setTimeNt) {
 
 	pwm_lld_enable_channel(&SCHEDULER_PWM_DEVICE, 0, setTimeNt);
 	pwmEnableChannelNotificationI(&SCHEDULER_PWM_DEVICE, 0);
+
+	// The compare only matches as the counter passes the target, so arming it too late means no interrupt until the
+	// counter wraps, minutes from now: no fuel, spark or PWM until then. The caller leaves a couple of microseconds of
+	// lead, but the CPU can stall for much longer than that: erasing flash holds every fetch from it, for up to a
+	// second on F7. If the target has gone by, raise the interrupt ourselves.
+	int32_t ticksLate = SCHEDULER_TIMER_DEVICE->CNT - static_cast<uint32_t>(setTimeNt);
+	if (ticksLate >= 0) {
+		SCHEDULER_TIMER_DEVICE->EGR = TIM_EGR_CC1G;
+	}
 }
 
 static void hwTimerCallback(PWMDriver*) {
@@ -48,9 +57,7 @@ static constexpr PWMConfig timerConfig = {
 				 {PWM_OUTPUT_DISABLED, nullptr},
 				 {PWM_OUTPUT_DISABLED, nullptr}},
 		.cr2 = 0,
-#if STM32_PWM_USE_ADVANCED || CH_HAL_MAJOR >= 9
 		.bdtr = 0,
-#endif
 		.dier = 0};
 
 void portInitMicrosecondTimer() {

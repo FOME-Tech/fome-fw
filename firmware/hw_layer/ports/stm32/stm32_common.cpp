@@ -39,7 +39,6 @@ static_assert(STM32_TIMCLK1 / CH_CFG_ST_FREQUENCY <= 65536, "TIM2 prescaler does
 
 #if EFI_PROD_CODE
 #include "mpu_util.h"
-#include "fome_hal_spi.h"
 #include "backup_ram.h"
 #endif /* EFI_PROD_CODE */
 
@@ -237,9 +236,7 @@ public:
 						 {PWM_OUTPUT_ACTIVE_HIGH, nullptr},
 						 {PWM_OUTPUT_ACTIVE_HIGH, nullptr}},
 				.cr2 = 0,
-#if STM32_PWM_USE_ADVANCED || CH_HAL_MAJOR >= 9
 				.bdtr = 0,
-#endif
 				.dier = 0};
 
 		// Start the timer running
@@ -488,7 +485,15 @@ void baseMCUInit() {
 	intFlashInitMpu();
 #endif
 
-	BOR_Set(BOR_Level_3); // Previously level 1, lets try level 3 and chceck if it helps with random flash corruptionq
+#if defined(STM32F4XX) && !defined(EFI_BOOTLOADER)
+	// Changing BOR rewrites the whole option byte block, and an interrupted rewrite can corrupt it.
+	// The F4 bootloader isn't updated with the firmware, and older ones set level 1 on every boot.
+	// Leave any level that's already set alone, so the two don't rewrite the option bytes every boot.
+	if (BOR_Get() == BOR_Level_None)
+#endif
+	{
+		BOR_Set(BOR_Level_3);
+	}
 }
 
 extern uint32_t __main_stack_base__;
@@ -684,7 +689,9 @@ void initSpiCs(SPIConfig* spiConfig, brain_pin_e csPin) {
 // fast mode is 80mhz/2 = 40MHz
 SPIConfig mmc_hs_spicfg = {
 		.circular = false,
-		SPI_CONFIG_NO_CALLBACKS,
+		.slave = false,
+		.data_cb = nullptr,
+		.error_cb = nullptr,
 		.ssport = nullptr,
 		.sspad = 0,
 		.cfg1 = 7 // 8 bits per byte
@@ -694,7 +701,9 @@ SPIConfig mmc_hs_spicfg = {
 // Slow mode is 80mhz/4 = 20MHz
 SPIConfig mmc_ls_spicfg = {
 		.circular = false,
-		SPI_CONFIG_NO_CALLBACKS,
+		.slave = false,
+		.data_cb = nullptr,
+		.error_cb = nullptr,
 		.ssport = nullptr,
 		.sspad = 0,
 		.cfg1 = 7 // 8 bits per byte
@@ -712,7 +721,9 @@ SPIConfig mmc_ls_spicfg = {
 // Fast mode is 54 or 27 MHz (technically out of spec, needs testing!)
 SPIConfig mmc_hs_spicfg = {
 		.circular = false,
-		SPI_CONFIG_NO_CALLBACKS,
+		.slave = false,
+		.data_cb = nullptr,
+		.error_cb = nullptr,
 		.ssport = nullptr,
 		.sspad = 0,
 		.cr1 = SPI_BaudRatePrescaler_2,
@@ -720,7 +731,9 @@ SPIConfig mmc_hs_spicfg = {
 
 SPIConfig mmc_ls_spicfg = {
 		.circular = false,
-		SPI_CONFIG_NO_CALLBACKS,
+		.slave = false,
+		.data_cb = nullptr,
+		.error_cb = nullptr,
 		.ssport = nullptr,
 		.sspad = 0,
 		.cr1 = SPI_BaudRatePrescaler_8,
@@ -747,14 +760,6 @@ static bool isValidCan2TxPin(brain_pin_e pin) {
 	return pin == Gpio::B6 || pin == Gpio::B13;
 }
 
-bool isValidCanTxPin(brain_pin_e pin) {
-	return isValidCan1TxPin(pin) || isValidCan2TxPin(pin);
-}
-
-bool isValidCanRxPin(brain_pin_e pin) {
-	return isValidCan1RxPin(pin) || isValidCan2RxPin(pin);
-}
-
 CANDriver* detectCanDevice(brain_pin_e pinRx, brain_pin_e pinTx) {
 	if (pinRx == Gpio::Unassigned && pinTx == Gpio::Unassigned) {
 		return nullptr;
@@ -774,6 +779,47 @@ CANDriver* detectCanDevice(brain_pin_e pinRx, brain_pin_e pinTx) {
 
 	firmwareError("invalid CAN pins tx %s and rx %s", hwPortname(pinTx), hwPortname(pinRx));
 	return nullptr;
+}
+
+void stopCanDevice(CANDriver* device) {
+	// Take it off the bus before canStop(), along with any frames it hasn't managed to send. At a bitrate that doesn't
+	// match the bus it never will, and ChibiOS on H7 waits for them.
+#ifdef STM32H7XX
+	auto can = device->fdcan;
+
+	can->ILE = 0;
+
+	can->CCCR |= FDCAN_CCCR_INIT;
+	// Has to cross to the CAN clock domain, usually done by the first look. Don't wait forever: without a clock it
+	// never happens.
+	for (int i = 0; i < 100 && !(can->CCCR & FDCAN_CCCR_INIT); i++) {
+		chThdSleepMilliseconds(1);
+	}
+
+	// Resets the TX and RX FIFOs
+	can->CCCR |= FDCAN_CCCR_CCE;
+#else
+	auto can = device->can;
+
+	can->IER = 0;
+
+	// Reset it to sleep mode, whatever it was doing. Asking it to stop instead waits for the frame it's sending or
+	// receiving, which never ends once the pins are disconnected, and then canStart() waits for that forever. This
+	// keeps the filters, which are in CAN1 for both buses.
+	can->MCR = CAN_MCR_RESET;
+#endif
+
+	canStop(device);
+
+#ifdef STM32H7XX
+	// Workaround for ChibiOS 21.11.5: all FDCANs share one clock, and stopping any of them turns it off, even if
+	// another one still runs. Turn it back on, for that one's sake and for stopping it. ChibiOS 21.11.6 only turns it
+	// off with the last one: remove this then.
+	{
+		chibios_rt::CriticalSectionLocker csl;
+		rccEnableFDCAN(true);
+	}
+#endif
 }
 
 #endif /* EFI_CAN_SUPPORT */

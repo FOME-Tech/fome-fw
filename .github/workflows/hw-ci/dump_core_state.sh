@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 
-# After a failed HW CI run: attach to the ECU over SWD without resetting it (the CI OpenOCD configs use
-# reset_config none), halt it, and print where it is and why. Tells a hung or faulted ECU (one that went silent on
-# USB) apart from a plain test failure, and points at the code.
+# After a failed HW CI run: attach to the ECU over SWD without resetting it, halt it, and print where it is and why.
+# Tells a hung or faulted ECU (one that went silent on USB) apart from a plain test failure, and points at the code.
 #
 # - halted already: "target halted due to breakpoint" is a fault handler's BKPT, since OpenOCD leaves
 #   DHCSR.C_DEBUGEN set after flashing (README.md, gotchas)
@@ -34,6 +33,15 @@ case "$OPENOCD_CFG" in
 	# Where it boots from: FLASH_BOOT_CURR's low half is BOOT_ADD0 >> 16 (0x0800 for the bootloader)
 	EXTRA=(-c "echo {FLASH_BOOT_CURR:}" -c "mdw 0x52002040")
 	;;
+*proteus_f7*)
+	# F76x: DTCM and SRAM1-2 (contiguous), backup SRAM
+	REGIONS="0x20000000 0x80000 0x40024000 0x1000"
+	# RCC_AHB1ENR BKPSRAMEN
+	CLOCKS=(-c "mmw 0x40023830 0x00040000 0")
+	BKPSRAM=0x40024000
+	# Where it boots from: FLASH_OPTCR1's low half is BOOT_ADD0 >> 14 (0x2000 for the bootloader)
+	EXTRA=(-c "echo {FLASH_OPTCR1:}" -c "mdw 0x40023C18")
+	;;
 *)
 	# F42x: SRAM1-3, CCM, backup SRAM
 	REGIONS="0x20000000 0x30000 0x10000000 0x10000 0x40024000 0x1000"
@@ -54,7 +62,8 @@ while [ $# -ge 2 ]; do
 done
 
 echo "=== ECU core state after the failure"
-openocd -f "$OPENOCD_CFG" -c "gdb_port disabled" -c "tcl_port disabled" -c "telnet_port disabled" \
+# Override the config's reset_config: Proteus F7's connects with reset held, which would lose the state we're after
+openocd -f "$OPENOCD_CFG" -c "reset_config none separate connect_deassert_srst" -c "gdb_port disabled" -c "tcl_port disabled" -c "telnet_port disabled" \
 	-c init \
 	-c "halt 1000" \
 	-c "reg pc" -c "reg lr" -c "reg sp" -c "reg msp" -c "reg psp" -c "reg xPSR" \

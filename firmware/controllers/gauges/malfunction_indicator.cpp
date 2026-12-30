@@ -30,6 +30,7 @@
 #if EFI_MALFUNCTION_INDICATOR
 #include "malfunction_central.h"
 #include "malfunction_indicator.h"
+#include "bench_test.h"
 
 #include "periodic_thread_controller.h"
 
@@ -39,11 +40,18 @@
 #define GAP_BETWEEN_DIGITS_MS 1000
 #define GAP_BETWEEN_CODES_MS 5000
 
+static void setLight(bool on) {
+	// Let the bench test blink the light
+	if (!isBenchTesting(enginePins.checkEnginePin)) {
+		enginePins.checkEnginePin.setValue(on);
+	}
+}
+
 static void blink_digit(int digit) {
 	for (int i = 0; i < digit; i++) {
-		enginePins.checkEnginePin.setValue(1);
+		setLight(true);
 		chThdSleepMilliseconds(BLINK_HALF_PERIOD);
-		enginePins.checkEnginePin.setValue(0);
+		setLight(false);
 		chThdSleepMilliseconds(BLINK_HALF_PERIOD);
 	}
 
@@ -75,6 +83,21 @@ static void displayErrorCode(ObdCode code) {
 	}
 }
 
+void updateMalfunctionIndicator() {
+	static error_codes_set_s localErrorCopy;
+	getErrorCodes(&localErrorCopy);
+
+	if (localErrorCopy.count) {
+		for (int i = 0; i < localErrorCopy.count; i++) {
+			chThdSleepMilliseconds(GAP_BETWEEN_CODES_MS);
+			displayErrorCode(localErrorCopy.error_codes[i]);
+		}
+	} else {
+		// Turn on the CEL while the engine is stopped
+		setLight(!engine->rpmCalculator.isRunning());
+	}
+}
+
 class MILController : public PeriodicController<UTILITY_THREAD_STACK_SIZE> {
 public:
 	MILController()
@@ -83,23 +106,12 @@ public:
 private:
 	void OnStarted() override {
 		// Always do a 3 second blink on boot
-		enginePins.checkEnginePin.setValue(1);
+		setLight(true);
 		chThdSleepMilliseconds(3000);
 	}
 
 	void PeriodicTask(efitick_t) override {
-		static error_codes_set_s localErrorCopy;
-		getErrorCodes(&localErrorCopy);
-
-		if (localErrorCopy.count) {
-			for (int i = 0; i < localErrorCopy.count; i++) {
-				chThdSleepMilliseconds(GAP_BETWEEN_CODES_MS);
-				displayErrorCode(localErrorCopy.error_codes[i]);
-			}
-		} else {
-			// Turn on the CEL while the engine is stopped
-			enginePins.checkEnginePin.setValue(!engine->rpmCalculator.isRunning());
-		}
+		updateMalfunctionIndicator();
 	}
 };
 

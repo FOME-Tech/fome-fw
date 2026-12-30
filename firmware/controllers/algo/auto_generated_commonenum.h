@@ -200,15 +200,6 @@ constexpr inline const char* getAir_pressure_sensor_type_e(air_pressure_sensor_t
 	}
 	return "unknown";
 }
-constexpr inline const char* getAntiLagActivationMode_e(antiLagActivationMode_e value) {
-	switch (value) {
-		case ALWAYS_ON_ANTILAG:
-			return "ALWAYS_ON_ANTILAG";
-		case SWITCH_INPUT_ANTILAG:
-			return "SWITCH_INPUT_ANTILAG";
-	}
-	return "unknown";
-}
 constexpr inline const char* getBoostType_e(boostType_e value) {
 	switch (value) {
 		case CLOSED_LOOP:
@@ -596,17 +587,6 @@ constexpr inline const char* getInjector_pressure_type_e(injector_pressure_type_
 			return "IPT_High";
 		case IPT_Low:
 			return "IPT_Low";
-	}
-	return "unknown";
-}
-constexpr inline const char* getLaunchActivationMode_e(launchActivationMode_e value) {
-	switch (value) {
-		case ALWAYS_ACTIVE_LAUNCH:
-			return "ALWAYS_ACTIVE_LAUNCH";
-		case CLUTCH_INPUT_LAUNCH:
-			return "CLUTCH_INPUT_LAUNCH";
-		case SWITCH_INPUT_LAUNCH:
-			return "SWITCH_INPUT_LAUNCH";
 	}
 	return "unknown";
 }

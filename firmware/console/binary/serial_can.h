@@ -12,17 +12,6 @@
 #include "can_listener.h"
 #include "can_msg_tx.h"
 
-#if EFI_PROD_CODE | EFI_SIMULATOR
-#define can_msg_t msg_t
-#define can_sysinterval_t sysinterval_t
-#define CAN_MSG_OK MSG_OK
-#define CAN_MSG_TIMEOUT MSG_TIMEOUT
-#else
-#include "can_mocks.h"
-#endif /* EFI_UNIT_TEST */
-
-#define CAN_TIME_IMMEDIATE ((can_sysinterval_t)0)
-
 // most efficient sizes are 6 + x * 7 that way whole buffer is transmitted as (x+1) full packets
 #define CAN_FIFO_BUF_SIZE 76
 #define CAN_FIFO_FRAME_SIZE 8
@@ -55,8 +44,8 @@ public:
 // We need an abstraction layer for unit-testing
 class ICanStreamer {
 public:
-	virtual can_msg_t transmit(canmbx_t mailbox, const CanTxMessage* ctfp, can_sysinterval_t timeout) = 0;
-	virtual can_msg_t receive(canmbx_t mailbox, CANRxFrame* crfp, can_sysinterval_t timeout) = 0;
+	virtual msg_t transmit(canmbx_t mailbox, const CanTxMessage* ctfp, sysinterval_t timeout) = 0;
+	virtual msg_t receive(canmbx_t mailbox, CANRxFrame* crfp, sysinterval_t timeout) = 0;
 };
 
 class CanStreamerState {
@@ -79,16 +68,16 @@ public:
 	CanStreamerState(ICanStreamer* s)
 		: streamer(s) {}
 
-	int sendFrame(const IsoTpFrameHeader& header, const uint8_t* data, int num, can_sysinterval_t timeout);
-	int receiveFrame(CANRxFrame* rxmsg, uint8_t* buf, int num, can_sysinterval_t timeout);
+	int sendFrame(const IsoTpFrameHeader& header, const uint8_t* data, int num, sysinterval_t timeout);
+	int receiveFrame(CANRxFrame* rxmsg, uint8_t* buf, int num, sysinterval_t timeout);
 	int getDataFromFifo(uint8_t* rxbuf, size_t& numBytes);
 	// returns the number of bytes sent
-	int sendDataTimeout(const uint8_t* txbuf, int numBytes, can_sysinterval_t timeout);
+	int sendDataTimeout(const uint8_t* txbuf, int numBytes, sysinterval_t timeout);
 
 	// streaming support for TS I/O (see tunerstudio_io.cpp)
-	can_msg_t streamAddToTxTimeout(size_t* np, const uint8_t* txbuf, can_sysinterval_t timeout);
-	can_msg_t streamFlushTx(can_sysinterval_t timeout);
-	can_msg_t streamReceiveTimeout(size_t* np, uint8_t* rxbuf, can_sysinterval_t timeout);
+	msg_t streamAddToTxTimeout(size_t* np, const uint8_t* txbuf, sysinterval_t timeout);
+	msg_t streamFlushTx(sysinterval_t timeout);
+	msg_t streamReceiveTimeout(size_t* np, uint8_t* rxbuf, sysinterval_t timeout);
 };
 
 class CanTsListener : public CanListener {
@@ -106,13 +95,13 @@ protected:
 	fifo_buffer_sync<CANRxFrame, CAN_FIFO_FRAME_SIZE> rxFifo;
 };
 
-#if HAL_USE_CAN
+#if EFI_CAN_SUPPORT
 class CanStreamer : public ICanStreamer {
 public:
 	void init();
 
-	virtual can_msg_t transmit(canmbx_t mailbox, const CanTxMessage* ctfp, can_sysinterval_t timeout) override;
-	virtual can_msg_t receive(canmbx_t mailbox, CANRxFrame* crfp, can_sysinterval_t timeout) override;
+	virtual msg_t transmit(canmbx_t mailbox, const CanTxMessage* ctfp, sysinterval_t timeout) override;
+	virtual msg_t receive(canmbx_t mailbox, CANRxFrame* crfp, sysinterval_t timeout) override;
 };
 
 void canStreamInit();
@@ -122,4 +111,4 @@ msg_t canStreamAddToTxTimeout(size_t* np, const uint8_t* txbuf, sysinterval_t ti
 msg_t canStreamFlushTx(sysinterval_t timeout);
 
 msg_t canStreamReceiveTimeout(size_t* np, uint8_t* rxbuf, sysinterval_t timeout);
-#endif /* HAL_USE_CAN */
+#endif /* EFI_CAN_SUPPORT */

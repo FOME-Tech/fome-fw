@@ -60,14 +60,10 @@ BaseBlockDevice* initializeMmcBlockDevice() {
 	}
 
 	// We think we have everything for the card, let's try to mount it!
-#ifdef MMC_BUFFER_SIZE
-	// ChibiOS 21.11 wants a buffer for commands and responses. Those are polled, not DMA (see fome_hal_spi.c), so it
+	// ChibiOS wants a buffer for commands and responses. Those are polled, not DMA (see fome_hal_spi.c), so it
 	// can be in any RAM.
 	static uint8_t mmcBuffer[MMC_BUFFER_SIZE];
 	mmcObjectInit(&MMCD1, mmcBuffer);
-#else
-	mmcObjectInit(&MMCD1);
-#endif
 	mmcStart(&MMCD1, &mmccfg);
 
 	// Performs the initialization procedure on the inserted card.
@@ -93,9 +89,7 @@ void stopMmcBlockDevice() {
 #ifdef EFI_SDC_DEVICE
 static const SDCConfig sdcConfig = {
 		.bus_width = SDC_MODE_4BIT,
-#if CH_HAL_MAJOR >= 9
 		.slowdown = 0,
-#endif
 };
 
 BaseBlockDevice* initializeMmcBlockDevice() {
@@ -107,8 +101,8 @@ BaseBlockDevice* initializeMmcBlockDevice() {
 		return reinterpret_cast<BaseBlockDevice*>(&EFI_SDC_DEVICE);
 	}
 
-#if defined(STM32H7XX) && CH_HAL_MAJOR >= 9
-	// ChibiOS 21.11 puts the driver's buffer in .nocache, which is SRAM3 on H7. SDMMC1's DMA can't reach that, only AXI
+#ifdef STM32H7XX
+	// ChibiOS puts the driver's buffer in .nocache, which is SRAM3 on H7. SDMMC1's DMA can't reach that, only AXI
 	// SRAM, so it couldn't even connect to a card.
 #ifdef EFI_BOOTLOADER
 	// Normal RAM is OK here: it's AXI SRAM, and the bootloader doesn't enable the cache

@@ -36,6 +36,16 @@ jobs:
             ecu-serial: "41003D000451383037343335"
             erase-sectors: 0 0 11
 
+          - build-target: proteus_f7
+            runs-on: hw-ci-proteus-f7
+            test-suite: com.rusefi.HwCiF7Proteus
+            folder: config/boards/proteus
+            openocd-script: ../.github/workflows/openocd_ci_proteus_f7.cfg
+            ecu-serial: "2D0017000851313531383134"
+            erase-sectors: 0 0 last
+            # Boot from the bootloader: as for Atlas, a bootloader update can die part way on F7 too
+            pre-flash: '-c boot_from_bootloader'
+
     runs-on: ${{matrix.runs-on}}
 
     steps:

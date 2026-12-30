@@ -14,17 +14,47 @@
 #include "can.h"
 
 #if EFI_CAN_SUPPORT
-/*static*/ CANDriver* CanTxMessage::s_devices[2] = {nullptr, nullptr};
+struct TxBus {
+	CANDriver* device = nullptr;
+	// Being restarted by a burn
+	bool paused = false;
+};
 
-/*static*/ void CanTxMessage::setDevice(CANDriver* device1, CANDriver* device2) {
-	s_devices[0] = device1;
-	s_devices[1] = device2;
+static TxBus txBuses[2];
+
+/*static*/ void CanTxMessage::setDevice(CanBusIndex bus, CANDriver* device) {
+	chibios_rt::CriticalSectionLocker csl;
+	txBuses[static_cast<size_t>(bus)] = {device, false};
+}
+
+/*static*/ void CanTxMessage::pauseBus(CanBusIndex bus) {
+	chibios_rt::CriticalSectionLocker csl;
+	txBuses[static_cast<size_t>(bus)].paused = true;
+}
+
+// Like canTransmitTimeout(), but looks at the bus again after every wait, without letting go of the lock in between: a
+// burn may have stopped the device, or moved this bus to another one, in the meantime.
+static msg_t transmit(const TxBus& bus, const CANTxFrame& frame) {
+	chibios_rt::CriticalSectionLocker csl;
+
+	while (bus.device && !bus.paused) {
+		if (!canTryTransmitI(bus.device, CAN_ANY_MAILBOX, &frame)) {
+			return MSG_OK;
+		}
+
+		msg_t msg = osalThreadEnqueueTimeoutS(&bus.device->txqueue, TIME_MS2I(10));
+		if (msg != MSG_OK) {
+			return msg;
+		}
+	}
+
+	return MSG_RESET;
 }
 #endif // EFI_CAN_SUPPORT
 
 CanTxMessage::CanTxMessage(uint32_t eid, uint8_t dlc, CanBusIndex bus, bool isExtended)
 	: m_busIndex(bus) {
-#if HAL_USE_CAN || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 #ifndef STM32H7XX
 	// ST bxCAN device
 	m_frame.IDE = isExtended ? CAN_IDE_EXT : CAN_IDE_STD;
@@ -44,15 +74,15 @@ CanTxMessage::CanTxMessage(uint32_t eid, uint8_t dlc, CanBusIndex bus, bool isEx
 	setDlc(dlc);
 
 	setArrayValues(m_frame.data8, 0);
-#endif // HAL_USE_CAN || EFI_UNIT_TEST
+#endif // EFI_CAN_SUPPORT
 }
 
 #if EFI_CAN_SUPPORT
 CanTxMessage::~CanTxMessage() {
 	size_t busIndex = static_cast<size_t>(m_busIndex);
-	auto device = s_devices[busIndex];
+	const auto& bus = txBuses[busIndex];
 
-	if (!device) {
+	if (!bus.device) {
 		warning(ObdCode::CUSTOM_ERR_CAN_CONFIGURATION, "Send: CAN configuration issue %d", busIndex);
 		return;
 	}
@@ -61,7 +91,7 @@ CanTxMessage::~CanTxMessage() {
 		return;
 	}
 
-	if (engineConfiguration->verboseCan) {
+	if (isCanBusVerbose(m_busIndex)) {
 #ifndef STM32H7XX
 		int id = (unsigned int)((m_frame.IDE == CAN_IDE_EXT) ? CAN_EID(m_frame) : CAN_SID(m_frame));
 #else
@@ -85,7 +115,7 @@ CanTxMessage::~CanTxMessage() {
 	}
 
 	// safe to block since each bus has its own TX thread
-	msg_t msg = canTransmit(device, CAN_ANY_MAILBOX, &m_frame, TIME_MS2I(10));
+	msg_t msg = transmit(bus, m_frame);
 #if EFI_TUNER_STUDIO
 	if (msg == MSG_OK) {
 		engine->outputChannels.canWriteOk++;
@@ -96,7 +126,7 @@ CanTxMessage::~CanTxMessage() {
 }
 #endif /* EFI_CAN_SUPPORT */
 
-#if HAL_USE_CAN || EFI_UNIT_TEST
+#if EFI_CAN_SUPPORT
 void CanTxMessage::setDlc(uint8_t dlc) {
 	m_frame.DLC = dlc;
 }
@@ -114,30 +144,4 @@ uint8_t& CanTxMessage::operator[](size_t index) {
 	return m_frame.data8[index];
 }
 
-#endif // HAL_USE_CAN
-
-#if EFI_UNIT_TEST
-
-static ICanTransmitMock* mockCan;
-
-CanTxMessage::~CanTxMessage() {
-	if (mockCan) {
-		mockCan->onTx(
-				m_frame.SID,
-				m_frame.DLC,
-				m_frame.data8[0],
-				m_frame.data8[1],
-				m_frame.data8[2],
-				m_frame.data8[3],
-				m_frame.data8[4],
-				m_frame.data8[5],
-				m_frame.data8[6],
-				m_frame.data8[7]);
-	}
-}
-
-void setCanTxMockHandler(ICanTransmitMock* mock) {
-	mockCan = mock;
-}
-
-#endif // EFI_UNIT_TEST
+#endif // EFI_CAN_SUPPORT

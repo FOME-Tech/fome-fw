@@ -40,6 +40,14 @@ void updateWidebandAliveTimers() {
 #endif
 }
 
+static bool useCanWidebands() {
+#if EFI_CAN_SUPPORT
+	return engineConfiguration->widebandMode != WidebandMode::Analog;
+#else
+	return false;
+#endif
+}
+
 static void initLambdaSensor(FunctionalSensor& sensor, adc_channel_e channel) {
 	if (!isAdcChannelValid(channel)) {
 		return;
@@ -52,7 +60,7 @@ static void initLambdaSensor(FunctionalSensor& sensor, adc_channel_e channel) {
 void initLambda() {
 
 #if EFI_CAN_SUPPORT
-	if (engineConfiguration->widebandMode != WidebandMode::Analog) {
+	if (useCanWidebands()) {
 		if (!engineConfiguration->canWriteEnabled || !engineConfiguration->canReadEnabled) {
 			firmwareError("CAN read and write are required to use CAN wideband.");
 			return;
@@ -80,6 +88,18 @@ void initLambda() {
 }
 
 void deinitLambda() {
-	AdcSubscription::UnsubscribeSensor(lambdaSensor, engineConfiguration->afr.hwChannel);
-	AdcSubscription::UnsubscribeSensor(lambdaSensor2, engineConfiguration->afr.hwChannel2);
+	// The analog and CAN widebands register as the same sensors, so whichever isn't used any more has to let go of them
+	bool useCan = useCanWidebands();
+
+	AdcSubscription::UnsubscribeSensor(lambdaSensor, useCan ? EFI_ADC_NONE : engineConfiguration->afr.hwChannel);
+	AdcSubscription::UnsubscribeSensor(lambdaSensor2, useCan ? EFI_ADC_NONE : engineConfiguration->afr.hwChannel2);
+
+#if EFI_CAN_SUPPORT
+	if (!useCan) {
+		// They stay CAN listeners, but ignore every frame while the type is analog
+		for (auto& wideband : canWidebands) {
+			wideband.unregister();
+		}
+	}
+#endif
 }

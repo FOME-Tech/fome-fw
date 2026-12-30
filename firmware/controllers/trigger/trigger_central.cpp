@@ -703,7 +703,8 @@ void TriggerCentral::handleShaftSignal(TriggerEvent signal, efitick_t timestamp)
 		nextToothIndex = (nextToothIndex + 1) % engineCycleEventCount;
 		nextPhase = {getTriggerCentral()->triggerFormDetails.eventAngles[nextToothIndex]};
 		wrapAngle(nextPhase.angle, "nextEnginePhase", ObdCode::CUSTOM_ERR_6555);
-	} while (nextPhase == currentTrgPhase);
+		// With only one tooth per engine cycle, the next one is this one again, a whole cycle later
+	} while (nextPhase == currentTrgPhase && nextToothIndex != triggerIndexForListeners);
 
 	expectedNextPhase = nextPhase;
 

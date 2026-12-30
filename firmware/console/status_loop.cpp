@@ -436,10 +436,6 @@ static void updateFlags() {
 	// todo: eliminate state copy logic by giving DfcoController it's owm xxx.txt and leveraging LiveData
 	engine->outputChannels.dfcoActive = engine->module<DfcoController>()->cutFuel();
 
-#if EFI_LAUNCH_CONTROL
-	engine->outputChannels.launchTriggered = engine->launchController.isLaunchCondition;
-#endif
-
 #if EFI_PROD_CODE
 	engine->outputChannels.isTriggerError = isTriggerErrorNow();
 #endif // EFI_PROD_CODE

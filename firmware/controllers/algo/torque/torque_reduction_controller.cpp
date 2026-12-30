@@ -48,9 +48,7 @@ angle_t TorqueReductionController::update() {
 	retardApplied = out.retardDeg;
 	cutFraction = 100 * out.cutFraction; // logs in percent
 
-#if EFI_LAUNCH_CONTROL
 	engine->torqueReductionSparkLimiter.setTargetSkipRatio(out.cutFraction);
-#endif // EFI_LAUNCH_CONTROL
 
 	return out.retardDeg;
 }

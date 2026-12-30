@@ -12,7 +12,6 @@
 #include "speed_density.h"
 #include "fuel_math.h"
 #include "closed_loop_fuel.h"
-#include "launch_control.h"
 #include "injector_model.h"
 #include "tunerstudio.h"
 #include "gitversion.h"
@@ -203,14 +202,6 @@ void EngineState::periodicFastCallback() {
 			rpm);
 
 	multispark.count = getMultiSparkCount(rpm);
-
-#if EFI_LAUNCH_CONTROL
-	engine->launchController.update();
-#endif // EFI_LAUNCH_CONTROL
-
-#if EFI_ANTILAG_SYSTEM
-	engine->antilagController.update();
-#endif // EFI_ANTILAG_SYSTEM
 #endif // EFI_ENGINE_CONTROL
 }
 

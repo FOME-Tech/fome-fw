@@ -137,14 +137,9 @@ void logMsg(const char* format, ...) {
 }
 
 #if HAL_USE_CAN
-static bool didInitCan = false;
-CANDriver* detectCanDevice(brain_pin_e pinRx, brain_pin_e pinTx) {
-	if (didInitCan) {
-		return nullptr;
-	}
-
-	didInitCan = true;
-	return &CAND1;
+CANDriver* detectCanDevice(brain_pin_e /*pinRx*/, brain_pin_e /*pinTx*/) {
+	// There's one device and no pins: it goes to whichever bus starts first, which is the primary one
+	return CAND1.state == CAN_STOP ? &CAND1 : nullptr;
 }
 #endif // HAL_USE_CAN
 

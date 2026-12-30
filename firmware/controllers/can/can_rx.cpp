@@ -60,6 +60,35 @@ bool acceptCanRx(int /*sid*/) {
 #include "can_vss.h"
 #include "rusefi_wideband.h"
 
+struct CanListenerTailSentinel : public CanListener {
+	CanListenerTailSentinel()
+		: CanListener(0) {}
+
+	bool acceptFrame(CanBusIndex, const CANRxFrame&) const override {
+		return false;
+	}
+
+	void decodeFrame(const CANRxFrame&, efitick_t) override {
+		// nothing to do
+	}
+};
+
+static CanListenerTailSentinel tailSentinel;
+CanListener* canListeners_head = &tailSentinel;
+
+void registerCanListener(CanListener& listener) {
+	// If the listener already has a next, it's already registered
+	if (!listener.hasNext()) {
+		listener.setNext(canListeners_head);
+		canListeners_head = &listener;
+	}
+}
+
+void registerCanSensor(CanSensorBase& sensor) {
+	registerCanListener(sensor);
+	sensor.Register();
+}
+
 /**
  * this build-in CAN sniffer is very basic but that's our CAN sniffer
  */
@@ -90,21 +119,6 @@ static void printPacket(CanBusIndex busIndex, const CANRxFrame& rx) {
 			rx.data8[6],
 			rx.data8[7]);
 }
-struct CanListenerTailSentinel : public CanListener {
-	CanListenerTailSentinel()
-		: CanListener(0) {}
-
-	bool acceptFrame(CanBusIndex, const CANRxFrame&) const override {
-		return false;
-	}
-
-	void decodeFrame(const CANRxFrame&, efitick_t) override {
-		// nothing to do
-	}
-};
-
-static CanListenerTailSentinel tailSentinel;
-CanListener* canListeners_head = &tailSentinel;
 
 static void serviceCanSubscribers(CanBusIndex busIndex, const CANRxFrame& frame, efitick_t nowNt) {
 	CanListener* current = canListeners_head;
@@ -112,19 +126,6 @@ static void serviceCanSubscribers(CanBusIndex busIndex, const CANRxFrame& frame,
 	while (current) {
 		current = current->processFrame(busIndex, frame, nowNt);
 	}
-}
-
-void registerCanListener(CanListener& listener) {
-	// If the listener already has a next, it's already registered
-	if (!listener.hasNext()) {
-		listener.setNext(canListeners_head);
-		canListeners_head = &listener;
-	}
-}
-
-void registerCanSensor(CanSensorBase& sensor) {
-	registerCanListener(sensor);
-	sensor.Register();
 }
 
 static StoredValueSensor canEgts[8] = {
@@ -138,19 +139,14 @@ static StoredValueSensor canEgts[8] = {
 		{SensorType::EGT8, MS2NT(500)},
 };
 
-static bool didRegisterCanEgt = false;
-
 static void processEgtCan(CanBusIndex busIndex, const CANRxFrame& frame) {
 	if (!engineConfiguration->ecumasterEgtToCan) {
 		return;
 	}
 
-	if (!didRegisterCanEgt) {
-		didRegisterCanEgt = true;
-
-		for (auto& egt : canEgts) {
-			egt.Register();
-		}
+	// Does nothing if they already are
+	for (auto& egt : canEgts) {
+		egt.Register();
 	}
 
 	size_t offset = 0;
@@ -187,10 +183,19 @@ static void processCanInputPins(CanBusIndex busIndex, const CANRxFrame& frame) {
 	}
 }
 
+bool isCanBusVerbose(CanBusIndex busIndex) {
+	switch (busIndex) {
+		case CanBusIndex::Bus0:
+			return engineConfiguration->verboseCan;
+		case CanBusIndex::Bus1:
+			return engineConfiguration->verboseCan2;
+		default:
+			return false;
+	}
+}
+
 void processCanRxMessage(CanBusIndex busIndex, const CANRxFrame& frame, efitick_t nowNt) {
-	if (engineConfiguration->verboseCan && busIndex == CanBusIndex::Bus0) {
-		printPacket(busIndex, frame);
-	} else if (engineConfiguration->verboseCan2 && busIndex == CanBusIndex::Bus1) {
+	if (isCanBusVerbose(busIndex)) {
 		printPacket(busIndex, frame);
 	}
 

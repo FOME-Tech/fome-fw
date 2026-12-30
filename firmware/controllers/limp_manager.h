@@ -13,7 +13,7 @@ enum class ClearReason : uint8_t {
 	OilPressure = 6,
 	StopRequested = 7,
 	EtbProblem = 8,
-	LaunchCut = 9,
+	// 9 unused
 	InjectorDutyCycle = 10,
 	FloodClear = 11,
 	EnginePhase = 12,

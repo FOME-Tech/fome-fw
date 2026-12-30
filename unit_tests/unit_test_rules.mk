@@ -20,6 +20,11 @@ ifeq ($(SANITIZE),)
 	SANITIZE = yes
 endif
 
+# Not optimized by default, for the sake of debugging
+ifeq ($(OPT_LEVEL),)
+	OPT_LEVEL = -O0
+endif
+
 IS_MAC = no
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
@@ -30,7 +35,7 @@ endif
 ifeq ($(USE_OPT),)
 # -O2 is needed for mingw, without it there is a linking issue to isnanf?!?!
   #USE_OPT = $(RFLAGS) -O2 -fgnu89-inline -ggdb -fomit-frame-pointer -falign-functions=16 -std=gnu99 -Werror-implicit-function-declaration -Werror -Wno-error=pointer-sign -Wno-error=unused-function -Wno-error=unused-variable -Wno-error=sign-compare -Wno-error=unused-parameter -Wno-error=missing-field-initializers
-  USE_OPT = -c -Wall -O0 -ggdb -g
+  USE_OPT = -c -Wall $(OPT_LEVEL) -ggdb -g
   USE_OPT += -Werror=missing-field-initializers
 endif
 

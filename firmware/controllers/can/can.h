@@ -7,13 +7,11 @@
 
 #pragma once
 
-#if EFI_UNIT_TEST || !EFI_CAN_SUPPORT
-#include "can_mocks.h"
-#endif // EFI_PROD_CODE
-
-#if !EFI_UNIT_TEST
 #include "hal.h"
-#endif // EFI_UNIT_TEST
+
+#if !EFI_CAN_SUPPORT
+#include "can_mocks.h"
+#endif // EFI_CAN_SUPPORT
 
 #include "periodic_thread_controller.h"
 
@@ -47,6 +45,9 @@ enum class CanBusIndex : int {
 };
 
 #if EFI_CAN_SUPPORT
+// True if messages sent and received on this bus should be printed to the console
+bool isCanBusVerbose(CanBusIndex busIndex);
+
 void processCanRxMessage(CanBusIndex busIndex, const CANRxFrame& msg, efitick_t nowNt);
 #endif // EFI_CAN_SUPPORT
 
@@ -58,8 +59,14 @@ public:
 	CanWrite(CanBusIndex bus);
 	void PeriodicTask(efitick_t nowNt) override;
 
+	// Whether to send anything: the bus runs, and writing is enabled
+	void setEnabled(bool enabled) {
+		m_enabled = enabled;
+	}
+
 private:
 	const CanBusIndex m_bus;
+	volatile bool m_enabled = false;
 	uint16_t m_cycleCount = 0;
 };
 

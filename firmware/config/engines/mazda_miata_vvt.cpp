@@ -333,6 +333,8 @@ static void setCommonMazdaNB() {
 	// second harmonic (aka double) is usually quieter background noise
 	engineConfiguration->knockBandCustom = 13.8;
 
+	// Tuned with the basic wall wetting model
+	engineConfiguration->complexWallModel = false;
 	engineConfiguration->wwaeTau = 0.1;
 
 	miataNA_setCltIdleCorrBins();
@@ -751,6 +753,13 @@ void setHellenNB1() {
 	setMazdaMiataEngineNB1Defaults();
 
 	engineConfiguration->injector.flow = 256;
+}
+
+void setHellenNB1_36() {
+	setHellenNB1();
+
+	engineConfiguration->trigger.type = trigger_type_e::TT_TOOTHED_WHEEL_36_1;
+	engineConfiguration->globalTriggerAngleOffset = 76;
 }
 
 void setMiataNB2_Hellen72() {

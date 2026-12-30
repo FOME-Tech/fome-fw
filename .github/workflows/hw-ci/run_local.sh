@@ -6,7 +6,7 @@
 #
 # Usage: .github/workflows/hw-ci/run_local.sh <board> [options] [-- TestClass[#method] ...]
 #
-# Boards: atlas, proteus_f4, f407-discovery
+# Boards: atlas, proteus_f4, proteus_f7, f407-discovery
 #
 # Options:
 #   --no-build      don't rebuild the firmware, flash what's in firmware/deliver
@@ -38,6 +38,8 @@ cd "$ROOT"
 BOARD=${1:-}
 shift || true
 
+RESET_CONFIG="none separate"
+
 case "$BOARD" in
 	atlas)
 		FOLDER=config/boards/atlas
@@ -53,6 +55,15 @@ case "$BOARD" in
 		SUITE=com.rusefi.HwCiF4Proteus
 		OPENOCD_TARGET=target/stm32f4x.cfg
 		ERASE_SECTORS="0 0 11"
+		;;
+	proteus_f7)
+		FOLDER=config/boards/proteus
+		TARGET=proteus_f7
+		SUITE=com.rusefi.HwCiF7Proteus
+		OPENOCD_TARGET=target/stm32f7x.cfg
+		# See openocd_ci_proteus_f7.cfg
+		RESET_CONFIG="srst_only srst_nogate connect_assert_srst"
+		ERASE_SECTORS="0 0 last"
 		;;
 	f407-discovery)
 		FOLDER=config/boards/f407-discovery
@@ -146,7 +157,7 @@ openocd_run() {
 		-c "transport select hla_swd" \
 		-c "set WORKAREASIZE 0x20000" \
 		-f "$OPENOCD_TARGET" \
-		-c "reset_config none separate" \
+		-c "reset_config $RESET_CONFIG" \
 		-c init -c targets -c "reset halt" \
 		"$@" \
 		-c "reset run" -c shutdown
@@ -156,7 +167,7 @@ swd_reset() {
 	openocd -f interface/stlink.cfg \
 		-c "transport select hla_swd" \
 		-f "$OPENOCD_TARGET" \
-		-c "reset_config none separate" \
+		-c "reset_config $RESET_CONFIG" \
 		-c init -c "reset run" -c shutdown
 }
 

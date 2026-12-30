@@ -5,6 +5,8 @@
 
 #include "pch.h"
 
+#include "config_steps.h"
+
 // Changing only the firing order must rebuild the cylinder layout: count, and each cylinder's angle
 TEST(ConfigChange, FiringOrderRebuildsCylinders) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
@@ -94,6 +96,32 @@ TEST(ConfigChange, ConfiguredPwmFollowsWanted) {
 	dut.stopIfUnwanted(false);
 	EXPECT_FALSE(dut.isRunning());
 	EXPECT_FALSE(pin.getLogicValue());
+}
+
+// Started again after a stop, it starts at the duty it's given, not at whatever it was doing when it stopped
+TEST(ConfigChange, ConfiguredPwmRestartsAtItsStartingDuty) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setTimeNowUs(1'000'000);
+
+	OutputPin pin;
+	SimplePwm pwm("test");
+	ConfiguredPwm dut(pwm);
+
+	dut.startIfWanted(true, "test", &pin, 100, 0);
+	pwm.setSimplePwmDutyCycle(1);
+	EXPECT_TRUE(pin.getLogicValue());
+
+	dut.stopIfUnwanted(false);
+	EXPECT_FALSE(pin.getLogicValue());
+
+	dut.startIfWanted(true, "test", &pin, 100, 0);
+	EXPECT_FALSE(pin.getLogicValue());
+
+	eth.moveTimeForwardAndInvokeEventsUs(50'000);
+	EXPECT_FALSE(pin.getLogicValue());
+
+	dut.stopIfUnwanted(false);
+	eth.engine.scheduler.clear();
 }
 
 TEST(ConfigChange, ConfiguredPwmRefusedFrequencyIsNotRunning) {
@@ -194,6 +222,38 @@ TEST(ConfigChange, GppwmPinRemoved) {
 	EXPECT_EQ(0, engine->outputChannels.gppwmOutput[0]);
 }
 
+// The main loop can update GPPWM in the middle of a burn, while the channels are detached: the output holds its state,
+// and so does what's logged
+TEST(ConfigChange, GppwmUpdatedDuringBurn) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& pin = enginePins.gppwmPins[0];
+
+	setUpGppwmChannel(engineConfiguration->gppwm[0], Gpio::G1, 0);
+	incrementGlobalConfigurationVersion();
+	updateGppwm();
+	ASSERT_EQ(100, engine->outputChannels.gppwmOutput[0]);
+
+	configStepsBeginChange();
+	updateGppwm();
+	EXPECT_TRUE(pin.getLogicValue());
+	EXPECT_EQ(100, engine->outputChannels.gppwmOutput[0]);
+	configStepsFinishChange();
+}
+
+// Startup stopped short (validateConfig() rejected the tune): a burn is only saved, and says that it needs a restart
+TEST(ConfigChange, BurnAfterFailedStartupNeedsReboot) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(engine->outputChannels.rebootRequired);
+
+	configStepsReset();
+	setUpGppwmChannel(engineConfiguration->gppwm[0], Gpio::G1, 0);
+	incrementGlobalConfigurationVersion();
+	EXPECT_TRUE(engine->outputChannels.rebootRequired);
+	EXPECT_FALSE(enginePins.gppwmPins[0].isInitialized());
+}
+
 // Switching a channel from PWM to on-off (frequency 0) drives the pin directly
 TEST(ConfigChange, GppwmPwmToOnOff) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
@@ -211,6 +271,25 @@ TEST(ConfigChange, GppwmPwmToOnOff) {
 	updateGppwm();
 
 	EXPECT_TRUE(pin.getLogicValue());
+}
+
+// No gears any more: the detected gear isn't neutral, it doesn't exist
+TEST(ConfigChange, GearsRemoved) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	for (int i = 0; i < 5; i++) {
+		engineConfiguration->gearRatio[i] = 5 - i;
+	}
+	engineConfiguration->totalGearsCount = 5;
+	incrementGlobalConfigurationVersion();
+	EXPECT_TRUE(Sensor::hasSensor(SensorType::DetectedGear));
+
+	engineConfiguration->totalGearsCount = 0;
+	incrementGlobalConfigurationVersion();
+	EXPECT_FALSE(Sensor::hasSensor(SensorType::DetectedGear));
+
+	engineConfiguration->totalGearsCount = 5;
+	incrementGlobalConfigurationVersion();
+	EXPECT_TRUE(Sensor::hasSensor(SensorType::DetectedGear));
 }
 
 // Boost control enabled at boot without a pin did nothing: assigning the pin by burn must start it
@@ -338,15 +417,13 @@ static const char* pinOwner(brain_pin_e pin) {
 }
 
 // Switch inputs only change hands when their pin or mode changes. A burn that left them alone used to release and
-// re-claim brake and launch every time; the antilag button was never released at all.
+// re-claim the brake switch every time.
 TEST(ConfigChange, SwitchInputsFollowPins) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE, [](engine_configuration_s* cfg) {
 		cfg->brakePedalPin = Gpio::G7;
-		cfg->ALSActivatePin = Gpio::G8;
 		cfg->clutchUpPin = Gpio::G9;
 	});
 	EXPECT_STREQ("brake pedal switch", pinOwner(Gpio::G7));
-	EXPECT_STREQ("Antilag Button", pinOwner(Gpio::G8));
 	EXPECT_STREQ("clutch up switch", pinOwner(Gpio::G9));
 
 	// Unrelated burn: still held, and no "pin already used" from claiming it again
@@ -357,14 +434,11 @@ TEST(ConfigChange, SwitchInputsFollowPins) {
 
 	// Moved: the old pins are free for something else
 	engineConfiguration->brakePedalPin = Gpio::G10;
-	engineConfiguration->ALSActivatePin = Gpio::G11;
 	engineConfiguration->clutchUpPin = Gpio::G12;
 	incrementGlobalConfigurationVersion();
 	EXPECT_EQ(nullptr, pinOwner(Gpio::G7));
-	EXPECT_EQ(nullptr, pinOwner(Gpio::G8));
 	EXPECT_EQ(nullptr, pinOwner(Gpio::G9));
 	EXPECT_STREQ("brake pedal switch", pinOwner(Gpio::G10));
-	EXPECT_STREQ("Antilag Button", pinOwner(Gpio::G11));
 	EXPECT_STREQ("clutch up switch", pinOwner(Gpio::G12));
 
 	// Mode only: set up again on the same pin
@@ -381,11 +455,9 @@ TEST(ConfigChange, SwitchInputsFollowPins) {
 	EXPECT_STREQ("clutch down switch", pinOwner(Gpio::G10));
 
 	engineConfiguration->clutchDownPin = Gpio::Unassigned;
-	engineConfiguration->ALSActivatePin = Gpio::Unassigned;
 	engineConfiguration->clutchUpPin = Gpio::Unassigned;
 	incrementGlobalConfigurationVersion();
 	EXPECT_EQ(nullptr, pinOwner(Gpio::G10));
-	EXPECT_EQ(nullptr, pinOwner(Gpio::G11));
 	EXPECT_EQ(nullptr, pinOwner(Gpio::G12));
 }
 

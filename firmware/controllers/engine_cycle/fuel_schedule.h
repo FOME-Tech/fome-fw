@@ -102,3 +102,6 @@ public:
 };
 
 FuelSchedule* getFuelSchedule();
+
+// How far before the angle set by the injection phase table the injector opens, for the current phasing mode
+float getInjectionAngleCorrection(float fuelMs, float oneDegreeUs);

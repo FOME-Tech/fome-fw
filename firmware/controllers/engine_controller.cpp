@@ -41,7 +41,6 @@
 #include "vvt.h"
 #include "boost_control.h"
 #include "fan_control.h"
-#include "launch_control.h"
 #include "gppwm.h"
 #include "gitversion.h"
 #include "start_stop.h"
@@ -294,10 +293,6 @@ void commonInitEngineController() {
 	initElectronicThrottle();
 #endif /* EFI_ELECTRONIC_THROTTLE_BODY */
 
-#if EFI_LAUNCH_CONTROL
-	initLaunchControl();
-#endif
-
 	engine->rpmCalculator.Register();
 
 	// Module configuration hooks and the like, now that the controllers are set up (config_steps.cpp)
@@ -421,16 +416,6 @@ bool validateConfig() {
 			ensureArrayIsAscending("Boost closed loop Y axis", config->boostClosedLoopYAxisBins);
 		}
 	}
-
-#if EFI_ANTILAG_SYSTEM
-	// ALS
-	if (engineConfiguration->antiLagEnabled) {
-		ensureArrayIsAscendingOrDefault("ign ALS TPS", config->alsIgnRetardLoadBins);
-		ensureArrayIsAscendingOrDefault("ign ALS RPM", config->alsIgnRetardrpmBins);
-		ensureArrayIsAscendingOrDefault("fuel ALS TPS", config->alsFuelAdjustmentLoadBins);
-		ensureArrayIsAscendingOrDefault("fuel ALS RPM", config->alsFuelAdjustmentrpmBins);
-	}
-#endif // EFI_ANTILAG_SYSTEM
 
 	// ETB
 	ensureArrayIsAscending("Pedal map pedal", config->pedalToTpsPedalBins);

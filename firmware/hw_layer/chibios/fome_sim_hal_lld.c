@@ -11,16 +11,12 @@
 
 #include "hal.h"
 
-// FOME's patched ChibiOS makes this check itself: leave it to the one below
-#define check_can_isr() false
-
 #if defined(_WIN32)
 #include "hal/ports/simulator/win32/hal_lld.c"
 #else
 #include "hal/ports/simulator/posix/hal_lld.c"
 #endif
 
-#undef check_can_isr
 #undef _sim_check_for_interrupts
 
 void _sim_check_for_interrupts(void);

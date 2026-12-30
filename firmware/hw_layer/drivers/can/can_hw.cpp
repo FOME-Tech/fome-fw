@@ -22,30 +22,33 @@
 #include "string.h"
 #include "mpu_util.h"
 
-static bool isCanEnabled = false;
-
 class CanRead final : protected ThreadController<768> {
 public:
 	CanRead(CanBusIndex index)
 		: ThreadController("CAN RX", PRIO_CAN_RX)
 		, m_index(index) {}
 
-	void tryStart(CANDriver* device) {
-		m_device = device;
+	// Receive from this device from now on, or from nothing (nullptr). On return the thread no longer uses the previous
+	// device, though it may still be waiting on it until canStop() wakes it.
+	void setDevice(CANDriver* device) {
+		{
+			chibios_rt::CriticalSectionLocker csl;
+			m_device = device;
+
+			if (device) {
+				chThdResumeS(&m_waitingForDevice, MSG_OK);
+			}
+		}
 
 		if (device) {
+			// Does nothing if it already runs
 			ThreadController::startThread();
 		}
 	}
 
 	void ThreadTask() override {
 		while (true) {
-			// Block until we get a message
-			msg_t result = canReceiveTimeout(m_device, CAN_ANY_MAILBOX, &m_buffer, TIME_INFINITE);
-
-			if (result != MSG_OK) {
-				continue;
-			}
+			receive();
 
 			// Process the message
 			engine->outputChannels.canReadCounter++;
@@ -55,9 +58,27 @@ public:
 	}
 
 private:
+	// Block until we get a message
+	void receive() {
+		// Like canReceiveTimeout(), but looks at m_device again after every wait, without letting go of the lock in
+		// between: a burn may have stopped the device, or moved this bus to another one, in the meantime.
+		chibios_rt::CriticalSectionLocker csl;
+
+		while (true) {
+			if (!m_device) {
+				chThdSuspendS(&m_waitingForDevice);
+			} else if (!canTryReceiveI(m_device, CAN_ANY_MAILBOX, &m_buffer)) {
+				return;
+			} else {
+				osalThreadEnqueueTimeoutS(&m_device->rxqueue, TIME_INFINITE);
+			}
+		}
+	}
+
 	const CanBusIndex m_index;
 	CANRxFrame m_buffer;
-	CANDriver* m_device;
+	CANDriver* m_device = nullptr;
+	thread_reference_t m_waitingForDevice = nullptr;
 };
 
 CCM_OPTIONAL static CanRead canRead1(CanBusIndex::Bus0);
@@ -66,8 +87,8 @@ CCM_OPTIONAL static CanWrite canWrite0(CanBusIndex::Bus0);
 CCM_OPTIONAL static CanWrite canWrite1(CanBusIndex::Bus1);
 
 static void canInfo() {
-	if (!isCanEnabled) {
-		efiPrintf("CAN is not enabled, please enable & restart");
+	if (!getIsCanEnabled()) {
+		efiPrintf("CAN is not enabled");
 		return;
 	}
 
@@ -102,158 +123,146 @@ void setCanType(int type) {
 	canInfo();
 }
 
-static void startCanPins() {
-	// Validate pins
-	if (!isValidCanTxPin(engineConfiguration->canTxPin)) {
-		if (!isBrainPinValid(engineConfiguration->canTxPin)) {
-			return;
-		}
-
-		firmwareError(ObdCode::CUSTOM_OBD_70, "invalid CAN TX %s", hwPortname(engineConfiguration->canTxPin));
-		return;
-	}
-
-	if (!isValidCanRxPin(engineConfiguration->canRxPin)) {
-		if (!isBrainPinValid(engineConfiguration->canRxPin)) {
-			return;
-		}
-
-		firmwareError(ObdCode::CUSTOM_OBD_70, "invalid CAN RX %s", hwPortname(engineConfiguration->canRxPin));
-		return;
-	}
-
-#if EFI_PROD_CODE
-	efiSetPadMode("CAN TX", engineConfiguration->canTxPin, PAL_MODE_ALTERNATE(EFI_CAN_TX_AF));
-	efiSetPadMode("CAN RX", engineConfiguration->canRxPin, PAL_MODE_ALTERNATE(EFI_CAN_RX_AF));
-
-	efiSetPadMode("CAN2 TX", engineConfiguration->can2TxPin, PAL_MODE_ALTERNATE(EFI_CAN_TX_AF));
-	efiSetPadMode("CAN2 RX", engineConfiguration->can2RxPin, PAL_MODE_ALTERNATE(EFI_CAN_RX_AF));
-#endif // EFI_PROD_CODE
-}
-
-// One CAN peripheral's settings, as far as starting it goes
-struct CanBusStartedConfig {
+// What one bus is started with
+struct CanBusConfig {
 	Gpio txPin;
 	Gpio rxPin;
 	can_baudrate_e baudRate;
-
-	// detectCanDevice() needs both pins to pick a peripheral
-	bool isUsed() const {
-		return isBrainPinValid(txPin) && isBrainPinValid(rxPin);
-	}
-
-	bool startsDifferently(const CanBusStartedConfig& other) const {
-		// Unused before and after: its baud rate doesn't matter
-		if (!isUsed() && !other.isUsed()) {
-			return false;
-		}
-
-		return txPin != other.txPin || rxPin != other.rxPin || baudRate != other.baudRate;
-	}
-};
-
-// What the CAN peripherals and threads were started with, see canNeedsReboot()
-struct CanStartedConfig {
 	bool readEnabled;
 	bool writeEnabled;
-	CanBusStartedConfig bus1;
-	CanBusStartedConfig bus2;
 
-	static CanStartedConfig current() {
+	bool operator==(const CanBusConfig&) const = default;
+
+	// As configured now
+	static CanBusConfig current(CanBusIndex index) {
+		bool isBus0 = index == CanBusIndex::Bus0;
+
 		return {
+				isBus0 ? engineConfiguration->canTxPin : engineConfiguration->can2TxPin,
+				isBus0 ? engineConfiguration->canRxPin : engineConfiguration->can2RxPin,
+				isBus0 ? engineConfiguration->canBaudRate : engineConfiguration->can2BaudRate,
 				engineConfiguration->canReadEnabled,
 				engineConfiguration->canWriteEnabled,
-				{engineConfiguration->canTxPin, engineConfiguration->canRxPin, engineConfiguration->canBaudRate},
-				{engineConfiguration->can2TxPin, engineConfiguration->can2RxPin, engineConfiguration->can2BaudRate},
 		};
-	}
-
-	bool isEnabled() const {
-		return readEnabled || writeEnabled;
-	}
-
-	bool startsDifferently(const CanStartedConfig& other) const {
-		// Off before and after: nothing was started, so the rest doesn't matter
-		if (!isEnabled() && !other.isEnabled()) {
-			return false;
-		}
-
-		return readEnabled != other.readEnabled || writeEnabled != other.writeEnabled ||
-			   bus1.startsDifferently(other.bus1) || bus2.startsDifferently(other.bus2);
 	}
 };
 
-static CanStartedConfig canStartedConfig;
+// One CAN bus: the peripheral, its pins and its threads. The threads are never stopped, they just have nothing to do
+// while their bus is stopped.
+class CanBus {
+public:
+	CanBus(CanBusIndex index, CanRead& read, CanWrite& write)
+		: m_index(index)
+		, m_read(read)
+		, m_write(write) {}
 
-bool canNeedsReboot() {
-	return canStartedConfig.startsDifferently(CanStartedConfig::current());
+	bool isRunning() const {
+		return m_device != nullptr;
+	}
+
+	void stopIfChanged() {
+		if (!isRunning() || m_config == CanBusConfig::current(m_index)) {
+			return;
+		}
+
+		// Nobody uses the device after this
+		m_write.setEnabled(false);
+		m_read.setDevice(nullptr);
+		CanTxMessage::pauseBus(m_index);
+
+		stopCanDevice(m_device);
+		m_device = nullptr;
+
+#ifdef EFI_CAN_TX_AF
+		efiSetPadUnused(m_config.txPin);
+		efiSetPadUnused(m_config.rxPin);
+#endif // EFI_CAN_TX_AF
+	}
+
+	void startIfStopped(const CanBus& otherBus) {
+		if (isRunning()) {
+			// Nothing about it changed
+			return;
+		}
+
+		m_config = CanBusConfig::current(m_index);
+		m_device = startDevice(otherBus);
+
+		// Even without a device: then sending on this bus is a configuration problem, and says so
+		CanTxMessage::setDevice(m_index, m_device);
+
+		if (!m_device) {
+			return;
+		}
+
+		if (m_config.writeEnabled) {
+			m_write.setEnabled(true);
+			// Does nothing if it already runs
+			m_write.startThread();
+		}
+
+		if (m_config.readEnabled) {
+			m_read.setDevice(m_device);
+		}
+	}
+
+private:
+	CANDriver* startDevice(const CanBus& otherBus) const {
+		if (!m_config.readEnabled && !m_config.writeEnabled) {
+			// No CAN features enabled
+			return nullptr;
+		}
+
+		// Determine the physical CAN peripheral based on selected pins. Raises an error itself if they're invalid.
+		auto device = detectCanDevice(m_config.rxPin, m_config.txPin);
+		if (!device) {
+			return nullptr;
+		}
+
+		if (device == otherBus.m_device) {
+			firmwareError("CAN pins must be set to different devices");
+			return nullptr;
+		}
+
+		canStart(device, findCanConfig(m_config.baudRate));
+
+#ifdef EFI_CAN_TX_AF
+		bool isBus0 = m_index == CanBusIndex::Bus0;
+		efiSetPadMode(isBus0 ? "CAN TX" : "CAN2 TX", m_config.txPin, PAL_MODE_ALTERNATE(EFI_CAN_TX_AF));
+		efiSetPadMode(isBus0 ? "CAN RX" : "CAN2 RX", m_config.rxPin, PAL_MODE_ALTERNATE(EFI_CAN_RX_AF));
+#endif // EFI_CAN_TX_AF
+
+		return device;
+	}
+
+	const CanBusIndex m_index;
+	CanRead& m_read;
+	CanWrite& m_write;
+
+	// What it runs with, if it does
+	CANDriver* m_device = nullptr;
+	CanBusConfig m_config = {};
+};
+
+static CanBus canBus0(CanBusIndex::Bus0, canRead1, canWrite0);
+static CanBus canBus1(CanBusIndex::Bus1, canRead2, canWrite1);
+
+void stopCan() {
+	canBus0.stopIfChanged();
+	canBus1.stopIfChanged();
 }
 
-void startCan(bool /*isStartup*/) {
-	canStartedConfig = CanStartedConfig::current();
-
-	addConsoleAction("caninfo", canInfo);
-
-	isCanEnabled = false;
-
-	// No CAN features enabled, nothing more to do.
-	if (!engineConfiguration->canWriteEnabled && !engineConfiguration->canReadEnabled) {
-		return;
+void startCan(bool isStartup) {
+	if (isStartup) {
+		addConsoleAction("caninfo", canInfo);
 	}
 
-	// Determine physical CAN peripherals based on selected pins
-	auto device1 = detectCanDevice(engineConfiguration->canRxPin, engineConfiguration->canTxPin);
-	auto device2 = detectCanDevice(engineConfiguration->can2RxPin, engineConfiguration->can2TxPin);
-
-	// If both devices are null, a firmware error was already thrown by detectCanDevice, but we shouldn't continue
-	if (!device1 && !device2) {
-		return;
-	}
-
-	// Devices can't be the same!
-	if (device1 == device2) {
-		firmwareError("CAN pins must be set to different devices");
-		return;
-	}
-
-	// Generate configs based on baud rate
-	auto config1 = findCanConfig(engineConfiguration->canBaudRate);
-	auto config2 = findCanConfig(engineConfiguration->can2BaudRate);
-
-	// Initialize peripherals
-	if (device1) {
-		canStart(device1, config1);
-	}
-
-	if (device2) {
-		canStart(device2, config2);
-	}
-
-	// Plumb CAN devices to tx system
-	CanTxMessage::setDevice(device1, device2);
-
-	// fire up threads, as necessary
-	if (engineConfiguration->canWriteEnabled) {
-		if (device1) {
-			canWrite0.startThread();
-		}
-		if (device2) {
-			canWrite1.startThread();
-		}
-	}
-
-	if (engineConfiguration->canReadEnabled) {
-		canRead1.tryStart(device1);
-		canRead2.tryStart(device2);
-	}
-
-	isCanEnabled = true;
-
-	startCanPins();
+	canBus0.startIfStopped(canBus1);
+	canBus1.startIfStopped(canBus0);
 }
 
 bool getIsCanEnabled() {
-	return isCanEnabled;
+	return canBus0.isRunning() || canBus1.isRunning();
 }
 
 #endif /* EFI_CAN_SUPPORT */

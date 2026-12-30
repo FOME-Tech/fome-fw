@@ -1,27 +1,21 @@
 #pragma once
 #include "rusefi_types.h"
-struct launch_control_state_s {
-	// Launch control: combinedConditions
+struct map_prediction_s {
+	// Active
 	// offset 0 bit 0
-	bool combinedConditions : 1 {};
-	// Launch control: launchActivatePinState
+	bool mapPredictionActive : 1 {};
 	// offset 0 bit 1
-	bool launchActivatePinState : 1 {};
-	// Launch control: isLaunchCondition
+	bool unusedBit_0_1 : 1 {};
 	// offset 0 bit 2
-	bool isLaunchCondition : 1 {};
-	// Launch control: activateSwitchCondition
+	bool unusedBit_0_2 : 1 {};
 	// offset 0 bit 3
-	bool activateSwitchCondition : 1 {};
-	// Launch control: rpmCondition
+	bool unusedBit_0_3 : 1 {};
 	// offset 0 bit 4
-	bool rpmCondition : 1 {};
-	// Launch control: speedCondition
+	bool unusedBit_0_4 : 1 {};
 	// offset 0 bit 5
-	bool speedCondition : 1 {};
-	// Launch control: tpsCondition
+	bool unusedBit_0_5 : 1 {};
 	// offset 0 bit 6
-	bool tpsCondition : 1 {};
+	bool unusedBit_0_6 : 1 {};
 	// offset 0 bit 7
 	bool unusedBit_0_7 : 1 {};
 	// offset 0 bit 8
@@ -72,11 +66,32 @@ struct launch_control_state_s {
 	bool unusedBit_0_30 : 1 {};
 	// offset 0 bit 31
 	bool unusedBit_0_31 : 1 {};
-	// Launch control: Retard threshold RPM
+	// Predicted MAP
+	// kPa
 	// offset 4
-	uint16_t retardThresholdRpm = (uint16_t)0;
+	scaled_channel<uint16_t, 30, 1> predictedMap = (uint16_t)0;
+	// Model MAP
+	// kPa
 	// offset 6
-	uint8_t alignmentFill_at_6[2];
+	scaled_channel<uint16_t, 30, 1> modelMap = (uint16_t)0;
+	// Error
+	// kPa
+	// offset 8
+	scaled_channel<int16_t, 30, 1> mapPredictionError = (int16_t)0;
+	// Look ahead
+	// deg
+	// offset 10
+	uint16_t mapPredictionLookAhead = (uint16_t)0;
+	// MAP reading age
+	// ms
+	// offset 12
+	scaled_channel<uint16_t, 100, 1> mapReadingAge = (uint16_t)0;
+	// offset 14
+	uint8_t alignmentFill_at_14[2];
 };
-static_assert(sizeof(launch_control_state_s) == 8);
-static_assert(offsetof(launch_control_state_s, retardThresholdRpm) == 4);
+static_assert(sizeof(map_prediction_s) == 16);
+static_assert(offsetof(map_prediction_s, predictedMap) == 4);
+static_assert(offsetof(map_prediction_s, modelMap) == 6);
+static_assert(offsetof(map_prediction_s, mapPredictionError) == 8);
+static_assert(offsetof(map_prediction_s, mapPredictionLookAhead) == 10);
+static_assert(offsetof(map_prediction_s, mapReadingAge) == 12);

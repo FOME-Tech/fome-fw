@@ -63,7 +63,8 @@ void GearDetector::onConfigurationChange() {
 	uint8_t gearCount = engineConfiguration->totalGearsCount;
 
 	if (gearCount == 0) {
-		// No gears, nothing to do here.
+		// No gears, nothing to do here. There may have been some before.
+		unregister();
 		return;
 	}
 

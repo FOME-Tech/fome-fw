@@ -2,8 +2,6 @@ constexpr inline const char* getLive_data_e(live_data_e value) {
 	switch (value) {
 		case LDS_ac_control:
 			return "LDS_ac_control";
-		case LDS_antilag_system_state:
-			return "LDS_antilag_system_state";
 		case LDS_boost_control:
 			return "LDS_boost_control";
 		case LDS_electronic_throttle:
@@ -32,10 +30,10 @@ constexpr inline const char* getLive_data_e(live_data_e value) {
 			return "LDS_knock_controller";
 		case LDS_lambda_monitor:
 			return "LDS_lambda_monitor";
-		case LDS_launch_control_state:
-			return "LDS_launch_control_state";
 		case LDS_main_relay:
 			return "LDS_main_relay";
+		case LDS_map_prediction:
+			return "LDS_map_prediction";
 		case LDS_output_channels:
 			return "LDS_output_channels";
 		case LDS_throttle_model:

@@ -49,99 +49,79 @@ static constexpr ConfigStep configSteps[] = {
 		// Hardware phase: initHardware()
 
 		// First, so that it stops after and starts before everything that drives one of these pins
-		{"output pins", BootPhase::Hardware, ApplyWhen::Immediately, stopOutputPins, startOutputPins, nullptr},
+		{"output pins", BootPhase::Hardware, stopOutputPins, startOutputPins},
 
 		// Board-specific outputs that condition inputs (alphax pull-ups and pull-downs), before the inputs start
-		{"board", BootPhase::Hardware, ApplyWhen::Immediately, nullptr, startBoard, nullptr},
+		{"board", BootPhase::Hardware, nullptr, startBoard},
 
 #if EFI_EMULATE_POSITION_SENSORS
-		{"trigger emulator",
-		 BootPhase::Hardware,
-		 ApplyWhen::Immediately,
-		 stopTriggerEmulator,
-		 startTriggerEmulator,
-		 nullptr},
+		{"trigger emulator", BootPhase::Hardware, stopTriggerEmulator, startTriggerEmulator},
 #endif // EFI_EMULATE_POSITION_SENSORS
 
-		{"pedal switches", BootPhase::Hardware, ApplyWhen::Immediately, stopPedalPins, startPedalPins, nullptr},
-		{"clutch switches", BootPhase::Hardware, ApplyWhen::Immediately, stopClutchPins, startClutchPins, nullptr},
+		{"pedal switches", BootPhase::Hardware, stopPedalPins, startPedalPins},
+		{"clutch switches", BootPhase::Hardware, stopClutchPins, startClutchPins},
 
 #if EFI_ENGINE_CONTROL
 		// Before the trigger inputs, so the decoder has its shape before the first tooth
-		{"trigger shape and cylinder layout",
-		 BootPhase::Hardware,
-		 ApplyWhen::Immediately,
-		 nullptr,
-		 startEngineLayout,
-		 nullptr},
+		{"trigger shape and cylinder layout", BootPhase::Hardware, nullptr, startEngineLayout},
 #endif // EFI_ENGINE_CONTROL
 
 #if EFI_SHAFT_POSITION_INPUT
-		{"trigger inputs", BootPhase::Hardware, ApplyWhen::Immediately, stopTriggerInputs, startTriggerInputs, nullptr},
+		{"trigger inputs", BootPhase::Hardware, stopTriggerInputs, startTriggerInputs},
 #endif // EFI_SHAFT_POSITION_INPUT
 
 #if EFI_SOFTWARE_KNOCK
-		{"software knock", BootPhase::Hardware, ApplyWhen::Immediately, nullptr, startSoftwareKnock, nullptr},
+		{"software knock", BootPhase::Hardware, nullptr, startSoftwareKnock},
 #endif // EFI_SOFTWARE_KNOCK
 
 #if EFI_CAN_SUPPORT
-		{"CAN", BootPhase::Hardware, ApplyWhen::RebootOnly, nullptr, startCan, canNeedsReboot},
+		{"CAN", BootPhase::Hardware, stopCan, startCan},
 		// Registers vehicle speed like the wired VSS in "sensors" does. Being earlier in the list, it stops
 		// after and starts before the sensors, so either can hand vehicle speed to the other in one burn.
-		{"CAN VSS", BootPhase::Hardware, ApplyWhen::Immediately, stopCanVss, startCanVss, nullptr},
-		{"CAN IMU", BootPhase::Hardware, ApplyWhen::Immediately, stopCanImu, startCanImu, nullptr},
+		{"CAN VSS", BootPhase::Hardware, stopCanVss, startCanVss},
+		{"CAN IMU", BootPhase::Hardware, stopCanImu, startCanImu},
 #endif // EFI_CAN_SUPPORT
 
 		// Controller phase: commonInitEngineController()
-		{"sensors",
-		 BootPhase::Controller,
-		 ApplyWhen::Immediately,
-		 stopConfiguredSensors,
-		 startConfiguredSensors,
-		 nullptr},
+		{"sensors", BootPhase::Controller, stopConfiguredSensors, startConfiguredSensors},
 		// Follows the MAP sensor's input
-		{"fast ADC channels", BootPhase::Controller, ApplyWhen::Immediately, nullptr, startFastAdcChannels, nullptr},
+		{"fast ADC channels", BootPhase::Controller, nullptr, startFastAdcChannels},
 
-		{"GPPWM", BootPhase::Controller, ApplyWhen::Immediately, stopGpPwm, startGpPwm, nullptr},
+		{"GPPWM", BootPhase::Controller, stopGpPwm, startGpPwm},
 
 #if EFI_ALTERNATOR_CONTROL
-		{"alternator output",
-		 BootPhase::Controller,
-		 ApplyWhen::Immediately,
-		 stopAlternatorOutput,
-		 startAlternatorOutput,
-		 nullptr},
+		{"alternator output", BootPhase::Controller, stopAlternatorOutput, startAlternatorOutput},
 #endif // EFI_ALTERNATOR_CONTROL
 
 #if EFI_ENGINE_CONTROL
-		{"boost control", BootPhase::Controller, ApplyWhen::Immediately, stopBoostControl, startBoostControl, nullptr},
+		{"boost control", BootPhase::Controller, stopBoostControl, startBoostControl},
 #endif
 
 #if EFI_VVT_PID
-		{"VVT outputs", BootPhase::Controller, ApplyWhen::Immediately, stopVvtOutputs, startVvtOutputs, nullptr},
+		{"VVT outputs", BootPhase::Controller, stopVvtOutputs, startVvtOutputs},
 #endif
 
 // The idle valve hardware doesn't exist in unit tests
 #if EFI_IDLE_CONTROL && !EFI_UNIT_TEST
-		{"idle hardware", BootPhase::Controller, ApplyWhen::Immediately, stopIdleHardware, startIdleHardware, nullptr},
+		{"idle hardware", BootPhase::Controller, stopIdleHardware, startIdleHardware},
 #endif
 
-		{"start/stop button", BootPhase::Controller, ApplyWhen::Immediately, nullptr, startStartStopButton, nullptr},
+		{"start/stop button", BootPhase::Controller, nullptr, startStartStopButton},
 
 		// The buttons are set up by their own init() at startup (the start/stop button above, initSensors()); a burn
 		// moves them to their new pins
-		{"button inputs", BootPhase::Controller, ApplyWhen::Immediately, stopButtonInputs, startButtonInputs, nullptr},
+		{"button inputs", BootPhase::Controller, stopButtonInputs, startButtonInputs},
 
 // Late phase: the end of commonInitEngineController()
 
 #if EFI_ELECTRONIC_THROTTLE_BODY
 		// After the sensors: a throttle without its pedal or TPS registered releases its motor
-		{"electronic throttle", BootPhase::Late, ApplyWhen::Immediately, nullptr, startElectronicThrottle, nullptr},
+		{"electronic throttle", BootPhase::Late, nullptr, startElectronicThrottle},
 #endif // EFI_ELECTRONIC_THROTTLE_BODY
 
 		// The engine modules' configuration hooks (engine_module.h). Last, so they see everything else set up for
 		// the new configuration, and their stops run first.
-		{"modules", BootPhase::Late, ApplyWhen::Immediately, stopModules, startModules, nullptr},
+		{"modules", BootPhase::Late, stopModules, startModules},
 };
 
 static ConfigSequence sequence(configSteps);
@@ -161,17 +141,10 @@ ConfigChangeLock::ConfigChangeLock() {}
 ConfigChangeLock::~ConfigChangeLock() {}
 #endif
 
-static void publishStatus() {
-#if EFI_TUNER_STUDIO
-	engine->outputChannels.rebootRequired = sequence.isRebootRequired();
-#endif
-}
-
 static bool startupFinished = false;
 
 void configStepsBoot(BootPhase phase) {
 	sequence.boot(phase);
-	publishStatus();
 }
 
 void configStepsStartupFinished() {
@@ -194,10 +167,4 @@ void configStepsBeginChange() {
 
 void configStepsFinishChange() {
 	sequence.finishChange();
-
-	if (sequence.isRebootRequired()) {
-		efiPrintf("Some configuration changes need a reboot to take effect");
-	}
-
-	publishStatus();
 }

@@ -56,6 +56,9 @@ TEST(idle_v2, timingPid) {
 	EXPECT_FLOAT_EQ(3, dut.getIdleTimingAdjustment(1000, -100, 1000, ICP::Idling));
 	EXPECT_FLOAT_EQ(0, dut.getIdleTimingAdjustment(1000, 0, 1000, ICP::Idling));
 	EXPECT_FLOAT_EQ(-3, dut.getIdleTimingAdjustment(1000, 100, 1000, ICP::Idling));
+
+	// Bad input: leave the timing alone
+	EXPECT_EQ(0, dut.getIdleTimingAdjustment(1000, NAN, 1000, ICP::Idling));
 }
 
 TEST(idle_v2, testTargetRpm) {

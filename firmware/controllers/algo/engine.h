@@ -24,8 +24,7 @@
 #include "idle_state_generated.h"
 #include "idle_thread.h"
 #include "injector_model.h"
-#include "launch_control.h"
-#include "antilag_system.h"
+#include "soft_spark_limiter.h"
 #include "torque_reduction_controller.h"
 #include "torque_model.h"
 #include "traction_control.h"
@@ -178,9 +177,6 @@ public:
 	 */
 	bool allowCanTx = true;
 
-	// used by HW CI
-	bool isPwmEnabled = true;
-
 	PinRepository pinRepository;
 
 	IEtbController* etbControllers[ETB_COUNT] = {nullptr};
@@ -244,25 +240,15 @@ public:
 		return engineModules.get<get_t>();
 	}
 
-#if EFI_LAUNCH_CONTROL
-	LaunchControlBase launchController;
+	// Cut limiter set by Lua
 	SoftSparkLimiter softSparkLimiter;
 
 	// Cut limiter armed by the torque-reduction controller (spark-only TC / torque coordinator)
 	SoftSparkLimiter torqueReductionSparkLimiter;
-#endif // EFI_LAUNCH_CONTROL
 
 	TorqueReductionController torqueReductionController;
 
 	TractionController tractionController;
-
-#if EFI_ANTILAG_SYSTEM
-	AntilagSystemBase antilagController;
-#endif // EFI_ANTILAG_SYSTEM
-
-#if EFI_ANTILAG_SYSTEM
-	SoftSparkLimiter ALSsoftSparkLimiter;
-#endif /* EFI_ANTILAG_SYSTEM */
 
 	LambdaMonitor lambdaMonitor;
 
