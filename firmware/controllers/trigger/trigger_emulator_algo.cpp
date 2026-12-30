@@ -139,7 +139,8 @@ private:
 	}
 
 	efitick_t timeInCycle(float fraction) const {
-		return m_cycleStart + efidur_t{static_cast<int64_t>(fraction * m_periodNt + 0.5f)};
+		// 32 bits, as converting a float to 64 is slow. That's enough: a cycle is at most two minutes, at 1 RPM.
+		return m_cycleStart + efidur_t{static_cast<uint32_t>(fraction * m_periodNt + 0.5f)};
 	}
 
 	void scheduleNextEdge() {
