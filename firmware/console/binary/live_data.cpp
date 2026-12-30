@@ -201,6 +201,11 @@ const throttle_model_s* getLiveData(size_t) {
 }
 
 template <>
+const map_prediction_s* getLiveData(size_t) {
+	return &engine->module<MapPredictor>().unmock();
+}
+
+template <>
 const lambda_monitor_s* getLiveData(size_t) {
 	return &engine->lambdaMonitor;
 }

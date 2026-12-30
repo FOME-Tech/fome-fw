@@ -445,6 +445,7 @@ bit is_enabled_spi_6
 bit max31855enable
 bit enableTorqueModel
 bit enableTractionControl
+bit enableMapPrediction;Predict MAP at the moment each intake valve closes, from throttle position. For now it is only logged, and doesn't change fueling.
 bit crankingFuelOnFirstMotion;Inject the first cranking cycle's fuel on all injectors at once a few trigger teeth after the engine starts to turn, instead of waiting for trigger sync. Cranking injections after sync then carry on from the second cranking cycle.
 
 int16_t tpsMin;Primary sensor reading with the throttle closed, 1 volt = 200 units.;"ADC", 1, 0, 0, 1023, 0
@@ -466,6 +467,9 @@ MAP_sensor_config_s map
 	float knockBandCustom;Centre frequency of the knock band-pass filter. Leave at 0 to calculate it from 'Cylinder bore'.;"kHz", 1, 0, 0, 20, 2
 
 uint16_t autoscale displacement;Total engine displacement in litres, for all cylinders combined. Scales the air mass calculation, so changing it shifts fueling.;"L", 0.001, 0, 0, 65, 3
+
+uint16_t autoscale throttleDiameter;Inside diameter of the throttle bore, also used by the torque model. 0 uses the 'Throttle effective area' curve instead. For several throttles feeding one manifold, enter one diameter times the square root of how many there are.;"mm", 0.1, 0, 0, 300, 1
+uint16_t autoscale manifoldVolume;Volume of the intake manifold, from the throttle to the valves. Smaller predicts a bigger and faster change in MAP. 0 uses 3 times the engine displacement.;"L", 0.01, 0, 0, 100, 2
 
 uint16_t triggerSimulatorRpm;;"RPM", 1, 0, 0, 30000, 0
 

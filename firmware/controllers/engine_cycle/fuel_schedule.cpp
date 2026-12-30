@@ -267,7 +267,7 @@ void FuelSchedule::invalidate() {
 }
 
 // Determines how much to adjust injection opening angle based on the injection's duration and the current phasing mode
-static float getInjectionAngleCorrection(float fuelMs, float oneDegreeUs) {
+float getInjectionAngleCorrection(float fuelMs, float oneDegreeUs) {
 	auto mode = engineConfiguration->injectionTimingMode;
 	if (mode == InjectionTimingMode::Start) {
 		// Start of injection gets no correction for duration

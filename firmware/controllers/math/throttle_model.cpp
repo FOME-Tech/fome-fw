@@ -4,6 +4,8 @@
 
 #include "speed_density_base.h"
 
+#include <numbers>
+
 static const float pressureRatioCorrectionBins[] = {
 		0.53125, 0.546875, 0.5625,	0.578125, 0.59375, 0.609375, 0.625,	  0.640625, 0.65625, 0.671875,
 		0.6875,	 0.703125, 0.71875, 0.734375, 0.750,   0.765625, 0.78125, 0.796875, 0.8125,	 0.828125,
@@ -28,16 +30,16 @@ static float pressureRatioFlowCorrection(float pr) {
 	return interpolate2d(pr, pressureRatioCorrectionBins, pressureRatioCorrectionValues);
 }
 
-static float flowCorrections(float pressureRatio, float p_up, float iat) {
-	// PR correction
-	float prCorrectionFactor = pressureRatioFlowCorrection(pressureRatio);
-
-	// Inlet density correction
+// Inlet density correction
+static float densityCorrection(float p_up, float iat) {
 	float tempCorrection = sqrt(273 / (iat + 273));
 	float pressureCorrection = p_up / 101.325;
-	float densityCorrection = tempCorrection * pressureCorrection;
 
-	return prCorrectionFactor * densityCorrection;
+	return tempCorrection * pressureCorrection;
+}
+
+static float flowCorrections(float pressureRatio, float p_up, float iat) {
+	return pressureRatioFlowCorrection(pressureRatio) * densityCorrection(p_up, iat);
 }
 
 float ThrottleModelBase::partThrottleFlow(float tps, float flowCorrection) const {
@@ -46,6 +48,10 @@ float ThrottleModelBase::partThrottleFlow(float tps, float flowCorrection) const
 
 float ThrottleModelBase::partThrottleFlow(float tps, float pressureRatio, float p_up, float iat) const {
 	return partThrottleFlow(tps, flowCorrections(pressureRatio, p_up, iat));
+}
+
+float ThrottleModelBase::chokedFlow(float tps, float p_up, float iat) const {
+	return partThrottleFlow(tps, densityCorrection(p_up, iat));
 }
 
 class InverseFlowSolver : public NewtonsMethodSolver {
@@ -84,6 +90,10 @@ float ThrottleModelBase::throttlePositionForFlow(float flow, float pressureRatio
 	// If we don't do this, trying to solve using the solver may diverge
 	if (flow > wideOpenFlow) {
 		return 100;
+	}
+
+	if (auto position = positionForArea(flow / flowCorrections(pressureRatio, p_up, iat))) {
+		return position.Value;
 	}
 
 	InverseFlowSolver solver(this, flow, pressureRatio, p_up, iat);
@@ -149,8 +159,60 @@ void ThrottleModelBase::onSlowCallback() {
 			estimateThrottleFlow(Sensor::getOrZero(SensorType::Map), Sensor::getOrZero(SensorType::Tps1)).value_or(0);
 }
 
+// A flat plate in a round bore, sized by the throttle diameter setting.
+//
+// The gap is the area of the bore, less the plate's shadow: an ellipse that narrows as the plate turns. The plate is
+// closed slightly short of square to the bore (else it would jam), and is parallel to it at 100%.
+namespace {
+constexpr float plateClosedAngle = 4.5f;
+// The jet through the gap is narrower than the gap itself
+constexpr float plateDischargeCoefficient = 0.85f;
+// Choked flow in g/s, per mm^2, at 101.325 kPa and 0 C
+constexpr float chokedFlowPerArea = 0.2477f;
+// Near wide open the throttle shaft is all that's in the way. It covers this much less than the whole bore.
+constexpr float shaftLimitedFraction = 0.835f;
+
+float degToRad(float degrees) {
+	return degrees * (std::numbers::pi_v<float> / 180);
+}
+
+// What the bore would flow with no plate or shaft in it
+float fullBoreFlow(float diameter) {
+	float area = std::numbers::pi_v<float> / 4 * diameter * diameter;
+	return area * plateDischargeCoefficient * chokedFlowPerArea;
+}
+} // namespace
+
 float ThrottleModel::effectiveArea(float tps) const {
+	float diameter = engineConfiguration->throttleDiameter;
+
+	if (diameter > 0) {
+		float angle = interpolateClamped(0, plateClosedAngle, 100, 90, tps);
+		float openFraction = 1 - cosf(degToRad(angle)) / cosf(degToRad(plateClosedAngle));
+
+		return fullBoreFlow(diameter) * std::clamp<float>(openFraction, 0, shaftLimitedFraction);
+	}
+
 	return interpolate2d(tps, config->throttleEstimateEffectiveAreaBins, config->throttleEstimateEffectiveAreaValues);
+}
+
+expected<float> ThrottleModel::positionForArea(float area) const {
+	float diameter = engineConfiguration->throttleDiameter;
+
+	if (diameter <= 0) {
+		// The table has to be solved
+		return unexpected;
+	}
+
+	float openFraction = area / fullBoreFlow(diameter);
+	if (std::isnan(openFraction)) {
+		return unexpected;
+	}
+
+	openFraction = std::clamp<float>(openFraction, 0, shaftLimitedFraction);
+	float angle = acosf((1 - openFraction) * cosf(degToRad(plateClosedAngle))) / degToRad(1);
+
+	return interpolateClamped(plateClosedAngle, 0, 90, 100, angle);
 }
 
 float ThrottleModel::maxEngineFlow(float map) const {

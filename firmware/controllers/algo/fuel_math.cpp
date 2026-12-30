@@ -29,6 +29,7 @@
 #include "speed_density_airmass.h"
 #include "fuel_math.h"
 #include "fuel_computer.h"
+#include "map_predictor.h"
 #include "injector_model.h"
 #include "speed_density.h"
 #include "speed_density_base.h"
@@ -158,6 +159,9 @@ static float getBaseFuelMass(float rpm) {
 	// airmass modes - get airmass first, then convert to fuel
 	auto model = getAirmassModel(engineConfiguration->fuelAlgorithm);
 	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, model != nullptr, "Invalid airmass mode", 0.0f);
+
+	// Runs whatever the airmass mode is, using the speed density VE table
+	engine->module<MapPredictor>()->update(rpm, sdAirmass);
 
 	auto airmass = model->getAirmass(rpm, true).value_or(AirmassResult{});
 

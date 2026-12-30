@@ -118,3 +118,65 @@ TEST(ThrottleModel, BigEngineSmallThrottle) {
 	EXPECT_NEAR(343.4, model.estimateThrottleFlow(100, 100, 95, 0), 1e-1);
 	// ^   part throttle model   ^
 }
+
+TEST(ThrottleModel, DiameterMakesTheCurve) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& model = engine->module<ThrottleModel>().unmock();
+
+	engineConfiguration->throttleDiameter = 67;
+
+	// A flat plate that closes at 4.5 degrees, with a discharge coefficient of 0.85, at standard inlet conditions
+	auto flow = [&](float tps) { return model.chokedFlow(tps, 101.325f, 0); };
+	EXPECT_NEAR(flow(0), 0, 1e-3);
+	EXPECT_NEAR(flow(5), 6.42, 0.05);
+	EXPECT_NEAR(flow(10), 16.94, 0.05);
+	EXPECT_NEAR(flow(20), 49.99, 0.05);
+	EXPECT_NEAR(flow(50), 236.9, 0.5);
+
+	// Near wide open only the shaft is in the way
+	EXPECT_NEAR(flow(95), 619.8, 1);
+	EXPECT_FLOAT_EQ(flow(95), flow(100));
+
+	// Out of range positions are the same as fully closed and open
+	EXPECT_FLOAT_EQ(flow(-5), flow(0));
+	EXPECT_FLOAT_EQ(flow(105), flow(100));
+
+	// Flow goes with area, inlet pressure and inlet density
+	float flow67 = flow(20);
+	EXPECT_NEAR(model.chokedFlow(20, 2 * 101.325f, 0), 2 * flow67, 0.01);
+	EXPECT_NEAR(model.chokedFlow(20, 101.325f, 819), flow67 / 2, 0.01);
+	engineConfiguration->throttleDiameter = 2 * 67;
+	EXPECT_NEAR(flow(20), 4 * flow67, 0.01);
+}
+
+TEST(ThrottleModel, TableIsUsedWithoutDiameter) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& model = engine->module<ThrottleModel>().unmock();
+
+	setLinearCurve(config->throttleEstimateEffectiveAreaBins, 0, 100);
+	setLinearCurve(config->throttleEstimateEffectiveAreaValues, 0, 500);
+
+	engineConfiguration->throttleDiameter = 0;
+	EXPECT_NEAR(model.chokedFlow(50, 101.325f, 0), 250, 1);
+	EXPECT_NEAR(model.throttlePositionForFlow(250, 0.3, 101.325f, 0), 50, 0.5);
+}
+
+TEST(ThrottleModel, DiameterInverse) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& model = engine->module<ThrottleModel>().unmock();
+
+	engineConfiguration->throttleDiameter = 67;
+
+	for (float pressureRatio : {0.3f, 0.8f, 0.95f}) {
+		// All the way up to where the shaft takes over
+		for (float tps : {0, 1, 5, 20, 50, 70, 80, 88}) {
+			float flow = model.partThrottleFlow(tps, pressureRatio, 100, 20);
+			EXPECT_NEAR(model.throttlePositionForFlow(flow, pressureRatio, 100, 20), tps, 0.05)
+					<< "tps " << tps << " pressure ratio " << pressureRatio;
+		}
+
+		// More than it can flow
+		float wideOpen = model.partThrottleFlow(100, pressureRatio, 100, 20);
+		EXPECT_FLOAT_EQ(model.throttlePositionForFlow(wideOpen * 1.01f, pressureRatio, 100, 20), 100);
+	}
+}

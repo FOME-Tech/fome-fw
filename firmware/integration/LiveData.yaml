@@ -69,6 +69,11 @@ Usages:
     prepend: integration/fome_config_shared.txt
     output_name: Gear
 
+  - name: map_prediction
+    folder: controllers/modules/map_prediction
+    prepend: integration/fome_config_shared.txt
+    output_name: "MAP prediction"
+
   - name: fan_control
     folder: controllers/modules/fan
     output_name: [ "Fan 1", "Fan 2" ]
