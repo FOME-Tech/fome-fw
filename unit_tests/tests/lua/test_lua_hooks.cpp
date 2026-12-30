@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "rusefi_lua.h"
+#include "lua_hooks.h"
 
 TEST(LuaHooks, TestCrc8) {
 	const char* realHDdata = R"(
@@ -393,4 +394,34 @@ TEST(LuaHooks, TestGetChannel_InvalidNameThrows) {
 	EXPECT_ANY_THROW(testLuaExecString(R"(
 		getChannel("DefinitelyNotAChannel")
 	)"));
+}
+
+// A script that gives the duty as a percentage, for example, gets a fully on output, not a critical error
+TEST(LuaHooks, StartPwmLimitsDuty) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->luaOutputPins[0] = Gpio::G2;
+	engineConfiguration->luaOutputPins[1] = Gpio::G3;
+	engineConfiguration->luaOutputPins[2] = Gpio::G4;
+
+	testLuaExecString(R"(
+		startPwm(0, 100, 50)
+		startPwm(1, 100, -1)
+		startPwm(2, 100, 0.4)
+	)");
+
+	const auto& tooHigh = enginePins.luaOutputPins[0];
+	const auto& tooLow = enginePins.luaOutputPins[1];
+	const auto& inRange = enginePins.luaOutputPins[2];
+
+	// Two cycles of 10 ms, 1 ms at a time
+	int inRangeOnCount = 0;
+	for (int i = 0; i < 20; i++) {
+		eth.moveTimeForwardAndInvokeEventsUs(1000);
+		EXPECT_TRUE(tooHigh.getLogicValue());
+		EXPECT_FALSE(tooLow.getLogicValue());
+		inRangeOnCount += inRange.getLogicValue();
+	}
+	EXPECT_NEAR(inRangeOnCount, 8, 1);
+
+	luaDeInitPins();
 }

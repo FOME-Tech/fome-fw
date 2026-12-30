@@ -203,7 +203,6 @@ AirmassModelBase& getLuaAirmassModel() {
 	return luaAirmass;
 }
 
-#if !EFI_UNIT_TEST
 static SimplePwm pwms[LUA_PWM_COUNT];
 
 struct P {
@@ -230,6 +229,8 @@ static int lua_startPwm(lua_State* l) {
 
 	// clamp to 1..1000 hz
 	freq = std::clamp<float>(freq, 1, 1000);
+	// clamp to 0..1
+	duty = std::clamp<float>(duty, 0, 1);
 
 	startSimplePwmExt(
 			&p.pwm, "lua", engineConfiguration->luaOutputPins[p.idx], &enginePins.luaOutputPins[p.idx], freq, duty);
@@ -268,6 +269,7 @@ static int lua_setPwmFreq(lua_State* l) {
 	return 0;
 }
 
+#if !EFI_UNIT_TEST
 static int lua_fan(lua_State* l) {
 	lua_pushboolean(l, enginePins.fanRelay.getLogicValue());
 	return 1;
@@ -924,11 +926,11 @@ void configureRusefiLuaHooks(lua_State* l) {
 	});
 #endif // MODULE_GEAR_DETECT
 
-#if !EFI_UNIT_TEST
 	lua_register(l, "startPwm", lua_startPwm);
 	lua_register(l, "setPwmDuty", lua_setPwmDuty);
 	lua_register(l, "setPwmFreq", lua_setPwmFreq);
 
+#if !EFI_UNIT_TEST
 	lua_register(l, "getFan", lua_fan);
 	lua_register(l, "getDigital", lua_getDigital);
 	lua_register(l, "getAuxDigital", lua_getAuxDigital);

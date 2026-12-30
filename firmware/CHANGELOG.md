@@ -41,6 +41,7 @@ or
 
 ### Fixed
  - A bad calculation in a Lua script, such as dividing by zero, can no longer upset engine control. Previously one such value could stop throttle control or injection, or cause a critical error. Now functions like `setTimingAdd` report a Lua error and keep the previous value, and Lua sensors and gauges read as invalid.
+ - The Lua function `startPwm` now limits its duty to between 0 and 1, like `setPwmDuty`. Previously a duty outside that range, such as 50 instead of 0.5, caused a critical error.
  - Negative decimal numbers in console commands are now read correctly. Previously -1.5 was read as -0.5. A mistyped decimal number is now rejected, instead of being saved as 0 or an invalid number.
  - Charge temperature rate limits below 2.5 deg/s now work as set. Previously, limits below 1.25 deg/s stopped the charge temperature estimate from moving at all.
  - Closed loop boost corrections larger than about 63% no longer wrap around to the opposite direction. This could only happen with "Min adjustment" or "Max adjustment" set beyond that, and could add wastegate duty during a large overboost.
