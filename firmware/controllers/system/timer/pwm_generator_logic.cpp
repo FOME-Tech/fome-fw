@@ -237,12 +237,6 @@ efitick_t PwmConfig::togglePwmState() {
 			forceCycleStart = true;
 		}
 	}
-#if EFI_UNIT_TEST
-	printf("PWM: nextSwitchTimeNt=%d phaseIndex=%d iteration=%d\r\n",
-		   nextSwitchTimeNt,
-		   safe.phaseIndex,
-		   safe.iteration);
-#endif /* EFI_UNIT_TEST */
 	return nextSwitchTimeNt;
 }
 
