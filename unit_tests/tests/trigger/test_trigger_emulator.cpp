@@ -204,9 +204,9 @@ TEST_F(TriggerEmulator, TriggerChangeWhileRunning) {
 	}
 }
 
-// As above, but at a speed where a revolution takes less time than it's allowed to fall behind. It walks off the end of
-// the new pattern through whatever the old one left behind, and then off the end of the array: a critical error.
-TEST_F(TriggerEmulator, DISABLED_ShorterTriggerAtHighRpm) {
+// As above, but at a speed where a revolution takes less time than it's allowed to fall behind, so falling behind can't
+// be what gets it back to the start of the pattern
+TEST_F(TriggerEmulator, ShorterTriggerAtHighRpm) {
 	for (int offsetUs : {1000, 3000, 5000}) {
 		SCOPED_TRACE(offsetUs);
 		setToothedWheel(60, 2);
