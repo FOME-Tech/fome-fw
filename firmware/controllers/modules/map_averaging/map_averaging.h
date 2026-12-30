@@ -23,7 +23,11 @@ public:
 
 	SensorResult submit(float sensorVolts);
 
-	void onSample(float map, uint8_t cylinderNumber);
+	void onSample(float map, uint8_t cylinderNumber, efitick_t sampleTime);
+
+	// When the current reading's air was in the manifold: the middle of the sampling window it came from, which is
+	// earlier than when it was published. With a running minimum, that's the window that had the lowest reading.
+	efitick_t getSampleTime() const;
 
 	void setFunction(SensorConverter& func) {
 		m_function = &func;
@@ -39,6 +43,11 @@ private:
 	size_t m_lastCounter = 0;
 	float m_sum = 0;
 	uint8_t m_cylinderNumber = 0;
+
+	// When the current window started
+	efitick_t m_windowStart = 0;
+	// See getSampleTime()
+	efitick_t m_sampleTime = 0;
 };
 
 MapAverager& getMapAvg(size_t idx);
