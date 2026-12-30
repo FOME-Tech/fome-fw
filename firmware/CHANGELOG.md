@@ -52,6 +52,12 @@ or
  - Unplugging USB while the PC is writing to the ECU's SD card no longer fills the unfinished part of the write with repeated data, which could corrupt files on the card if the ECU stayed powered.
  - Turning off injection now also stops the priming pulse. Previously every injector still fired once when the ignition was switched on.
  - The "Hellen NB1 36 wheel" preset button now loads an NB1 preset. Previously it loaded the NB2 one, with the wrong gearbox ratios, compression ratio and VVT settings.
+ - Fix "Check Engine" and "A/C Relay" bench test buttons.
+ - The "Starter Relay" bench test no longer runs while the engine is running.
+ - Pressing a second bench test button during a test now runs it afterwards, instead of changing the output and timing of the test in progress.
+
+### Removed
+ - "Use MAP estimate during transient" setting. The MAP estimate table is still used if the MAP sensor fails.
 
 ## December 2026 Release
 
