@@ -369,16 +369,6 @@ void startSimplePwmHard(
  * This method controls the actual hardware pins
  */
 void applyPinState(int stateIndex, PwmConfig* state) /* pwm_gen_callback */ {
-#if EFI_PROD_CODE
-	if (!engine->isPwmEnabled) {
-		for (int channelIndex = 0; channelIndex < state->multiChannelStateSequence->waveCount; channelIndex++) {
-			OutputPin* output = state->outputPins[channelIndex];
-			output->setValue(0);
-		}
-		return;
-	}
-#endif // EFI_PROD_CODE
-
 	efiAssertVoid(ObdCode::CUSTOM_ERR_6663, stateIndex < PWM_PHASE_MAX_COUNT, "invalid stateIndex");
 	efiAssertVoid(
 			ObdCode::CUSTOM_ERR_6664,

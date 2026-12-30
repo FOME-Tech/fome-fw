@@ -177,9 +177,6 @@ public:
 	 */
 	bool allowCanTx = true;
 
-	// used by HW CI
-	bool isPwmEnabled = true;
-
 	PinRepository pinRepository;
 
 	IEtbController* etbControllers[ETB_COUNT] = {nullptr};

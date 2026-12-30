@@ -462,15 +462,13 @@ public class EcuTestHelper {
         /*
          * Changing engine type while the engine is running doesn't work well: we rightfully get invalid configuration
          * critical errors. So stop all activity first: input events (waiting for the engine to stop also lets the
-         * scheduled actuator actions run out), injection, ignition and PWM.
+         * scheduled actuator actions run out), injection and ignition.
          */
         stopEngine();
         sendCommand(getDisableCommand(Fields.CMD_INJECTION));
         sendCommand(getDisableCommand(Fields.CMD_IGNITION));
-        sendCommand(getDisableCommand(Fields.CMD_PWM));
         sendCommand("set " + Fields.CMD_ENGINE_TYPE + " " + type, Timeouts.SET_ENGINE_TIMEOUT);
         // TODO: document the reason for this sleep?!
         sleepSeconds(1);
-        sendCommand(getEnableCommand(Fields.CMD_PWM));
     }
 }
