@@ -2,6 +2,7 @@
 
 #include "fuel_math.h"
 #include "fuel_schedule.h"
+#include "init.h"
 #include "manifold_model.h"
 #include "map_predictor.h"
 #include "speed_density_airmass.h"
@@ -139,6 +140,12 @@ protected:
 		engine->engineState.injectionDuration = 5;
 		Sensor::setMockValue(SensorType::Iat, 30);
 		setRpm(rpm);
+	}
+
+	~MapPrediction() {
+		// The averager outlives the test, and the clock starts again for the next one, so a reading left in it would
+		// never time out
+		getMapAvg(0).invalidate();
 	}
 
 	void setRpm(float newRpm) {
@@ -371,15 +378,16 @@ TEST_F(MapPrediction, ErrorChannelComparesTheSameMoment) {
 
 TEST_F(MapPrediction, OldReadingsAreComparedWithTheModelThen) {
 	// Like the real thing: MAP is averaged over a window for each cylinder, and held until the next one
-	struct PassThrough : public SensorConverter {
-		SensorResult convert(float input) const override {
-			return input;
-		}
-	} converter;
+	constexpr float kpaPerVolt = 40;
+	engineConfiguration->map.sensor.type = MT_CUSTOM;
+	engineConfiguration->map.sensor.hwChannel = EFI_ADC_4;
+	engineConfiguration->mapLowValueVoltage = 0;
+	engineConfiguration->map.sensor.lowValue = 0;
+	engineConfiguration->mapHighValueVoltage = 5;
+	engineConfiguration->map.sensor.highValue = 5 * kpaPerVolt;
+	initMap();
 
 	auto& averager = getMapAvg(0);
-	averager.setFunction(converter);
-	ASSERT_TRUE(averager.Register());
 
 	setRpm(1000);
 
@@ -392,7 +400,7 @@ TEST_F(MapPrediction, OldReadingsAreComparedWithTheModelThen) {
 				msUntilWindow = 30;
 			}
 			moveEngine(1);
-			averager.submit(realMapAt(now() - 0.003));
+			averager.submit(realMapAt(now() - 0.003) / kpaPerVolt);
 			if (msUntilWindow == 30 - 7) {
 				averager.stop();
 			}
