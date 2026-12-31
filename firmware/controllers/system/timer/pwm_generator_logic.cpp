@@ -82,6 +82,14 @@ void SimplePwm::stop() {
 	std::exchange(m_output, nullptr)->setValue(0);
 }
 
+void SimplePwm::startIfWanted(bool wanted, const char* name, OutputPin* output, float frequency, float dutyCycle) {
+	if (isRunning()) {
+		setFrequency(frequency);
+	} else if (wanted) {
+		startSimplePwm(this, name, output, frequency, dutyCycle);
+	}
+}
+
 void SimplePwm::setSimplePwmDutyCycle(float dutyCycle) {
 	if (std::isnan(dutyCycle)) {
 		warning(ObdCode::CUSTOM_DUTY_INVALID, "%s spwd:dutyCycle %.2f", m_name, dutyCycle);
@@ -234,31 +242,4 @@ void startSimplePwmHard(
 #if EFI_PROD_CODE && HAL_USE_PWM
 	}
 #endif
-}
-
-void ConfiguredPwm::stopIfUnwanted(bool wanted) {
-	if (m_running && !wanted) {
-		m_pwm.stop();
-		m_running = false;
-	}
-}
-
-void ConfiguredPwm::startIfWanted(
-		bool isStartup, bool wanted, const char* msg, OutputPin* output, float frequency, float dutyCycle) {
-	if (isStartup) {
-		m_running = false;
-	}
-
-	startIfWanted(wanted, msg, output, frequency, dutyCycle);
-}
-
-void ConfiguredPwm::startIfWanted(bool wanted, const char* msg, OutputPin* output, float frequency, float dutyCycle) {
-	if (m_running || !wanted) {
-		return;
-	}
-
-	startSimplePwm(&m_pwm, msg, output, frequency, dutyCycle);
-
-	// startSimplePwm refuses a frequency below 1 Hz (with a warning). NAN is fine: it starts paused.
-	m_running = !(frequency < 1);
 }

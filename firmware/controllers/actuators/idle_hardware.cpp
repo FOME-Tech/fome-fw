@@ -103,9 +103,6 @@ static IdleValve getWantedValve() {
 }
 
 // The solenoid pins are EnginePins RegisteredOutputPins, claimed and moved by every burn
-static ConfiguredPwm solenoidOpenOutput(idleSolenoidOpen);
-static ConfiguredPwm solenoidCloseOutput(idleSolenoidClose);
-
 static bool isSolenoidOpenWanted() {
 	return getWantedValve() == IdleValve::Solenoid && engineConfiguration->idle.solenoidFrequency >= 1;
 }
@@ -145,8 +142,13 @@ static StepperPins getWantedStepperPins() {
 static StepperPins appliedStepperPins;
 
 void stopIdleHardware() {
-	solenoidOpenOutput.stopIfUnwanted(isSolenoidOpenWanted());
-	solenoidCloseOutput.stopIfUnwanted(isSolenoidCloseWanted());
+	if (!isSolenoidOpenWanted()) {
+		idleSolenoidOpen.stop();
+	}
+
+	if (!isSolenoidCloseWanted()) {
+		idleSolenoidClose.stop();
+	}
 
 	auto wanted = getWantedValve();
 
@@ -173,7 +175,7 @@ void stopIdleHardware() {
 	}
 }
 
-void startIdleHardware(bool isStartup) {
+void startIdleHardware(bool /*isStartup*/) {
 	switch (getWantedValve()) {
 		case IdleValve::None:
 			break;
@@ -186,24 +188,10 @@ void startIdleHardware(bool isStartup) {
 			}
 
 			// todo: even for double-solenoid mode we can probably use same single SimplePWM
-			solenoidOpenOutput.startIfWanted(
-					isStartup, isSolenoidOpenWanted(), "Idle Valve Open", &enginePins.idleSolenoidPin, frequency, duty);
-			solenoidCloseOutput.startIfWanted(
-					isStartup,
-					isSolenoidCloseWanted(),
-					"Idle Valve Close",
-					&enginePins.secondIdleSolenoidPin,
-					frequency,
-					duty);
-
-			// Already running: follow a frequency change
-			if (solenoidOpenOutput.isRunning()) {
-				idleSolenoidOpen.setFrequency(frequency);
-			}
-
-			if (solenoidCloseOutput.isRunning()) {
-				idleSolenoidClose.setFrequency(frequency);
-			}
+			idleSolenoidOpen.startIfWanted(
+					isSolenoidOpenWanted(), "Idle Valve Open", &enginePins.idleSolenoidPin, frequency, duty);
+			idleSolenoidClose.startIfWanted(
+					isSolenoidCloseWanted(), "Idle Valve Close", &enginePins.secondIdleSolenoidPin, frequency, duty);
 		} break;
 		case IdleValve::Stepper:
 			if (!stepperPinsSet) {

@@ -244,8 +244,6 @@ void setDefaultBoostParameters() {
 	engineConfiguration->etbWastegatePid.maxValue = 60;
 }
 
-static ConfiguredPwm boostOutput(boostPwmControl);
-
 static bool isBoostPwmWanted() {
 	return engineConfiguration->isBoostControlEnabled && isBrainPinValid(engineConfiguration->boostControlPin) &&
 		   engineConfiguration->boostPwmFrequency >= 1;
@@ -262,18 +260,14 @@ static bool hasEtbWastegate() {
 }
 
 void stopBoostControl() {
-	boostOutput.stopIfUnwanted(isBoostPwmWanted());
+	if (!isBoostPwmWanted()) {
+		boostPwmControl.stop();
+	}
 }
 
-void startBoostControl(bool isStartup) {
-	float frequency = engineConfiguration->boostPwmFrequency;
-
-	boostOutput.startIfWanted(isStartup, isBoostPwmWanted(), "Boost", &enginePins.boostPin, frequency, 0);
-
-	if (boostOutput.isRunning()) {
-		// Already running: follow a frequency change
-		boostPwmControl.setFrequency(frequency);
-	}
+void startBoostControl(bool /*isStartup*/) {
+	boostPwmControl.startIfWanted(
+			isBoostPwmWanted(), "Boost", &enginePins.boostPin, engineConfiguration->boostPwmFrequency, 0);
 
 	// todo: why do we have 'isBoostControlEnabled' setting exactly?
 	// 'initVvtActuators' is an example of a subsystem without explicit enable

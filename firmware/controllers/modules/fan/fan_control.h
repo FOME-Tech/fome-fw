@@ -23,7 +23,6 @@ private:
 
 	// PWM mode. Without it the fan's output pin is switched on and off.
 	SimplePwm m_pwm;
-	ConfiguredPwm m_pwmOutput{m_pwm};
 
 protected:
 	virtual const char* getName() = 0;

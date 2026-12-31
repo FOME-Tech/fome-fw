@@ -38,6 +38,18 @@ public:
 	// Turns the output off, and ignores changes until it's started again. Does nothing to a hardware PWM.
 	void stop();
 
+	// From when it's started until it's stopped, including while it's paused. Never true for a hardware PWM.
+	bool isRunning() const {
+		return m_output != nullptr;
+	}
+
+	/**
+	 * For a configuration step's start (config_steps.cpp), or an engine module's: starts if it's wanted. If it's
+	 * running already it isn't disturbed, and only follows the frequency. The step's stop is stop(), if it isn't wanted
+	 * any more. Every burn sets the output pin up again by itself.
+	 */
+	void startIfWanted(bool wanted, const char* name, OutputPin* output, float frequency, float dutyCycle);
+
 	/**
 	 * @param dutyCycle value between 0 and 1. Within 1% of either end, the output is simply off or on.
 	 */
@@ -90,35 +102,3 @@ void startSimplePwmExt(
 
 void startSimplePwmHard(
 		SimplePwm* state, const char* msg, brain_pin_e brainPin, OutputPin* output, float frequency, float dutyCycle);
-
-/**
- * A SimplePwm that a configuration step (config_steps.cpp) or an engine module starts and stops as the
- * configuration wants it. Its output pin is re-initialized by every burn on its own, so the PWM only has to
- * start the first time it's wanted and stop when it isn't any more. Frequency and duty can be changed
- * while it runs.
- */
-class ConfiguredPwm {
-public:
-	explicit ConfiguredPwm(SimplePwm& pwm)
-		: m_pwm(pwm) {}
-
-	// For a step's stop: stop the PWM if it's running and no longer wanted. The output pin stays claimed while its pin
-	// setting does.
-	void stopIfUnwanted(bool wanted);
-
-	// For a step's start: start the PWM if it's wanted and not running
-	void startIfWanted(bool wanted, const char* msg, OutputPin* output, float frequency, float dutyCycle);
-
-	// The same, for a ConfiguredPwm that outlives a startup (a static, which unit tests start again): at
-	// startup it starts from scratch, forgetting whether a previous start left it running
-	void
-	startIfWanted(bool isStartup, bool wanted, const char* msg, OutputPin* output, float frequency, float dutyCycle);
-
-	bool isRunning() const {
-		return m_running;
-	}
-
-private:
-	SimplePwm& m_pwm;
-	bool m_running = false;
-};

@@ -218,37 +218,29 @@ static const char* vvtOutputNames[CAM_INPUTS_COUNT] = {
 #endif
 };
 
-static SimplePwm vvtPwms[CAM_INPUTS_COUNT] = {"VVT1", "VVT2", "VVT3", "VVT4"};
-
 // The pins themselves are EnginePins RegisteredOutputPins, claimed and moved by every burn
-static ConfiguredPwm vvtOutputs[CAM_INPUTS_COUNT] = {
-		ConfiguredPwm{vvtPwms[0]},
-		ConfiguredPwm{vvtPwms[1]},
-		ConfiguredPwm{vvtPwms[2]},
-		ConfiguredPwm{vvtPwms[3]},
-};
+static SimplePwm vvtPwms[CAM_INPUTS_COUNT] = {"VVT1", "VVT2", "VVT3", "VVT4"};
 
 static bool isVvtOutputWanted(size_t index) {
 	return isBrainPinValid(engineConfiguration->vvtPins[index]) && engineConfiguration->vvtOutputFrequency >= 1;
 }
 
 void stopVvtOutputs() {
-	for (size_t i = 0; i < efi::size(vvtOutputs); i++) {
-		vvtOutputs[i].stopIfUnwanted(isVvtOutputWanted(i));
+	for (size_t i = 0; i < efi::size(vvtPwms); i++) {
+		if (!isVvtOutputWanted(i)) {
+			vvtPwms[i].stop();
+		}
 	}
 }
 
-void startVvtOutputs(bool isStartup) {
-	float frequency = engineConfiguration->vvtOutputFrequency;
-
-	for (size_t i = 0; i < efi::size(vvtOutputs); i++) {
-		vvtOutputs[i].startIfWanted(
-				isStartup, isVvtOutputWanted(i), vvtOutputNames[i], &enginePins.vvtPins[i], frequency, 0);
-
-		if (vvtOutputs[i].isRunning()) {
-			// Already running: follow a frequency change
-			vvtPwms[i].setFrequency(frequency);
-		}
+void startVvtOutputs(bool /*isStartup*/) {
+	for (size_t i = 0; i < efi::size(vvtPwms); i++) {
+		vvtPwms[i].startIfWanted(
+				isVvtOutputWanted(i),
+				vvtOutputNames[i],
+				&enginePins.vvtPins[i],
+				engineConfiguration->vvtOutputFrequency,
+				0);
 	}
 }
 

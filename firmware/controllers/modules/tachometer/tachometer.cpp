@@ -25,7 +25,7 @@ float getTachDuty() {
 
 void TachometerModule::onFastCallback() {
 	// Only do anything if tach enabled
-	if (!m_output.isRunning()) {
+	if (!m_pwm.isRunning()) {
 		return;
 	}
 
@@ -91,11 +91,14 @@ void TachometerModule::onIgnitionStateChanged(bool ignitionOn) {
 }
 
 void TachometerModule::onConfigurationStop() {
-	m_output.stopIfUnwanted(isBrainPinValid(engineConfiguration->tachOutputPin));
+	if (!isBrainPinValid(engineConfiguration->tachOutputPin)) {
+		m_pwm.stop();
+	}
 }
 
 void TachometerModule::onConfigurationChange() {
 	// Frequency and duty are set by onFastCallback
-	m_output.startIfWanted(
-			isBrainPinValid(engineConfiguration->tachOutputPin), "Tachometer", &enginePins.tachOut, NAN, 0.1f);
+	if (isBrainPinValid(engineConfiguration->tachOutputPin) && !m_pwm.isRunning()) {
+		startSimplePwm(&m_pwm, "Tachometer", &enginePins.tachOut, NAN, 0.1f);
+	}
 }

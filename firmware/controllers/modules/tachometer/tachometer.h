@@ -32,5 +32,4 @@ private:
 	Timer m_stateChangeTimer;
 
 	SimplePwm m_pwm{"tach"};
-	ConfiguredPwm m_output{m_pwm};
 };

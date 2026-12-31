@@ -3,7 +3,7 @@
 #include "speedometer.h"
 
 void SpeedometerModule::onFastCallback() {
-	if (!m_output.isRunning()) {
+	if (!m_pwm.isRunning()) {
 		return;
 	}
 
@@ -19,15 +19,14 @@ void SpeedometerModule::onFastCallback() {
 }
 
 void SpeedometerModule::onConfigurationStop() {
-	m_output.stopIfUnwanted(isBrainPinValid(engineConfiguration->speedometerOutputPin));
+	if (!isBrainPinValid(engineConfiguration->speedometerOutputPin)) {
+		m_pwm.stop();
+	}
 }
 
 void SpeedometerModule::onConfigurationChange() {
 	// Frequency is set by onFastCallback
-	m_output.startIfWanted(
-			isBrainPinValid(engineConfiguration->speedometerOutputPin),
-			"Speedometer",
-			&enginePins.speedoOut,
-			NAN,
-			0.5f);
+	if (isBrainPinValid(engineConfiguration->speedometerOutputPin) && !m_pwm.isRunning()) {
+		startSimplePwm(&m_pwm, "Speedometer", &enginePins.speedoOut, NAN, 0.5f);
+	}
 }

@@ -121,7 +121,7 @@ void FanController::onSlowCallback() {
 	bool result = getState(acActive, pin.getLogicValue());
 	m_state = result;
 
-	if (m_pwmOutput.isRunning()) {
+	if (m_pwm.isRunning()) {
 		// PWM mode: use on/off logic to determine if fan should run,
 		// then use PWM table to determine speed when on
 
@@ -155,16 +155,11 @@ bool FanController::isPwmWanted() {
 
 void FanController::onConfigurationStop() {
 	// Without a PWM, onSlowCallback() drives the pin on and off itself
-	m_pwmOutput.stopIfUnwanted(isPwmWanted());
+	if (!isPwmWanted()) {
+		m_pwm.stop();
+	}
 }
 
 void FanController::onConfigurationChange() {
-	float frequency = engineConfiguration->fanPwmFrequency;
-
-	m_pwmOutput.startIfWanted(isPwmWanted(), getName(), &getPin(), frequency, 0);
-
-	// Already running: follow a frequency change
-	if (m_pwmOutput.isRunning()) {
-		m_pwm.setFrequency(frequency);
-	}
+	m_pwm.startIfWanted(isPwmWanted(), getName(), &getPin(), engineConfiguration->fanPwmFrequency, 0);
 }

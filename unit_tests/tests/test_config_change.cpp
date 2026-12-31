@@ -72,72 +72,103 @@ TEST(ConfigChange, TachometerPinRemoved) {
 	EXPECT_NEAR(50, getTachFreq(), 1e-3);
 }
 
-TEST(ConfigChange, ConfiguredPwmFollowsWanted) {
+// What a configuration step does with its PWM: stop() if it isn't wanted, then startIfWanted()
+TEST(ConfigChange, PwmFollowsWanted) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
-	static SimplePwm pwm("test");
-	static OutputPin pin;
-	ConfiguredPwm dut(pwm);
+	SimplePwm pwm("test");
+	OutputPin pin;
 
 	// Not wanted: nothing starts
-	dut.startIfWanted(true, false, "test", &pin, 100, 0);
-	EXPECT_FALSE(dut.isRunning());
+	pwm.startIfWanted(false, "test", &pin, 100, 0);
+	EXPECT_FALSE(pwm.isRunning());
 
-	dut.startIfWanted(false, true, "test", &pin, 100, 0);
-	EXPECT_TRUE(dut.isRunning());
-
-	// Still wanted: stays running
-	dut.stopIfUnwanted(true);
-	dut.startIfWanted(false, true, "test", &pin, 100, 0);
-	EXPECT_TRUE(dut.isRunning());
+	pwm.startIfWanted(true, "test", &pin, 100, 0);
+	EXPECT_TRUE(pwm.isRunning());
 
 	// Stopped with the output active: it doesn't stay there
-	pin.setValue(1);
-	dut.stopIfUnwanted(false);
-	EXPECT_FALSE(dut.isRunning());
+	pwm.setSimplePwmDutyCycle(1);
+	EXPECT_TRUE(pin.getLogicValue());
+	pwm.stop();
+	EXPECT_FALSE(pwm.isRunning());
 	EXPECT_FALSE(pin.getLogicValue());
+
+	// Stopping it again, as every burn does while it isn't wanted, does nothing
+	pwm.stop();
+	EXPECT_FALSE(pwm.isRunning());
+}
+
+// A burn that doesn't change anything mustn't disturb it. One that changes the frequency only does that.
+TEST(ConfigChange, RunningPwmOnlyFollowsFrequency) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setTimeNowUs(1'000'000);
+
+	SimplePwm pwm("test");
+	OutputPin pin;
+	pwm.startIfWanted(true, "test", &pin, 100, 0);
+	pwm.setSimplePwmDutyCycle(0.6);
+	eth.moveTimeForwardAndInvokeEventsUs(13'000);
+	EXPECT_TRUE(pin.getLogicValue());
+
+	// Not started again, which would begin a new cycle, and the starting duty isn't applied
+	pwm.startIfWanted(true, "test", &pin, 100, 0);
+	EXPECT_TRUE(pin.getLogicValue());
+	eth.moveTimeForwardAndInvokeEventsUs(2'500);
+	EXPECT_TRUE(pin.getLogicValue());
+	eth.moveTimeForwardAndInvokeEventsUs(1'000);
+	EXPECT_FALSE(pin.getLogicValue());
+
+	// 100 Hz until the end of this cycle, at 20 ms, then 50 Hz with the same duty
+	pwm.startIfWanted(true, "test", &pin, 50, 0);
+	eth.moveTimeForwardAndInvokeEventsUs(4'500);
+	EXPECT_TRUE(pin.getLogicValue());
+	eth.moveTimeForwardAndInvokeEventsUs(10'000);
+	EXPECT_TRUE(pin.getLogicValue());
+	eth.moveTimeForwardAndInvokeEventsUs(2'000);
+	EXPECT_FALSE(pin.getLogicValue());
+
+	pwm.stop();
 }
 
 // Started again after a stop, it starts at the duty it's given, not at whatever it was doing when it stopped
-TEST(ConfigChange, ConfiguredPwmRestartsAtItsStartingDuty) {
+TEST(ConfigChange, PwmRestartsAtItsStartingDuty) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	setTimeNowUs(1'000'000);
 
 	OutputPin pin;
 	SimplePwm pwm("test");
-	ConfiguredPwm dut(pwm);
 
-	dut.startIfWanted(true, "test", &pin, 100, 0);
+	pwm.startIfWanted(true, "test", &pin, 100, 0);
 	pwm.setSimplePwmDutyCycle(1);
 	EXPECT_TRUE(pin.getLogicValue());
 
-	dut.stopIfUnwanted(false);
+	pwm.stop();
 	EXPECT_FALSE(pin.getLogicValue());
 
-	dut.startIfWanted(true, "test", &pin, 100, 0);
+	pwm.startIfWanted(true, "test", &pin, 100, 0);
 	EXPECT_FALSE(pin.getLogicValue());
 
 	eth.moveTimeForwardAndInvokeEventsUs(50'000);
 	EXPECT_FALSE(pin.getLogicValue());
 
-	dut.stopIfUnwanted(false);
-	eth.engine.scheduler.clear();
+	pwm.stop();
 }
 
-TEST(ConfigChange, ConfiguredPwmRefusedFrequencyIsNotRunning) {
+TEST(ConfigChange, PwmRefusedFrequencyIsNotRunning) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
-	static SimplePwm pwm("test");
-	static OutputPin pin;
-	ConfiguredPwm dut(pwm);
+	SimplePwm pwm("test");
+	OutputPin pin;
 
 	// startSimplePwm refuses this, so it must not count as running
-	dut.startIfWanted(true, true, "test", &pin, 0, 0);
-	EXPECT_FALSE(dut.isRunning());
+	pwm.startIfWanted(true, "test", &pin, 0, 0);
+	EXPECT_FALSE(pwm.isRunning());
 
 	// NAN starts paused, waiting for a frequency
-	dut.startIfWanted(true, true, "test", &pin, NAN, 0);
-	EXPECT_TRUE(dut.isRunning());
+	pwm.startIfWanted(true, "test", &pin, NAN, 0);
+	EXPECT_TRUE(pwm.isRunning());
+
+	pwm.stop();
 }
 
 // A per-cylinder timing offset changes the odd-fire decision, which is cached

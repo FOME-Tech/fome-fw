@@ -4,13 +4,7 @@
 #include "gppwm_channel.h"
 
 static GppwmChannel channels[GPPWM_CHANNELS];
-static SimplePwm outputs[GPPWM_CHANNELS];
-static ConfiguredPwm pwms[GPPWM_CHANNELS] = {
-		ConfiguredPwm{outputs[0]},
-		ConfiguredPwm{outputs[1]},
-		ConfiguredPwm{outputs[2]},
-		ConfiguredPwm{outputs[3]},
-};
+static SimplePwm pwms[GPPWM_CHANNELS];
 
 using gppwm_Map3D_t = Map3D<GPPWM_RPM_COUNT, GPPWM_LOAD_COUNT, uint8_t, int16_t, int16_t>;
 
@@ -50,35 +44,31 @@ void stopGpPwm() {
 		// channel half reconfigured. The output holds its state until startGpPwm() attaches it again.
 		channels[i].detach();
 
-		pwms[i].stopIfUnwanted(isPwmWanted(i));
+		if (!isPwmWanted(i)) {
+			pwms[i].stop();
+		}
 	}
 }
 
-void startGpPwm(bool isStartup) {
+void startGpPwm(bool /*isStartup*/) {
 	for (size_t i = 0; i < efi::size(channels); i++) {
 		auto& cfg = engineConfiguration->gppwm[i];
 		auto& pin = enginePins.gppwmPins[i];
-		float frequency = cfg.pwmFrequency;
-
-		// Every channel, wanted or not: at startup this forgets whatever an earlier start left
-		pwms[i].startIfWanted(isStartup, isPwmWanted(i), channelNames[i], &pin, frequency, 0);
 
 		if (!isChannelWanted(i)) {
-			// Likewise a channel attached by an earlier start, which a burn's stopGpPwm() would have detached
+			// At startup there may be a channel attached by an earlier start, which a burn's stopGpPwm() would have
+			// detached
 			channels[i].detach();
 			continue;
 		}
 
-		if (pwms[i].isRunning()) {
-			// Already running: follow a frequency change
-			outputs[i].setFrequency(frequency);
-		}
+		pwms[i].startIfWanted(isPwmWanted(i), channelNames[i], &pin, cfg.pwmFrequency, 0);
 
 		// Set up this channel's lookup table
 		tables[i]->init(cfg.table, cfg.loadBins, cfg.rpmBins);
 
 		// Finally configure the channel
-		channels[i].init(pwms[i].isRunning(), &outputs[i], &pin, tables[i], &cfg);
+		channels[i].init(pwms[i].isRunning(), &pwms[i], &pin, tables[i], &cfg);
 	}
 }
 

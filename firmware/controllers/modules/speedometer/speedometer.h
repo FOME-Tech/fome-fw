@@ -10,5 +10,4 @@ public:
 
 private:
 	SimplePwm m_pwm{"speedo"};
-	ConfiguredPwm m_output{m_pwm};
 };
