@@ -144,7 +144,7 @@ void TriggerFormDetails::prepareEventAngles(TriggerWaveform* shape) {
 						ObdCode::OBD_PCM_Processor_Fault, triggerDefinitionIndex < shape->getCapacity(), "isRise");
 
 				// In case this is a rising event, replace the following fall event with the rising as well
-				if (shape->isRiseEvent[triggerDefinitionIndex]) {
+				if (shape->pattern.isRise(triggerDefinitionIndex)) {
 					riseOnlyIndex += 2;
 					eventAngles[riseOnlyIndex] = angle;
 					eventAngles[riseOnlyIndex + 1] = angle;

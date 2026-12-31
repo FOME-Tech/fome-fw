@@ -36,10 +36,8 @@
 #include "trigger_universal.h"
 #include "trigger_mercedes.h"
 
-TriggerWaveform::TriggerWaveform(
-		float* switchTimesStorage, uint8_t* channelStatesStorage, bool* isRiseEventStorage, size_t capacity)
+TriggerWaveform::TriggerWaveform(float* switchTimesStorage, uint8_t* channelStatesStorage, size_t capacity)
 	: pattern(switchTimesStorage, channelStatesStorage)
-	, isRiseEvent(isRiseEventStorage)
 	, m_capacity(capacity) {
 	initialize(OM_NONE, SyncEdge::Rise);
 }
@@ -70,7 +68,6 @@ void TriggerWaveform::initialize(operation_mode_e operationMode, SyncEdge syncEd
 	setArrayValues(expectedEventCount, 0);
 	primaryTeethPerCycle = 0;
 	pattern.edgeCount = 0;
-	memset(isRiseEvent, 0, m_capacity * sizeof(*isRiseEvent));
 #if EFI_UNIT_TEST
 	memset(triggerSignalIndeces, 0, sizeof(triggerSignalIndeces));
 	setArrayValues(triggerSignalStates, 0);
@@ -332,7 +329,6 @@ void TriggerWaveform::addEvent(angle_t angle, bool state, TriggerWheel const cha
 		}
 	}
 
-	isRiseEvent[pattern.edgeCount] = state;
 	pattern.addEdge((int)channelIndex, angle, state);
 }
 

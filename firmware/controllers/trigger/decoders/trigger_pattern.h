@@ -31,6 +31,11 @@ public:
 		return (m_channelStates[edgeIndex] >> channelIndex) & 1;
 	}
 
+	// Does this edge go from low to high?
+	bool isRise(int edgeIndex) const {
+		return m_channelStates[edgeIndex] & riseFlag;
+	}
+
 	// Add an edge after the last one: this channel changes to this level, and the others stay as they are
 	void addEdge(int channelIndex, float switchTime, bool state);
 
@@ -46,7 +51,9 @@ public:
 	uint16_t edgeCount = 0;
 
 private:
+	static constexpr uint8_t riseFlag = 1 << 7;
+
 	float* const m_switchTimes;
-	// One bit per channel
+	// One bit per channel, from bit 0 up, plus riseFlag
 	uint8_t* const m_channelStates;
 };

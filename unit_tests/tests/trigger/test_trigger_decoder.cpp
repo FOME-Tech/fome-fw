@@ -185,9 +185,11 @@ TEST(trigger, edgesKeepOtherChannelLevel) {
 
 	bool primary[] = {true, true, false, false};
 	bool secondary[] = {false, true, true, false};
+	bool isRise[] = {true, true, false, false};
 	ASSERT_EQ(efi::size(primary), shape.getSize());
 	for (size_t i = 0; i < efi::size(primary); i++) {
 		EXPECT_EQ(primary[i], shape.pattern.getChannelState(0, i)) << i;
 		EXPECT_EQ(secondary[i], shape.pattern.getChannelState(1, i)) << i;
+		EXPECT_EQ(isRise[i], shape.pattern.isRise(i)) << i;
 	}
 }

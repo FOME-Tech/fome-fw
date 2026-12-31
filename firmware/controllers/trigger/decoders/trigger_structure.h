@@ -90,8 +90,7 @@ enum class TriggerEvent {
  */
 class TriggerWaveform {
 protected:
-	TriggerWaveform(
-			float* switchTimesStorage, uint8_t* channelStatesStorage, bool* isRiseEventStorage, size_t capacity);
+	TriggerWaveform(float* switchTimesStorage, uint8_t* channelStatesStorage, size_t capacity);
 
 public:
 	// The arrays live in the derived object, so a copy would point at someone else's
@@ -212,8 +211,6 @@ public:
 	 */
 	TriggerPattern pattern;
 
-	bool* const isRiseEvent;
-
 	/**
 	 * @param angle (0..1]
 	 */
@@ -328,14 +325,13 @@ template <size_t TCapacity>
 struct TriggerWaveformStorage {
 	float m_switchTimes[TCapacity];
 	uint8_t m_channelStates[TCapacity];
-	bool m_isRiseEvent[TCapacity];
 };
 
 template <size_t TCapacity>
 class TriggerWaveformWithCapacity : private TriggerWaveformStorage<TCapacity>, public TriggerWaveform {
 public:
 	TriggerWaveformWithCapacity()
-		: TriggerWaveform(this->m_switchTimes, this->m_channelStates, this->m_isRiseEvent, TCapacity) {}
+		: TriggerWaveform(this->m_switchTimes, this->m_channelStates, TCapacity) {}
 };
 
 // The primary (crank or cam) trigger, which can be any pattern including a custom toothed wheel

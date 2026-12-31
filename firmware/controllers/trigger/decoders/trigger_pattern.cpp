@@ -10,11 +10,11 @@
 
 void TriggerPattern::addEdge(int channelIndex, float switchTime, bool state) {
 	// Every channel is low before the first edge
-	uint8_t levels = edgeCount == 0 ? 0 : m_channelStates[edgeCount - 1];
+	uint8_t levels = edgeCount == 0 ? 0 : (m_channelStates[edgeCount - 1] & ~riseFlag);
 	uint8_t mask = 1 << channelIndex;
 
 	m_switchTimes[edgeCount] = switchTime;
-	m_channelStates[edgeCount] = state ? (levels | mask) : (levels & ~mask);
+	m_channelStates[edgeCount] = state ? (levels | mask | riseFlag) : (levels & ~mask);
 	edgeCount++;
 }
 
