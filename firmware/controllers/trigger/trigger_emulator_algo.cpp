@@ -144,23 +144,14 @@ private:
 	}
 
 	void scheduleNextEdge() {
-		efitick_t now = getTimeNowNt();
 		efitick_t next;
 
 		if (shape().wave.phaseCount == 0) {
 			// Nothing to play. Look again later, in case there is by then.
-			next = now + MS2NT(100);
+			next = getTimeNowNt() + MS2NT(100);
 		} else {
 			m_edge = shape().wave.getSwitchTime(m_index);
 			next = timeInCycle(m_edge);
-
-			// If we're very far behind, start again instead of playing everything that was missed all at once. This
-			// happens when the CPU stops for a while, such as to write flash.
-			if (next < now - MS2NT(10)) {
-				beginCycle(now);
-				m_edge = shape().wave.getSwitchTime(m_index);
-				next = timeInCycle(m_edge);
-			}
 		}
 
 		engine->scheduler.schedule("trigger stimulator", &m_scheduling, next, {onEdge, this});
@@ -187,6 +178,14 @@ private:
 			// can also rebuild the shape with the same pattern, and that carries on where it was.
 			player->beginCycle(getTimeNowNt());
 		} else {
+			// If this edge is very late, the CPU stopped for a while, such as to write flash. Carry on from here, as if
+			// the engine had stopped too, instead of playing everything that was missed all at once. The decoder sees
+			// one long gap, and is right again after one more time through the pattern.
+			efidur_t late = getTimeNowNt() - player->timeInCycle(player->m_edge);
+			if (late > MS2NT(10)) {
+				player->m_cycleStart += late;
+			}
+
 			player->playEdge();
 			player->m_index++;
 

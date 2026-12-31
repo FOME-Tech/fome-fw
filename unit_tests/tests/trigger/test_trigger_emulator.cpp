@@ -7,6 +7,7 @@
 
 #include "pch.h"
 
+#include "harness/late_scheduler.h"
 #include "tooth_logger.h"
 #include "trigger_emulator_algo.h"
 
@@ -26,11 +27,13 @@ protected:
 		setToothedWheel(36, 1);
 		engine->periodicSlowCallback();
 		eth.moveTimeForwardUs(US_PER_SECOND);
+		engine->scheduler.setMockExecutor(&scheduler);
 	}
 
 	~TriggerEmulator() {
 		// The stimulator is static: don't leave it running for the next test
 		disableTriggerStimulator();
+		engine->scheduler.setMockExecutor(nullptr);
 	}
 
 	void setToothedWheel(int total, int skipped) {
@@ -46,12 +49,22 @@ protected:
 
 	void run(int ms) {
 		for (int i = 0; i < ms; i += 5) {
-			eth.moveTimeForwardAndInvokeEventsUs(5000);
+			runEvents(5000);
 			engine->periodicFastCallback();
 			if (i % 50 == 0) {
 				engine->periodicSlowCallback();
 			}
 		}
+	}
+
+	// Only the stimulator, without the engine's periodic callbacks
+	void runEvents(int us) {
+		scheduler.runUntil(getTimeNowUs() + us);
+	}
+
+	// The CPU stops: time passes, but nothing runs
+	static void stall(int us) {
+		setTimeNowUs(getTimeNowUs() + us);
 	}
 
 	static float rpm() {
@@ -80,6 +93,7 @@ protected:
 	}
 
 	EngineTestHelper eth;
+	LateScheduler scheduler;
 };
 
 } // namespace
@@ -154,17 +168,96 @@ TEST_F(TriggerEmulator, StartTwice) {
 	EXPECT_EQ(errors(), 0u);
 }
 
-TEST_F(TriggerEmulator, RecoversFromStall) {
+// An F4 or F7 stops for a second or two to write flash when a tune is burned. Afterwards the pattern carries on from
+// the tooth where it stopped, so there's one long gap and nothing else out of place.
+TEST_F(TriggerEmulator, CarriesOnAfterStall) {
 	start(1000);
 	run(1000);
 
-	for (int stallUs : {3000, 200'000, 3'000'000}) {
-		SCOPED_TRACE(stallUs);
-		eth.moveTimeForwardUs(stallUs);
-		run(2000);
-		EXPECT_NEAR(rpm(), 1000, 10);
-		EXPECT_TRUE(synced());
+	for (int stallUs : {200'000, 1'900'000}) {
+		for (int offsetUs = 0; offsetUs < 60'000; offsetUs += 7300) {
+			SCOPED_TRACE(testing::Message() << "stalled " << stallUs << " at " << offsetUs);
+			run(1000);
+			EnableToothLogger();
+			run(200);
+			runEvents(offsetUs);
+			stall(stallUs);
+			run(500);
+
+			// 35 teeth between the wheel's gaps every time, across the stall too
+			auto teeth = rises();
+			int sinceGap = -1;
+			int stalls = 0;
+			int gaps = 0;
+			for (size_t i = 1; i < teeth.size(); i++) {
+				float delta = (teeth[i] - teeth[i - 1]) / (60'000.0f / 36);
+				bool isStall = delta > 3;
+				stalls += isStall;
+				if (!isStall) {
+					ASSERT_NEAR(delta, std::round(delta), 0.02f) << i;
+					ASSERT_LE(delta, 2.1f) << i;
+				}
+
+				// The stall can also land in the gap
+				if (delta > 1.5f && (!isStall || sinceGap == 35)) {
+					ASSERT_TRUE(sinceGap == -1 || sinceGap == 35) << sinceGap << " teeth between gaps";
+					sinceGap = 0;
+					gaps++;
+				}
+				sinceGap += sinceGap >= 0;
+			}
+
+			EXPECT_EQ(stalls, 1);
+			EXPECT_GE(gaps, 11);
+			EXPECT_NEAR(rpm(), 1000, 10);
+			EXPECT_TRUE(synced());
+		}
 	}
+}
+
+// With a single tooth, speed is measured over a whole engine cycle, so it's wrong for the one with the stall in it. Any
+// longer keeps outputs that need a running engine switched off. Hardware CI uses this trigger, and sees that after
+// every burn.
+TEST_F(TriggerEmulator, SpeedAfterStallWithOneTooth) {
+	eth.setTriggerType(trigger_type_e::TT_ONE);
+	start(1000);
+
+	for (int stallUs : {500'000, 1'900'000}) {
+		for (int offsetUs = 0; offsetUs < 120'000; offsetUs += 3700) {
+			SCOPED_TRACE(testing::Message() << "stalled " << stallUs << " at " << offsetUs);
+			run(1000);
+			ASSERT_NEAR(rpm(), 1000, 10);
+			runEvents(offsetUs);
+
+			stall(stallUs);
+			int wrongMs = 0;
+			for (int ms = 0; ms < 500; ms += 5) {
+				run(5);
+				wrongMs += std::abs(rpm() - 1000) > 10 ? 5 : 0;
+			}
+			// A cycle is 120 ms. After a long stall the reading has also expired, up to half a turn before the next
+			// edge.
+			EXPECT_LE(wrongMs, 155);
+			EXPECT_NEAR(rpm(), 1000, 10);
+		}
+	}
+}
+
+// Briefly late is only that: the pattern keeps its rhythm
+TEST_F(TriggerEmulator, ShortStallKeepsTheRhythm) {
+	start(1000);
+	run(1000);
+	EnableToothLogger();
+	run(100);
+	stall(5000);
+	run(400);
+	stall(8000);
+	run(500);
+
+	auto teeth = rises();
+	EXPECT_NEAR(teeth.back() - teeth.front(), 1'010'000, 5000);
+	EXPECT_NEAR(teeth.size(), 1.013f / 0.06f * 35, 3);
+	EXPECT_NEAR(rpm(), 1000, 10);
 }
 
 // Two channels
@@ -212,7 +305,7 @@ TEST_F(TriggerEmulator, ShorterTriggerAtHighRpm) {
 		setToothedWheel(60, 2);
 		start(8000);
 		run(1000);
-		eth.moveTimeForwardAndInvokeEventsUs(offsetUs);
+		runEvents(offsetUs);
 
 		ASSERT_NO_THROW({
 			setToothedWheel(12, 1);

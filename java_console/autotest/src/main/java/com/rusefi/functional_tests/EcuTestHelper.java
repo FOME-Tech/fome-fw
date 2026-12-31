@@ -334,25 +334,30 @@ public class EcuTestHelper {
     }
 
     /**
-     * Wait up to 5 seconds for a reading to arrive, then require it to hold for a second, so a reading that's only on
-     * its way out (a frequency sensor times out 500ms after its last edge) doesn't pass
+     * Wait up to 5 seconds for a reading to arrive and hold for a second. If it doesn't hold, keep waiting: it may only
+     * have been passing through on its way somewhere else. A burn freezes F4 and F7 while they write flash, after which a
+     * self-stimulated engine reads as almost stopped for a moment, and outputs that need it running switch off.
      */
     public static void assertSensorSettles(String what, Sensor sensor, double expected, double tolerance) {
         long deadline = System.currentTimeMillis() + 5 * Timeouts.SECOND;
-        double value = SensorCentral.getInstance().getValue(sensor);
-        while (Math.abs(value - expected) > tolerance) {
-            if (System.currentTimeMillis() > deadline)
-                throw new AssertionError(what + ": expected " + expected + " but read " + value);
-            BinaryProtocol.sleep(100);
-            value = SensorCentral.getInstance().getValue(sensor);
-        }
+        boolean isHolding = false;
+        long holdingSince = 0;
+        while (true) {
+            double value = SensorCentral.getInstance().getValue(sensor);
+            long now = System.currentTimeMillis();
 
-        long holdUntil = System.currentTimeMillis() + Timeouts.SECOND;
-        while (System.currentTimeMillis() < holdUntil) {
+            if (Math.abs(value - expected) > tolerance) {
+                isHolding = false;
+                if (now > deadline)
+                    throw new AssertionError(what + ": expected " + expected + " but read " + value);
+            } else if (!isHolding) {
+                isHolding = true;
+                holdingSince = now;
+            } else if (now - holdingSince >= Timeouts.SECOND) {
+                return;
+            }
+
             BinaryProtocol.sleep(100);
-            value = SensorCentral.getInstance().getValue(sensor);
-            if (Math.abs(value - expected) > tolerance)
-                throw new AssertionError(what + ": reached " + expected + " but then read " + value);
         }
     }
 

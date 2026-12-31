@@ -9,79 +9,18 @@
 
 #include "pch.h"
 
-#include "event_queue.h"
+#include "harness/late_scheduler.h"
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <map>
 #include <random>
 #include <utility>
 
 namespace {
 
-// Runs events from a real EventQueue, like SingleTimerExecutor does. Also stands in for things that only
-// happen on an ECU: interrupts that run late, and a CPU that stops for a while (writing flash, for example).
-class PwmScheduler : public Scheduler {
-public:
-	~PwmScheduler() {
-		m_queue.clear();
-	}
-
-	bool schedule(const char* msg, scheduling_s* scheduling, efitick_t time, action_s action) override {
-		// The same limit, and the same fatal error, as SingleTimerExecutor
-		if (time - getTimeNowNt() >= US2NT(10 * US_PER_SECOND_LL)) {
-			firmwareError(ObdCode::CUSTOM_ERR_TASK_TIMER_OVERFLOW, "schedule() too far: %s", msg);
-			return false;
-		}
-
-		return m_queue.insertTask(scheduling, time, action) != EventQueue::InsertResult::Failed;
-	}
-
-	void cancel(scheduling_s* scheduling) override {
-		m_queue.remove(scheduling);
-	}
-
-	void runUntil(int64_t endUs) {
-		int runAtThisTime = 0;
-		ASSERT_LT(endUs, std::numeric_limits<int>::max()) << "too long for the mock clock";
-
-		while (auto next = m_queue.getHead()) {
-			// Never early: round up to the clock's resolution
-			int64_t dueUs = (next->momentX + US_TO_NT_MULTIPLIER - 1) / US_TO_NT_MULTIPLIER;
-			if (dueUs > endUs) {
-				break;
-			}
-
-			int64_t now = getTimeNowUs();
-			int64_t runAt = std::max(now, dueUs + latencyUs);
-			runAtThisTime = runAt == now ? runAtThisTime + 1 : 0;
-			ASSERT_LT(runAtThisTime, 1000) << "endless events at " << now;
-
-			setTimeNowUs(runAt);
-			m_queue.executeOne(getTimeNowNt());
-			eventCount++;
-		}
-
-		if (getTimeNowUs() < endUs) {
-			setTimeNowUs(endUs);
-		}
-	}
-
-	int pending() const {
-		return m_queue.size();
-	}
-
-	// How late every event runs
-	int latencyUs = 0;
-	int eventCount = 0;
-
-private:
-	EventQueue m_queue;
-};
-
 // Runs an event that's already due from inside schedule(), like the simulator's SleepExecutor
-class ImmediateScheduler : public PwmScheduler {
+class ImmediateScheduler : public LateScheduler {
 public:
 	bool schedule(const char* msg, scheduling_s* scheduling, efitick_t time, action_s action) override {
 		if (time <= getTimeNowNt()) {
@@ -89,7 +28,7 @@ public:
 			return true;
 		}
 
-		return PwmScheduler::schedule(msg, scheduling, time, action);
+		return LateScheduler::schedule(msg, scheduling, time, action);
 	}
 };
 
@@ -215,7 +154,7 @@ protected:
 	TScheduler scheduler;
 };
 
-using Pwm = PwmTestBase<PwmScheduler>;
+using Pwm = PwmTestBase<LateScheduler>;
 using PwmImmediate = PwmTestBase<ImmediateScheduler>;
 
 } // namespace
