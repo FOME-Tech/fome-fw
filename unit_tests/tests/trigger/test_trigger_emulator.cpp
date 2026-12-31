@@ -11,6 +11,8 @@
 #include "tooth_logger.h"
 #include "trigger_emulator_algo.h"
 
+#include <random>
+
 namespace {
 
 class TriggerEmulator : public ::testing::Test {
@@ -166,6 +168,61 @@ TEST_F(TriggerEmulator, StartTwice) {
 	run(1000);
 	EXPECT_NEAR(rpm(), 1500, 15);
 	EXPECT_EQ(errors(), 0u);
+}
+
+// The interrupt for a tooth runs late when the ECU is busy with something else. The decoder is told when the tooth was
+// due, not when it ran, so it sees a perfect wheel however busy it is.
+TEST_F(TriggerEmulator, LateInterruptsDoNotMoveTeeth) {
+	setToothedWheel(60, 2);
+
+	// 6000 divides in to whole ticks per revolution, 7000 doesn't
+	for (int speed : {6000, 7000}) {
+		// Less than the time between teeth, and then enough for several to be overdue at once
+		for (int maxLateUs : {100, 700}) {
+			SCOPED_TRACE(testing::Message() << speed << " rpm, up to " << maxLateUs << " us late");
+			start(speed);
+			run(1000);
+			ASSERT_TRUE(synced());
+			uint32_t errorsBefore = errors();
+			EnableToothLogger();
+
+			int64_t begin = getTimeNowUs();
+			std::mt19937 rng(speed + maxLateUs);
+			for (int i = 0; i < 20'000; i++) {
+				scheduler.latencyUs = rng() % maxLateUs;
+				runEvents(50);
+				if (i % 100 == 0) {
+					engine->periodicFastCallback();
+					ASSERT_NEAR(rpm(), speed, speed * 0.001f);
+				}
+			}
+			scheduler.latencyUs = 0;
+
+			EXPECT_EQ(errors(), errorsBefore);
+			EXPECT_TRUE(synced());
+
+			// Rising edges, in ticks
+			std::vector<uint32_t> teeth;
+			bool last = true;
+			for (const auto& e : getCompositeEvents()) {
+				if (e.primaryTrigger && !last) {
+					teeth.push_back(e.timestamp);
+				}
+				last = e.primaryTrigger;
+			}
+			// None missing
+			ASSERT_NEAR(teeth.size(), (getTimeNowUs() - begin) * 1e-6 * speed / 60 * 58, 10);
+
+			double tooth = 60.0 * US2NT(US_PER_SECOND_LL) / speed / 60;
+			for (size_t i = 1; i < teeth.size(); i++) {
+				uint32_t gap = teeth[i] - teeth[i - 1];
+				ASSERT_NEAR(gap, gap > 1.5 * tooth ? 3 * tooth : tooth, 1.01) << "tooth " << i;
+			}
+
+			disableTriggerStimulator();
+			run(3000);
+		}
+	}
 }
 
 // An F4 or F7 stops for a second or two to write flash when a tune is burned. Afterwards the pattern carries on from

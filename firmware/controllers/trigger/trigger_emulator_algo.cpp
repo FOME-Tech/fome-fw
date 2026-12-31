@@ -36,9 +36,7 @@ TriggerEmulatorHelper::TriggerEmulatorHelper() {}
 static OutputPin emulatorOutputs[PWM_PHASE_MAX_WAVE_PER_PWM];
 
 void TriggerEmulatorHelper::handleEmulatorCallback(
-		const MultiChannelStateSequence& multiChannelStateSequence, int stateIndex) {
-	efitick_t stamp = getTimeNowNt();
-
+		const MultiChannelStateSequence& multiChannelStateSequence, int stateIndex, efitick_t timestamp) {
 	// todo: code duplication with TriggerStimulatorHelper::feedSimulatedEvent?
 #if EFI_SHAFT_POSITION_INPUT
 	for (size_t i = 0; i < PWM_PHASE_MAX_WAVE_PER_PWM; i++) {
@@ -48,7 +46,7 @@ void TriggerEmulatorHelper::handleEmulatorCallback(
 			isRise ^= (i == 0 && engineConfiguration->invertPrimaryTriggerSignal);
 			isRise ^= (i == 1 && engineConfiguration->invertSecondaryTriggerSignal);
 
-			handleShaftSignal(i, isRise, stamp);
+			handleShaftSignal(i, isRise, timestamp);
 		}
 	}
 #endif // EFI_SHAFT_POSITION_INPUT
@@ -161,8 +159,9 @@ private:
 		const auto& wave = shape().wave;
 
 		if (engine->triggerCentral.directSelfStimulation) {
-			// Straight in to the decoder
-			helper.handleEmulatorCallback(wave, m_index);
+			// Straight in to the decoder, with the time this edge was due instead of the time now. Interrupts that run
+			// late would otherwise look like uneven teeth.
+			helper.handleEmulatorCallback(wave, m_index, timeInCycle(m_edge));
 		} else if (hasStimPins) {
 			for (size_t i = 0; i < efi::size(emulatorOutputs); i++) {
 				emulatorOutputs[i].setValue(wave.getChannelState(i, m_index));

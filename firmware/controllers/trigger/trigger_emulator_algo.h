@@ -28,7 +28,8 @@ void disableTriggerStimulator();
 class TriggerEmulatorHelper {
 public:
 	TriggerEmulatorHelper();
-	void handleEmulatorCallback(const MultiChannelStateSequence& mcss, int stateIndex);
+	// timestamp is when the edge was due, which may be a little before now
+	void handleEmulatorCallback(const MultiChannelStateSequence& mcss, int stateIndex, efitick_t timestamp);
 };
 
 int getPreviousIndex(const int currentIndex, const int size);
