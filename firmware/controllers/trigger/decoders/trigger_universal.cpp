@@ -9,6 +9,9 @@
 
 #include "trigger_universal.h"
 
+#define NO_LEFT_FILTER -1
+#define NO_RIGHT_FILTER 1000
+
 /**
  * @see getCycleDuration
  */

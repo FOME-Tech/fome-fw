@@ -25,82 +25,7 @@ void initDodgeRam(TriggerWaveform* s) {
 	s->addEvent720(720, false, TriggerWheel::T_PRIMARY);
 }
 
-void configureNeon2003TriggerWaveformCrank(TriggerWaveform* s) {
-	s->initialize(FOUR_STROKE_CRANK_SENSOR, SyncEdge::RiseOnly);
-
-	s->setTriggerSynchronizationGap(3);
-
-	s->addEvent360(25, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(30, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(35, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(40, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(45, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(50, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(55, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(60, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(65, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(70, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(75, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(80, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(85, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(90, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(95, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(100, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(105, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(110, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(115, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(120, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(125, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(130, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(135, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(140, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(145, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(150, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(155, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(160, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(165, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(170, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(175, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(180, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(185, false, TriggerWheel::T_PRIMARY);
-	// gap 25
-	s->addEvent360(210, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(215, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(220, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(225, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(230, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(235, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(240, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(245, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(250, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(255, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(260, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(265, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(270, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(275, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(280, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(285, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(290, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(295, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(300, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(305, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(310, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(315, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(320, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(325, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(330, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(335, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(340, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(345, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(350, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(355, false, TriggerWheel::T_PRIMARY);
-	s->addEvent360(360, true, TriggerWheel::T_PRIMARY);
-}
-
 void configureNeon2003TriggerWaveformCam(TriggerWaveform* s) {
-	// todo: move sync point so that two channel does not have false trigger issues
-	bool useOnlyPrimary = true;
-
 	s->initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::Rise);
 
 	s->tdcPosition = 496;
@@ -121,202 +46,23 @@ gap=1.43/0.71
 	s->setTriggerSynchronizationGap2(0.75, 1.5);
 	s->setTriggerSynchronizationGap3(1, 0.65, 1.25);
 
-	float EPS_ANGLE = 0.3;
+	s->addEvent720(144, true, TriggerWheel::T_PRIMARY);
+	s->addEvent720(180, false, TriggerWheel::T_PRIMARY);
 
-	if (useOnlyPrimary) {
-		s->addEvent720(144, true, TriggerWheel::T_PRIMARY);
-		s->addEvent720(180, false, TriggerWheel::T_PRIMARY);
+	s->addEvent720(216, true, TriggerWheel::T_PRIMARY);
+	s->addEvent720(252, false, TriggerWheel::T_PRIMARY);
 
-		s->addEvent720(216, true, TriggerWheel::T_PRIMARY);
-		s->addEvent720(252, false, TriggerWheel::T_PRIMARY);
+	s->addEvent720(288, true, TriggerWheel::T_PRIMARY);
+	s->addEvent720(324, false, TriggerWheel::T_PRIMARY);
 
-		s->addEvent720(288, true, TriggerWheel::T_PRIMARY);
-		s->addEvent720(324, false, TriggerWheel::T_PRIMARY);
-
-		s->addEvent720(360, true, TriggerWheel::T_PRIMARY);	 // width = 144
-		s->addEvent720(504, false, TriggerWheel::T_PRIMARY); // width = 36
-		s->addEvent720(540, true, TriggerWheel::T_PRIMARY);
-		s->addEvent720(576, false, TriggerWheel::T_PRIMARY);
-		s->addEvent720(612, true, TriggerWheel::T_PRIMARY);
-		s->addEvent720(648, false, TriggerWheel::T_PRIMARY);
-		s->addEvent720(684, true, TriggerWheel::T_PRIMARY);
-		s->addEvent720(720, false, TriggerWheel::T_PRIMARY);
-
-	} else {
-		/**
-		 * 7 primary (four narrow + one wide + two narrow)
-		 * 64 secondary (one wide + 15 narrow + 16 narrow + one wide + 15 narrow + 16 narrow)
-		 *
-		 */
-
-		s->useOnlyPrimaryForSync = true;
-
-		s->addEvent720(25, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(30, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(35, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(40, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(45, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(50, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(55, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(60, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(65, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(70, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(75, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(80, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(85, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(90, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(95, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(100, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(105, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(110, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(115, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(120, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(125, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(130, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(135, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(140, true, TriggerWheel::T_SECONDARY);
-
-		s->addEvent720(144, true, TriggerWheel::T_PRIMARY);
-
-		s->addEvent720(145, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(150, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(155, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(160, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(165, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(170, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(175, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(180 - EPS_ANGLE, true, TriggerWheel::T_SECONDARY);
-
-		s->addEvent720(180, false, TriggerWheel::T_PRIMARY);
-
-		s->addEvent720(185, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(210, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(215, false, TriggerWheel::T_SECONDARY);
-
-		s->addEvent720(216, true, TriggerWheel::T_PRIMARY);
-
-		s->addEvent720(220, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(225, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(230, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(235, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(240, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(245, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(250, true, TriggerWheel::T_SECONDARY);
-
-		s->addEvent720(252, false, TriggerWheel::T_PRIMARY);
-
-		s->addEvent720(255, false, TriggerWheel::T_SECONDARY);
-
-		s->addEvent720(260, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(265, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(270, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(275, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(280, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(285, false, TriggerWheel::T_SECONDARY);
-
-		s->addEvent720(288, true, TriggerWheel::T_PRIMARY);
-
-		s->addEvent720(290, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(295, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(300, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(305, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(310, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(315, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(320, true, TriggerWheel::T_SECONDARY);
-
-		s->addEvent720(324, false, TriggerWheel::T_PRIMARY);
-
-		s->addEvent720(325, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(330, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(335, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(340, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(345, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(350, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(355, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(360 - EPS_ANGLE, true, TriggerWheel::T_SECONDARY);
-
-		s->addEvent720(360, true, TriggerWheel::T_PRIMARY);
-
-		s->addEvent720(385, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(390, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(395, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(400, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(405, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(410, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(415, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(420, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(425, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(430, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(435, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(440, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(445, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(450, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(455, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(460, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(465, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(470, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(475, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(480, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(485, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(490, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(495, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(500, true, TriggerWheel::T_SECONDARY);
-
-		s->addEvent720(504, false, TriggerWheel::T_PRIMARY);
-
-		s->addEvent720(505, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(510, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(515, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(520, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(525, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(530, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(535, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(540 - EPS_ANGLE, true, TriggerWheel::T_SECONDARY);
-
-		s->addEvent720(540, true, TriggerWheel::T_PRIMARY);
-
-		s->addEvent720(545, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(570, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(575, false, TriggerWheel::T_SECONDARY);
-
-		s->addEvent720(576, false, TriggerWheel::T_PRIMARY);
-		s->addEvent720(580, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(585, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(590, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(595, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(600, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(605, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(610, true, TriggerWheel::T_SECONDARY);
-
-		s->addEvent720(612, true, TriggerWheel::T_PRIMARY);
-		s->addEvent720(615, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(620, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(625, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(630, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(635, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(640, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(645, false, TriggerWheel::T_SECONDARY);
-
-		s->addEvent720(648, false, TriggerWheel::T_PRIMARY);
-		s->addEvent720(650, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(655, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(660, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(665, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(670, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(675, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(680, true, TriggerWheel::T_SECONDARY);
-
-		s->addEvent720(684, true, TriggerWheel::T_PRIMARY);
-		s->addEvent720(685, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(690, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(695, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(700, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(705, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(710, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(715, false, TriggerWheel::T_SECONDARY);
-		s->addEvent720(720 - EPS_ANGLE, true, TriggerWheel::T_SECONDARY);
-		s->addEvent720(720, false, TriggerWheel::T_PRIMARY);
-	}
+	s->addEvent720(360, true, TriggerWheel::T_PRIMARY);	 // width = 144
+	s->addEvent720(504, false, TriggerWheel::T_PRIMARY); // width = 36
+	s->addEvent720(540, true, TriggerWheel::T_PRIMARY);
+	s->addEvent720(576, false, TriggerWheel::T_PRIMARY);
+	s->addEvent720(612, true, TriggerWheel::T_PRIMARY);
+	s->addEvent720(648, false, TriggerWheel::T_PRIMARY);
+	s->addEvent720(684, true, TriggerWheel::T_PRIMARY);
+	s->addEvent720(720, false, TriggerWheel::T_PRIMARY);
 }
 
 void configureDodgeStratusTriggerWaveform(TriggerWaveform* s) {

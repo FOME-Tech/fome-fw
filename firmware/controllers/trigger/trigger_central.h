@@ -17,8 +17,6 @@
 #include "cyclic_buffer.h"
 #include "engine_phase_angle.h"
 
-#define MAP_CAM_BUFFER 64
-
 #ifndef RPM_LOW_THRESHOLD
 // no idea what is the best value, 25 is as good as any other guess
 #define RPM_LOW_THRESHOLD 25

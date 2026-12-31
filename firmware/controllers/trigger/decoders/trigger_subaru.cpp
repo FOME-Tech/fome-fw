@@ -172,7 +172,6 @@ void initializeSubaru_SVX(TriggerWaveform* s) {
 	 * Crank andle sensor #2 = T_CHANNEL_3 - not supported yet
 	 * Cam angle sensor = T_PRIMARY */
 #define SVX_CRANK_1 TriggerWheel::T_SECONDARY
-// #define SVX_CRANK_2			T_CHANNEL_3
 #define SVX_CAM TriggerWheel::T_PRIMARY
 
 #define CRANK_1_FALL(n) (20.0 + offset + 30.0 * (n))
@@ -188,18 +187,6 @@ void initializeSubaru_SVX(TriggerWaveform* s) {
 	s->addEvent720(CRANK_1_RISE(n) + cam_offset, true, SVX_CAM);                                                       \
 	s->addEvent720(CRANK_1_FALL(n) + cam_offset, false, SVX_CAM)
 
-#ifdef SVX_CRANK_2
-	/* Cr #2 signle tooth falling edge is (55 + 1) BTDC
-	 * preceding Cr #1 falling edge is (10 + 30 + 30) BTDC */
-	float crank_2_offset = (10.0 + 30.0 + 30.0) - (55.0 + 1.0);
-
-#define SUBARU_SVX_CRANK2_PULSE(n)                                                                                     \
-	s->addEvent720(CRANK_1_RISE(n) + crank_2_offset, true, SVX_CRANK_2);                                               \
-	s->addEvent720(CRANK_1_FALL(n) + crank_2_offset, false, SVX_CRANK_2)
-#else
-#define SUBARU_SVX_CRANK2_PULSE(n) (void)(n)
-#endif
-
 	/* we should use only falling edges */
 	// TODO: this trigger needs to be converted to SyncEdge::RiseOnly, so invert all rise/fall events!
 	// see https://github.com/rusefi/rusefi/issues/4624
@@ -213,8 +200,6 @@ void initializeSubaru_SVX(TriggerWaveform* s) {
 	SUBARU_SVX_CRANK1_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
-	/* crank #2 - one 1/1 */
-	SUBARU_SVX_CRANK2_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
 	n++;
@@ -226,27 +211,17 @@ void initializeSubaru_SVX(TriggerWaveform* s) {
 	SUBARU_SVX_CAM_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
-	/* crank #2 - three - 1/3 */
-	SUBARU_SVX_CRANK2_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
-	/* crank #2 - three - 2/3 */
-	SUBARU_SVX_CRANK2_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
 	/* +10 - TDC #6 */
-	/* crank #2 - three - 3/3 */
-	SUBARU_SVX_CRANK2_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
-	/* crank #2 - two - 1/2 */
-	SUBARU_SVX_CRANK2_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
-	/* crank #2 - two - 2/2 */
-	SUBARU_SVX_CRANK2_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
 	/* +10 - TDC #3 */
@@ -256,8 +231,6 @@ void initializeSubaru_SVX(TriggerWaveform* s) {
 	SUBARU_SVX_CRANK1_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
-	/* crank #2 - one - 1/1 */
-	SUBARU_SVX_CRANK2_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
 	n++;
@@ -267,27 +240,17 @@ void initializeSubaru_SVX(TriggerWaveform* s) {
 	SUBARU_SVX_CRANK1_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
-	/* crank #2 - three - 1/3 */
-	SUBARU_SVX_CRANK2_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
-	/* crank #2 - three - 2/3 */
-	SUBARU_SVX_CRANK2_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
 	/* +10 - TDC #5 */
-	/* crank #2 - three - 3/3 */
-	SUBARU_SVX_CRANK2_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
-	/* crank #2 - two - 1/2 */
-	SUBARU_SVX_CRANK2_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
-	/* crank #2 - two - 2/2 */
-	SUBARU_SVX_CRANK2_PULSE(n);
 	n++;
 	SUBARU_SVX_CRANK1_PULSE(n);
 	/* +10 - TDC #4 */
@@ -297,6 +260,5 @@ void initializeSubaru_SVX(TriggerWaveform* s) {
 	s->tdcPosition = 720 - 30;
 
 #undef SUBARU_SVX_CRANK1_PULSE
-#undef SUBARU_SVX_CRANK2_PULSE
 #undef SUBARU_SVX_CAM_PULSE
 }

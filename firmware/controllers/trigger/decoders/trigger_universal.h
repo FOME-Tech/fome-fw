@@ -9,9 +9,6 @@
 #pragma once
 #include "trigger_structure.h"
 
-#define NO_LEFT_FILTER -1
-#define NO_RIGHT_FILTER 1000
-
 void addSkippedToothTriggerEvents(
 		TriggerWheel wheel,
 		TriggerWaveform* s,

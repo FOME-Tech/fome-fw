@@ -347,19 +347,6 @@ void TriggerWaveform::addEvent(angle_t angle, bool state, TriggerWheel const cha
 
 	int index = pattern.findInsertionAngle(angle);
 
-	/**
-	 * todo: it would be nice to be able to provide trigger angles without sorting them externally
-	 * The idea here is to shift existing data - including handling high vs low state of the signals
-	 */
-	// todo: does this logic actually work? I think it does not! due to broken state handling
-	/*
-		for (int i = size - 1; i >= index; i--) {
-			for (int j = 0; j < TRIGGER_INPUT_PIN_COUNT; j++) {
-				pattern.waves[j].pinStates[i + 1] = pattern.getChannelState(j, index);
-			}
-			pattern.setSwitchTime(i + 1, pattern.getSwitchTime(i));
-		}
-	*/
 	isRiseEvent[index] = state;
 
 	if ((unsigned)index != pattern.edgeCount) {
@@ -540,7 +527,6 @@ void TriggerWaveform::initializeTriggerWaveform(
 
 		case trigger_type_e::TT_DODGE_NEON_2003_CRANK:
 			configureNeon2003TriggerWaveformCam(this);
-			//		configureNeon2003TriggerWaveformCrank(triggerShape);
 			break;
 
 		case trigger_type_e::TT_FORD_ASPIRE:
