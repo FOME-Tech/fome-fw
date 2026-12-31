@@ -61,12 +61,6 @@ void configureOnePlus16(TriggerWaveform* s) {
 	s->isSynchronizationNeeded = false;
 }
 
-static void kseriesTooth(TriggerWaveform* s, float end) {
-	// for VR we only handle rises so width does not matter much
-	s->addEvent360(end - 4, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(end, false, TriggerWheel::T_PRIMARY);
-}
-
 // trigger_type_e::TT_HONDA_K_CRANK_12_1
 void configureHondaK_12_1(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CRANK_SENSOR, SyncEdge::RiseOnly);
@@ -76,15 +70,12 @@ void configureHondaK_12_1(TriggerWaveform* s) {
 	// nominal gap 2.0
 	s->setTriggerSynchronizationGap2(1.1f, 2.4f);
 
-	int count = 12;
-	float tooth = 360 / count; // hint: tooth = 30
+	// for VR we only handle rises so width does not matter much
+	constexpr float width = 4;
 
 	// Extra "+1" tooth happens 1/3 of the way between first two teeth
-	kseriesTooth(s, tooth / 3);
-
-	for (int i = 1; i <= count; i++) {
-		kseriesTooth(s, tooth * i);
-	}
+	s->addTooth(10, width);
+	s->addToothedWheel(12, {}, width / 30);
 }
 
 /**
@@ -97,22 +88,11 @@ void configureHondaK_4_1(TriggerWaveform* s) {
 	s->setTriggerSynchronizationGap3(/*gapIndex*/ 0, 1.5, 4.5); // nominal 2.27
 	s->setTriggerSynchronizationGap3(/*gapIndex*/ 1, 0.1, 0.5); // nominal 0.28
 
-	angle_t start = 55.5;
-	angle_t end = 70.5;
-	s->addEvent360(start + 90 * 0, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(end + 90 * 0, false, TriggerWheel::T_PRIMARY);
-
-	s->addEvent360(start + 90 * 1, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(end + 90 * 1, false, TriggerWheel::T_PRIMARY);
-
-	s->addEvent360(start + 90 * 2, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(end + 90 * 2, false, TriggerWheel::T_PRIMARY);
-
-	s->addEvent360(start + 90 * 3, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(end + 90 * 3, false, TriggerWheel::T_PRIMARY);
-
-	s->addEvent360(353, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(360, false, TriggerWheel::T_PRIMARY);
+	// Four evenly spaced teeth, plus one extra
+	for (int i = 0; i < 4; i++) {
+		s->addTooth(70.5f + 90 * i, 15);
+	}
+	s->addTooth(360, 7);
 }
 
 /**

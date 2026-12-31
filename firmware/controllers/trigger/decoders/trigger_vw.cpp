@@ -7,19 +7,13 @@
 
 #include "pch.h"
 #include "trigger_vw.h"
-#include "trigger_universal.h"
 
 void setSkodaFavorit(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CRANK_SENSOR, SyncEdge::Rise);
 
-	s->addEvent360(46, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(177, false, TriggerWheel::T_PRIMARY);
-
-	s->addEvent360(180, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(183, false, TriggerWheel::T_PRIMARY);
-
-	s->addEvent360(226, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(360, false, TriggerWheel::T_PRIMARY);
+	s->addTooth(177, 131);
+	s->addTooth(183, 3);
+	s->addTooth(360, 134);
 
 	s->tdcPosition = 180 - 46;
 	s->setTriggerSynchronizationGap(3.91);
@@ -28,17 +22,9 @@ void setSkodaFavorit(TriggerWaveform* s) {
 void setVwConfiguration(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CRANK_SENSOR, SyncEdge::RiseOnly);
 
-	int totalTeethCount = 60;
-	int skippedCount = 2;
-
-	float engineCycle = FOUR_STROKE_ENGINE_CYCLE;
-	float toothWidth = 0.5;
-
-	addSkippedToothTriggerEvents(TriggerWheel::T_PRIMARY, s, 60, 2, toothWidth, 0, engineCycle, NO_LEFT_FILTER, 690);
-
-	float angleDown = engineCycle / totalTeethCount * (totalTeethCount - skippedCount - 1 + (1 - toothWidth));
-	s->addEventClamped(0 + angleDown + 12, true, TriggerWheel::T_PRIMARY, NO_LEFT_FILTER, NO_RIGHT_FILTER);
-	s->addEventClamped(0 + engineCycle, false, TriggerWheel::T_PRIMARY, NO_LEFT_FILTER, NO_RIGHT_FILTER);
+	// 60-2, where the last tooth is wider than the rest
+	s->addToothedWheel(60, {57, 58, 59});
+	s->addTooth(360, 9);
 
 	s->setTriggerSynchronizationGap2(1.6, 4);
 	s->setSecondTriggerSynchronizationGap(1); // this gap is not required to synch on perfect signal but is needed to

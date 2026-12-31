@@ -118,3 +118,36 @@ TEST(trigger, syncPointsOfEngineTypes) {
 
 	expectSyncPoint("vw ABA", engine_type_e::VW_ABA, 0);
 }
+
+// Teeth are in degrees of the wheel, so the same wheel is described the same way wherever it's mounted
+TEST(trigger, toothedWheelOnCrankOrCam) {
+	for (auto mode : {FOUR_STROKE_CRANK_SENSOR, FOUR_STROKE_CAM_SENSOR}) {
+		PrimaryTriggerWaveform shape;
+		shape.initialize(mode, SyncEdge::RiseOnly);
+		shape.addTooth(45, 10);
+		shape.addToothedWheel(4, {0, 2}, 0.25f);
+
+		// Slots 1 and 3 have teeth, which end where their slot does
+		float expected[] = {35, 45, 157.5f, 180, 337.5f, 360};
+		ASSERT_EQ(efi::size(expected), shape.getSize());
+		for (size_t i = 0; i < efi::size(expected); i++) {
+			EXPECT_FLOAT_EQ(expected[i] / 360, shape.pattern.getSwitchTime(i)) << i;
+			EXPECT_EQ(i % 2 == 0, shape.pattern.getChannelState(0, i)) << i;
+		}
+		EXPECT_FALSE(shape.shapeDefinitionError);
+	}
+}
+
+// A wheel that repeats is described as the whole wheel, but only the first repeat is stored
+TEST(trigger, toothedWheelThatRepeats) {
+	PrimaryTriggerWaveform shape;
+	shape.initialize(FOUR_STROKE_SYMMETRICAL_CRANK_SENSOR, SyncEdge::RiseOnly);
+	shape.addToothedWheel(36, {0, 1});
+
+	// 18 slots in half a turn, two of them empty
+	ASSERT_EQ(16u * 2, shape.getSize());
+	EXPECT_FLOAT_EQ(25.0f / 180, shape.pattern.getSwitchTime(0));
+	EXPECT_FLOAT_EQ(30.0f / 180, shape.pattern.getSwitchTime(1));
+	// Has to be exact, or the shape is rejected
+	EXPECT_EQ(1, shape.pattern.getSwitchTime(31));
+}

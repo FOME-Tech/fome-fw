@@ -10,7 +10,7 @@
 #include "trigger_subaru.h"
 
 static void
-initialize_one_of_36_2_2_2(TriggerWaveform* s, int firstCount, int secondCount, bool knownOperationModeHack) {
+initialize_one_of_36_2_2_2(TriggerWaveform* s, std::initializer_list<int> missing, bool knownOperationModeHack) {
 	s->initialize(FOUR_STROKE_CRANK_SENSOR, SyncEdge::RiseOnly);
 
 #if EFI_UNIT_TEST
@@ -20,32 +20,7 @@ initialize_one_of_36_2_2_2(TriggerWaveform* s, int firstCount, int secondCount, 
 	}
 #endif // EFI_UNIT_TEST
 
-	float wide = 30 * 2;
-	float narrow = 10 * 2;
-
-	float base = 0;
-
-	for (int i = 0; i < firstCount; i++) {
-		s->addEvent720(base + narrow / 2, false, TriggerWheel::T_PRIMARY);
-		s->addEvent720(base + narrow, true, TriggerWheel::T_PRIMARY);
-		base += narrow;
-	}
-
-	s->addEvent720(base + wide / 2, false, TriggerWheel::T_PRIMARY);
-	s->addEvent720(base + wide, true, TriggerWheel::T_PRIMARY);
-	base += wide;
-
-	for (int i = 0; i < secondCount; i++) {
-		s->addEvent720(base + narrow / 2, false, TriggerWheel::T_PRIMARY);
-		s->addEvent720(base + narrow, true, TriggerWheel::T_PRIMARY);
-		base += narrow;
-	}
-
-	s->addEvent720(720 - wide - wide / 2, false, TriggerWheel::T_PRIMARY);
-	s->addEvent720(720 - wide, true, TriggerWheel::T_PRIMARY);
-
-	s->addEvent720(720 - wide / 2, false, TriggerWheel::T_PRIMARY);
-	s->addEvent720(720, true, TriggerWheel::T_PRIMARY);
+	s->addToothedWheel(36, missing);
 }
 
 /**
@@ -53,7 +28,7 @@ initialize_one_of_36_2_2_2(TriggerWaveform* s, int firstCount, int secondCount, 
  * https://rusefi.com/forum/viewtopic.php?f=2&t=1932
  */
 void initialize36_2_2_2(TriggerWaveform* s) {
-	initialize_one_of_36_2_2_2(s, 12, 15, /*knownOperationModeHack*/ true);
+	initialize_one_of_36_2_2_2(s, {12, 13, 30, 31, 33, 34}, /*knownOperationModeHack*/ true);
 
 	s->setTriggerSynchronizationGap(0.333f);
 	s->setSecondTriggerSynchronizationGap(1.0f);
@@ -61,7 +36,7 @@ void initialize36_2_2_2(TriggerWaveform* s) {
 }
 
 void initializeSubaruEZ30(TriggerWaveform* s) {
-	initialize_one_of_36_2_2_2(s, 18, 9, /*knownOperationModeHack*/ false);
+	initialize_one_of_36_2_2_2(s, {18, 19, 30, 31, 33, 34}, /*knownOperationModeHack*/ false);
 
 	s->setTriggerSynchronizationGap3(/*gapIndex*/ 0, 0.25, 0.5);
 	s->setTriggerSynchronizationGap3(/*gapIndex*/ 1, 0.7, 1.5);

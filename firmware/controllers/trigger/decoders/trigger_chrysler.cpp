@@ -323,63 +323,12 @@ void configureDodgeStratusTriggerWaveform(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::RiseOnly);
 	s->tdcPosition = 150;
 
-	float w = 7;
-	float g = 20;
 	s->setTriggerSynchronizationGap2(CHRYSLER_NGC6_GAP - 0.25, CHRYSLER_NGC6_GAP + 0.4);
 
-	float base = 0;
-	// 2 teeth
-	float angle = base + 120.0 - w;
-	s->addEvent720(angle, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(angle + w, false, TriggerWheel::T_PRIMARY);
-	angle += g;
-	s->addEvent720(angle, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(angle + w, false, TriggerWheel::T_PRIMARY);
-
-	base += 120;
-	// 3 teeth
-	angle = base + 120.0 - w;
-	s->addEvent720(angle, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(angle + w, false, TriggerWheel::T_PRIMARY);
-	angle += g;
-	s->addEvent720(angle, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(angle + w, false, TriggerWheel::T_PRIMARY);
-	angle += g;
-	s->addEvent720(angle, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(angle + w, false, TriggerWheel::T_PRIMARY);
-
-	base += 120;
-	// 2 teeth
-	angle = base + 120.0 - w;
-	s->addEvent720(angle, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(angle + w, false, TriggerWheel::T_PRIMARY);
-	angle += g;
-	s->addEvent720(angle, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(angle + w, false, TriggerWheel::T_PRIMARY);
-
-	base += 120;
-	// just one
-	angle = base + 120.0 - w;
-	s->addEvent720(angle, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(angle + w, false, TriggerWheel::T_PRIMARY);
-
-	base += 120;
-	// 3 teeth
-	angle = base + 120.0 - w;
-	s->addEvent720(angle, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(angle + w, false, TriggerWheel::T_PRIMARY);
-	angle += g;
-	s->addEvent720(angle, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(angle + w, false, TriggerWheel::T_PRIMARY);
-	angle += g;
-	s->addEvent720(angle, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(angle + w, false, TriggerWheel::T_PRIMARY);
-
-	base += 120;
-	// just one again
-	angle = base + 120.0 - w;
-	s->addEvent720(angle, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(angle + w, false, TriggerWheel::T_PRIMARY);
+	// Groups of 2, 3, 2, 1, 3 and 1 teeth, starting every 60 degrees
+	for (int fall : {60, 70, 120, 130, 140, 180, 190, 240, 300, 310, 320, 360}) {
+		s->addTooth(fall, 3.5);
+	}
 }
 
 void configureNeon1995TriggerWaveformOnlyCrank(TriggerWaveform* s) {

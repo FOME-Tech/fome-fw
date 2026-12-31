@@ -61,40 +61,12 @@ void configureGm60_2_2_2(TriggerWaveform* s) {
 void configureGmTriggerWaveform(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CRANK_SENSOR, SyncEdge::RiseOnly);
 
-	float w = 5;
-
-	s->addEvent360(60 - w, true);
-	s->addEvent360(60, false);
-
-	s->addEvent360(120 - w, true);
-	s->addEvent360(120.0, false);
-
-	s->addEvent360(180 - w, true);
-	s->addEvent360(180, false);
-
-	s->addEvent360(240 - w, true);
-	s->addEvent360(240.0, false);
-
-	s->addEvent360(300 - w, true);
-	s->addEvent360(300.0, false);
-
-	s->addEvent360(350 - w, true);
-	s->addEvent360(350.0, false);
-
-	s->addEvent360(360 - w, true);
-	s->addEvent360(360.0, false);
+	// Six evenly spaced teeth, plus one extra
+	for (int fall : {60, 120, 180, 240, 300, 350, 360}) {
+		s->addTooth(fall, 5);
+	}
 
 	s->setTriggerSynchronizationGap(6);
-}
-
-static int gm_tooth_pair(float startAngle, bool isShortLong, TriggerWaveform* s, int mult, float shortToothWidth) {
-	int window = (isShortLong ? shortToothWidth : (15 - shortToothWidth)) * mult;
-	int end = startAngle + mult * 15;
-
-	s->addEvent720(startAngle + window, true);
-	s->addEvent720(end, false);
-
-	return end;
 }
 
 /**
@@ -139,13 +111,11 @@ static void initGmLS24(TriggerWaveform* s, float shortToothWidth) {
 
 	uint32_t code = 0x0A33BE;
 
-	int angle = 0;
-
 	for (int i = 0; i < 24; i++) {
-		bool bit = code & 0x000001;
-		code = code >> 1;
+		// An early rising edge makes a wide tooth, as the falling edges are evenly spaced
+		bool isWide = (code >> i) & 1;
 
-		angle = gm_tooth_pair(angle, bit, s, CRANK_MODE_MULTIPLIER, shortToothWidth);
+		s->addTooth(15 * (i + 1), isWide ? 15 - shortToothWidth : shortToothWidth);
 	}
 }
 

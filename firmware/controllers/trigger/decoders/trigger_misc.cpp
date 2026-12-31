@@ -8,20 +8,16 @@
 #include "pch.h"
 
 #include "trigger_misc.h"
-#include "trigger_universal.h"
 
 // trigger_type_e::TT_FIAT_IAW_P8
 void configureFiatIAQ_P8(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::Rise);
 
-	int width = 60;
-	s->tdcPosition = width;
+	s->tdcPosition = 60;
 
-	s->addEvent720(width, true);
-	s->addEvent720(180, false);
+	s->addTooth(90, 60);
+	s->addTooth(360, 240);
 
-	s->addEvent720(180 + width, true);
-	s->addEvent720(720, false);
 	s->setTriggerSynchronizationGap(3);
 }
 
@@ -36,60 +32,29 @@ void configureFordPip(TriggerWaveform* s) {
 
 	s->setTriggerSynchronizationGap(0.66);
 	s->setSecondTriggerSynchronizationGap(1.25);
-	/**
-	 * sensor is mounted on distributor but trigger shape is defined in engine cycle angles
-	 */
-	int oneCylinder = s->getCycleDuration() / 8;
 
-	s->addEventAngle(oneCylinder * 0.75, true);
-	s->addEventAngle(oneCylinder, false);
-
-	for (int i = 2; i <= 8; i++) {
-		s->addEventAngle(oneCylinder * (i - 0.5), true);
-		s->addEventAngle(oneCylinder * i, false);
-	}
+	// Sensor is mounted on the distributor, which turns at cam speed. One tooth per cylinder, and the one for
+	// cylinder #1 is narrow.
+	s->addTooth(45, 11.25);
+	s->addToothedWheel(8, {0});
 }
 
 void configureFordST170(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::RiseOnly);
-	int width = 10;
 
-	int total = s->getCycleDuration() / 8;
-
-	s->addEventAngle(1 * total - width, true);
-	s->addEventAngle(1 * total, false);
-
-	s->addEventAngle(2 * total - width, true);
-	s->addEventAngle(2 * total, false);
-
-	s->addEventAngle(4 * total - width, true);
-	s->addEventAngle(4 * total, false);
-
-	s->addEventAngle(6 * total - width, true);
-	s->addEventAngle(6 * total, false);
-
-	s->addEventAngle(8 * total - width, true);
-	s->addEventAngle(8 * total, false);
+	for (int fall : {45, 90, 180, 270, 360}) {
+		s->addTooth(fall, 5);
+	}
 }
 
 void configureDaihatsu4(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::RiseOnly);
 
-	int width = 10;
-
 	s->setTriggerSynchronizationGap(0.125);
 
-	s->addEventAngle(30 - width, true);
-	s->addEventAngle(30, false);
-
-	s->addEventAngle(s->getCycleDuration() / 3 - width, true);
-	s->addEventAngle(s->getCycleDuration() / 3, false);
-
-	s->addEventAngle(s->getCycleDuration() / 3 * 2 - width, true);
-	s->addEventAngle(s->getCycleDuration() / 3 * 2, false);
-
-	s->addEventAngle(s->getCycleDuration() - width, true);
-	s->addEventAngle(s->getCycleDuration(), false);
+	for (int fall : {15, 120, 240, 360}) {
+		s->addTooth(fall, 5);
+	}
 }
 
 void configureBarra3plus1cam(TriggerWaveform* s) {
@@ -100,28 +65,8 @@ void configureBarra3plus1cam(TriggerWaveform* s) {
 	// short = 60 deg
 	// long = 120 deg
 
-	{
-		int offset = 120;
-
-		s->addEventAngle(offset + 2 * 0 - 10, true);
-		s->addEventAngle(offset + 2 * 0 + 0, false);
-
-		// short gap 60 deg
-
-		s->addEventAngle(offset + 2 * 60 - 10, true);
-		s->addEventAngle(offset + 2 * 60 + 0, false);
-
-		// long gap 120 deg
-
-		s->addEventAngle(offset + 2 * 180 - 10, true);
-		s->addEventAngle(offset + 2 * 180 + 0, false);
-
-		// long gap 120 deg
-
-		s->addEventAngle(offset + 2 * 300 - 10, true);
-		s->addEventAngle(offset + 2 * 300 + 0, false);
-
-		// short gap, 60 deg back to zero/720
+	for (int fall : {60, 120, 240, 360}) {
+		s->addTooth(fall, 5);
 	}
 
 	// sync tooth is the zero tooth, the first short gap after two long gaps
@@ -133,18 +78,7 @@ void configureBarra3plus1cam(TriggerWaveform* s) {
 void configureBenelli(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CRANK_SENSOR, SyncEdge::RiseOnly);
 
-	constexpr float magic = 15;
-
-	float angle = 3 * magic;
-
-	s->addEvent360(angle / 2 /* 22.5 */, true);
-	s->addEvent360(angle /*     45   */, false);
-
-	for (int i = 0; i < 24 - 3; i++) {
-		angle += magic / 2;
-		s->addEvent360(angle, true);
-
-		angle += magic / 2;
-		s->addEvent360(angle, false);
-	}
+	// 24 slots with two missing, and the first tooth after them is wide
+	s->addTooth(45, 22.5);
+	s->addToothedWheel(24, {0, 1, 2});
 }

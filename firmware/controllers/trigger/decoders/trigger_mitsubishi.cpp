@@ -8,7 +8,6 @@
 #include "pch.h"
 
 #include "trigger_mitsubishi.h"
-#include "trigger_universal.h"
 
 void configureFordAspireTriggerWaveform(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::RiseOnly);
@@ -120,51 +119,8 @@ void initializeMitsubishi4gMess(TriggerWaveform* s) {
 void initialize36_2_1_1(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CRANK_SENSOR, SyncEdge::RiseOnly);
 	s->tdcPosition = 90;
-	int totalTeethCount = 36;
 
-	float engineCycle = FOUR_STROKE_ENGINE_CYCLE;
-	float toothWidth = 0.5;
-
-	float oneTooth = 720 / totalTeethCount;
-
-	float offset = (36 - 11 - 12 - 11) * oneTooth;
-
-	addSkippedToothTriggerEvents(
-			TriggerWheel::T_PRIMARY,
-			s,
-			totalTeethCount,
-			0,
-			toothWidth,
-			/*offset*/ offset,
-			engineCycle,
-			NO_LEFT_FILTER,
-			offset + 11 * oneTooth + 1);
-
-	offset += (11 + 1) * oneTooth;
-
-	addSkippedToothTriggerEvents(
-			TriggerWheel::T_PRIMARY,
-			s,
-			totalTeethCount,
-			0,
-			toothWidth,
-			/*offset*/ offset,
-			engineCycle,
-			NO_LEFT_FILTER,
-			offset + 11 * oneTooth + 1);
-
-	offset += (11 + 1) * oneTooth;
-
-	addSkippedToothTriggerEvents(
-			TriggerWheel::T_PRIMARY,
-			s,
-			totalTeethCount,
-			0,
-			toothWidth,
-			/*offset*/ offset,
-			engineCycle,
-			NO_LEFT_FILTER,
-			offset + 10 * oneTooth + 1);
+	s->addToothedWheel(36, {0, 1, 13, 25});
 
 	s->setTriggerSynchronizationGap(3);
 	s->setSecondTriggerSynchronizationGap(1); // redundancy
@@ -174,38 +130,8 @@ void initialize36_2_1_1(TriggerWaveform* s) {
 void initialize36_2_1(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CRANK_SENSOR, SyncEdge::RiseOnly);
 	s->tdcPosition = 90;
-	int totalTeethCount = 36;
 
-	float engineCycle = FOUR_STROKE_ENGINE_CYCLE;
-	float toothWidth = 0.5;
-
-	float oneTooth = 720 / totalTeethCount;
-
-	float offset = (36 - 16 - 2 - 17) * oneTooth;
-
-	addSkippedToothTriggerEvents(
-			TriggerWheel::T_PRIMARY,
-			s,
-			totalTeethCount,
-			0,
-			toothWidth,
-			/*offset*/ offset,
-			engineCycle,
-			NO_LEFT_FILTER,
-			offset + 16 * oneTooth + 1);
-
-	offset += (16 + 2) * oneTooth;
-
-	addSkippedToothTriggerEvents(
-			TriggerWheel::T_PRIMARY,
-			s,
-			totalTeethCount,
-			0,
-			toothWidth,
-			/*offset*/ offset,
-			engineCycle,
-			NO_LEFT_FILTER,
-			offset + 17 * oneTooth + 1);
+	s->addToothedWheel(36, {0, 17, 18});
 
 	s->setTriggerSynchronizationGap(3);
 	s->setSecondTriggerSynchronizationGap(1); // redundancy
@@ -214,18 +140,9 @@ void initialize36_2_1(TriggerWaveform* s) {
 void initializeVvt3A92(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CRANK_SENSOR, SyncEdge::RiseOnly);
 
-	int w = 5;
-	s->addEvent360(120 - w, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(120, false, TriggerWheel::T_PRIMARY);
-
-	s->addEvent360(12 + 120 - w, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(12 + 120, false, TriggerWheel::T_PRIMARY);
-
-	s->addEvent360(240 - w, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(240, false, TriggerWheel::T_PRIMARY);
-
-	s->addEvent360(360 - w, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(360, false, TriggerWheel::T_PRIMARY);
+	for (int fall : {120, 132, 240, 360}) {
+		s->addTooth(fall, 5);
+	}
 
 	s->setTriggerSynchronizationGap(9);
 	s->setSecondTriggerSynchronizationGap(0.11); // redundancy

@@ -131,40 +131,27 @@ void configure3_1_cam(TriggerWaveform* s) {
  * https://rusefi.com/forum/viewtopic.php?f=5&t=1977
  */
 void configureKawaKX450F(TriggerWaveform* s) {
-	float engineCycle = FOUR_STROKE_ENGINE_CYCLE;
 	s->initialize(FOUR_STROKE_CRANK_SENSOR, SyncEdge::Rise);
 
 	s->setTriggerSynchronizationGap(2.28);
 
-	float toothWidth = 3 / 20.0;
-
-	addSkippedToothTriggerEvents(
-			TriggerWheel::T_PRIMARY, s, 18, 0, toothWidth, 0, engineCycle, NO_LEFT_FILTER, 720 - 39);
-
-	s->addEvent(0.97, true, TriggerWheel::T_PRIMARY);
-	s->addEvent(1, false, TriggerWheel::T_PRIMARY);
+	// 18 teeth, the last one wider than the rest
+	s->addToothedWheel(18, {17}, 0.15f);
+	s->addTooth(360, 10.8);
 }
 
 void configureQuickStartSenderWheel(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::Fall);
 
-	int offset = 20;
-
 	// our preference is to sync not too close to crank sync point
 	s->setTriggerSynchronizationGap(0.645);
 	s->setSecondTriggerSynchronizationGap(1.556);
 
-	s->addEvent360(offset + 0, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(offset + 70, false, TriggerWheel::T_PRIMARY);
-
-	s->addEvent360(offset + 90, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(offset + 110, false, TriggerWheel::T_PRIMARY);
-
-	s->addEvent360(offset + 180, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(offset + 200, false, TriggerWheel::T_PRIMARY);
-
-	s->addEvent360(offset + 270, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(offset + 340, false, TriggerWheel::T_PRIMARY);
+	// Two wide teeth and two narrow ones
+	s->addTooth(90, 70);
+	s->addTooth(130, 20);
+	s->addTooth(220, 20);
+	s->addTooth(360, 70);
 }
 
 // Useful for:

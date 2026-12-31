@@ -248,6 +248,28 @@ void TriggerWaveform::addEventAngle(angle_t angle, bool state, TriggerWheel cons
 	addEvent(angle / getCycleDuration(), state, channelIndex);
 }
 
+angle_t TriggerWaveform::getWheelDuration() const {
+	// A cam wheel turns once per engine cycle
+	return m_operationMode == FOUR_STROKE_CAM_SENSOR ? 360 : getCycleDuration();
+}
+
+void TriggerWaveform::addTooth(angle_t fallAngle, angle_t width) {
+	addEvent((fallAngle - width) / getWheelDuration(), true);
+	addEvent(fallAngle / getWheelDuration(), false);
+}
+
+void TriggerWaveform::addToothedWheel(int slots, std::initializer_list<int> missing, float toothWidth) {
+	// If the wheel repeats, only the first repeat is stored
+	int storedSlots = slots * getWheelDuration() / 360;
+
+	for (int i = 0; i < storedSlots; i++) {
+		if (std::find(missing.begin(), missing.end(), i) == missing.end()) {
+			// Work out each angle from the tooth number, so that no rounding error builds up around the wheel
+			addTooth(360.0f * (i + 1) / slots, 360.0f * toothWidth / slots);
+		}
+	}
+}
+
 void TriggerWaveform::addEvent(angle_t angle, bool state, TriggerWheel const channelIndex) {
 	efiAssertVoid(ObdCode::CUSTOM_OMODE_UNDEF, m_operationMode != OM_NONE, "operationMode not set");
 

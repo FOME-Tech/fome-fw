@@ -16,42 +16,11 @@
 void initializeRoverK(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CRANK_SENSOR, SyncEdge::RiseOnly);
 
-	float tooth = 20;
-
 	s->setTriggerSynchronizationGap(2.0);
 	// wow that's odd
 	s->setSecondTriggerSynchronizationGap2(0.0001, 100000);
 	s->setThirdTriggerSynchronizationGap(2);
 
-	float base = 0;
-
-	for (int i = 0; i < 2; i++) {
-		s->addEvent720(base + tooth / 2, true);
-		s->addEvent720(base + tooth, false);
-		base += tooth;
-	}
-	base += tooth;
-	for (int i = 0; i < 2; i++) {
-		s->addEvent720(base + tooth / 2, true);
-		s->addEvent720(base + tooth, false);
-		base += tooth;
-	}
-	base += tooth;
-	for (int i = 0; i < 14; i++) {
-		s->addEvent720(base + tooth / 2, true);
-		s->addEvent720(base + tooth, false);
-		base += tooth;
-	}
-	base += tooth;
-	for (int i = 0; i < 3; i++) {
-		s->addEvent720(base + tooth / 2, true);
-		s->addEvent720(base + tooth, false);
-		base += tooth;
-	}
-	base += tooth;
-	for (int i = 0; i < 11; i++) {
-		s->addEvent720(base + tooth / 2, true);
-		s->addEvent720(base + tooth, false);
-		base += tooth;
-	}
+	// 36 slots, with four single teeth missing
+	s->addToothedWheel(36, {2, 5, 20, 24});
 }

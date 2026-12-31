@@ -10,6 +10,8 @@
 
 #pragma once
 
+#include <initializer_list>
+
 #include "trigger_pattern.h"
 #include "engine_configuration_generated_structures.h"
 #include "engine_state.h"
@@ -239,6 +241,28 @@ public:
 	 */
 	void addEventAngle(angle_t angle, bool state, TriggerWheel const channelIndex = TriggerWheel::T_PRIMARY);
 
+	/**
+	 * Describe a single physical wheel, in degrees of the wheel itself: one turn is 360, whether it's on the
+	 * crank or the cam. (Everything that isn't about the wheel, such as tdcPosition, is in crank degrees.)
+	 *
+	 * Teeth have to be added in order, and the last one has to end where the pattern does. That's at 360, or
+	 * earlier if the wheel repeats and only the first repeat is stored: 180 for FOUR_STROKE_SYMMETRICAL_CRANK_SENSOR.
+	 *
+	 * For a crank and a cam wheel together there isn't one wheel to measure, so use addEvent720.
+	 */
+
+	// One tooth, which rises `width` before `fallAngle`
+	void addTooth(angle_t fallAngle, angle_t width);
+
+	/**
+	 * A wheel with evenly spaced teeth, some of them missing.
+	 *
+	 * @param slots how many teeth there would be around the whole wheel if none were missing
+	 * @param missing which ones are, counting from 0. If the wheel repeats, only those in the first repeat.
+	 * @param toothWidth how much of its slot a tooth fills. Each tooth is at the end of its slot.
+	 */
+	void addToothedWheel(int slots, std::initializer_list<int> missing = {}, float toothWidth = 0.5f);
+
 	/* (0..720] angle range
 	 * Deprecated?
 	 */
@@ -287,6 +311,9 @@ private:
 	 * These angles are in trigger DESCRIPTION coordinates - i.e. the way you add events while declaring trigger shape
 	 */
 	angle_t getSwitchAngle(int index) const;
+
+	// How far the wheel turns in one time through this pattern, in degrees of the wheel
+	angle_t getWheelDuration() const;
 
 	/**
 	 * This variable is used to confirm that events are added in the right order.

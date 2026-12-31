@@ -121,23 +121,8 @@ void initializeMazdaMiataVVtTestShape(TriggerWaveform* s) {
 void configureMazdaProtegeSOHC(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::Both);
 
-	//	float w = 720 / 4 * 0.215;
-	float a = 5;
-
-	float z = 0.093;
-	a = 180;
-	s->addEvent720(a - z * 720, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(a, false, TriggerWheel::T_PRIMARY);
-
-	a += 180;
-	s->addEvent720(a - z * 720, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(a, false, TriggerWheel::T_PRIMARY);
-	a += 180;
-	s->addEvent720(a - z * 720, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(a, false, TriggerWheel::T_PRIMARY);
-	a += 180;
-	s->addEvent720(a - z * 720, true, TriggerWheel::T_PRIMARY);
-	s->addEvent720(a, false, TriggerWheel::T_PRIMARY);
+	// Four identical teeth
+	s->addToothedWheel(4, {}, 0.372f);
 
 	s->isSynchronizationNeeded = false;
 	s->shapeWithoutTdc = true;
@@ -209,27 +194,16 @@ void initializeMazdaMiataNaCamShape(TriggerWaveform* s) {
 void initializeMazdaSkyactivCam(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::RiseOnly);
 
-	// wide
-	s->addEvent360(50, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(70, false, TriggerWheel::T_PRIMARY);
-	// narrow
-	s->addEvent360(80, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(90, false, TriggerWheel::T_PRIMARY);
+	// Some teeth are twice as wide as others
+	constexpr int narrow = 10;
+	constexpr int wide = 20;
 
-	// wide
-	s->addEvent360(140, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(160, false, TriggerWheel::T_PRIMARY);
-	// narrow
-	s->addEvent360(170, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(180, false, TriggerWheel::T_PRIMARY);
-
-	// wide
-	s->addEvent360(250, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(270, false, TriggerWheel::T_PRIMARY);
-
-	// wide
-	s->addEvent360(340, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(360, false, TriggerWheel::T_PRIMARY);
+	s->addTooth(70, wide);
+	s->addTooth(90, narrow);
+	s->addTooth(160, wide);
+	s->addTooth(180, narrow);
+	s->addTooth(270, wide);
+	s->addTooth(360, wide);
 
 	s->setTriggerSynchronizationGap(0.43);
 	s->setSecondTriggerSynchronizationGap(0.78);
@@ -239,33 +213,10 @@ void initializeMazdaSkyactivCam(TriggerWaveform* s) {
 void initializeMazdaLCam(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::RiseOnly);
 
-	// 6 teeth:
-	// 0, 60, 90, 150, 180, 270
-	// Tooth at 0 is just before #1 TDC
-
-	// 60
-	s->addEvent360(50, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(60, false, TriggerWheel::T_PRIMARY);
-
-	// 90
-	s->addEvent360(80, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(90, false, TriggerWheel::T_PRIMARY);
-
-	// 150
-	s->addEvent360(140, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(150, false, TriggerWheel::T_PRIMARY);
-
-	// 180
-	s->addEvent360(170, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(180, false, TriggerWheel::T_PRIMARY);
-
-	// 270
-	s->addEvent360(260, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(270, false, TriggerWheel::T_PRIMARY);
-
-	// 0 (aka 360)
-	s->addEvent360(350, true, TriggerWheel::T_PRIMARY);
-	s->addEvent360(360, false, TriggerWheel::T_PRIMARY);
+	// 6 teeth, the last one (360, aka 0) is just before #1 TDC
+	for (int fall : {60, 90, 150, 180, 270, 360}) {
+		s->addTooth(fall, 10);
+	}
 
 	s->setTriggerSynchronizationGap3(0, 0.32, 0.8);
 	s->setTriggerSynchronizationGap3(1, 1.5, 2.5);

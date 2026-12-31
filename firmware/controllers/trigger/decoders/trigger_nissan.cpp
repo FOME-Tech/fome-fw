@@ -10,7 +10,6 @@
 #include "pch.h"
 
 #include "trigger_nissan.h"
-#include "trigger_universal.h"
 
 /**
  * 8,2,2,2 Nissan pattern
@@ -22,57 +21,22 @@ void initializeNissanSR20VE_4(TriggerWaveform* s) {
 
 	s->setTriggerSynchronizationGap2(9.67 * 0.75, 16);
 
-	float width = 4;
-
-	s->addEvent720(1 * 180 - 4 * width, true);
-	s->addEvent720(1 * 180, false);
-
-	s->addEvent720(2 * 180 - width, true);
-	s->addEvent720(2 * 180, false);
-
-	s->addEvent720(3 * 180 - width, true);
-	s->addEvent720(3 * 180, false);
-
-	s->addEvent720(4 * 180 - width, true);
-	s->addEvent720(4 * 180, false);
-}
-
-static void addPrimaryToothEndingAt(TriggerWaveform* s, float fallAngle) {
-	int vvtWidth = 20;
-
-	s->addEventAngle(fallAngle - vvtWidth, true);
-	s->addEventAngle(fallAngle, false);
+	// One wide tooth and three narrow ones
+	s->addTooth(90, 8);
+	s->addTooth(180, 2);
+	s->addTooth(270, 2);
+	s->addTooth(360, 2);
 }
 
 void initializeNissanVQvvt(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::RiseOnly);
 
-	int offset = 720 - 520;
-
-	addPrimaryToothEndingAt(s, offset + 40);
-	addPrimaryToothEndingAt(s, offset + 160);
-	addPrimaryToothEndingAt(s, offset + 200);
-	addPrimaryToothEndingAt(s, offset + 280);
-	addPrimaryToothEndingAt(s, offset + 320);
-	addPrimaryToothEndingAt(s, offset + 520);
+	for (int fall : {120, 180, 200, 240, 260, 360}) {
+		s->addTooth(fall, 10);
+	}
 
 	s->setTriggerSynchronizationGap2(4, 6);
 	s->setSecondTriggerSynchronizationGap2(0.35f, 0.7f);
-}
-
-void makeNissanPattern(TriggerWaveform* s, size_t halfCylinderCount, size_t totalWheel, size_t missing) {
-
-	auto toothAngle = 360.0f / totalWheel;
-
-	auto patternTeeth = totalWheel / halfCylinderCount;
-	auto toothCount = patternTeeth - missing;
-
-	float currentAngle = missing * toothAngle;
-	for (size_t i = 0; i < toothCount; i++) {
-		currentAngle += toothAngle;
-		s->addEventAngle(currentAngle - 5, true);
-		s->addEventAngle(currentAngle, false);
-	}
 }
 
 void initializeNissanVQ35crank(TriggerWaveform* s) {
@@ -81,7 +45,7 @@ void initializeNissanVQ35crank(TriggerWaveform* s) {
 	s->tdcPosition = 675;
 
 	// 6 cylinder = 36 tooth wheel, missing 2 teeth in 3 spots
-	makeNissanPattern(s, 3, 36, 2);
+	s->addToothedWheel(36, {0, 1});
 	s->setTriggerSynchronizationGap3(/*gapIndex*/ 0, 0.2, 0.5);
 	s->setTriggerSynchronizationGap3(/*gapIndex*/ 1, 2, 4);
 	s->setTriggerSynchronizationGap3(/*gapIndex*/ 2, 0.6, 1.4);
@@ -93,7 +57,7 @@ void initializeNissanMR18crank(TriggerWaveform* s) {
 	s->tdcPosition = 80;
 
 	// 4 cylinder = 36 tooth wheel, missing 2 teeth in 2 spots
-	makeNissanPattern(s, 2, 36, 2);
+	s->addToothedWheel(36, {0, 1});
 	s->setTriggerSynchronizationGap(0.33);
 }
 
@@ -104,17 +68,8 @@ void initializeNissanQR25crank(TriggerWaveform* s) {
 
 	s->tdcPosition = 585;
 
-	float currentAngle = 20;
-	for (int i = 0; i < 16; i++) {
-		currentAngle += 10;
-		s->addEventAngle(currentAngle - 5, true);
-		s->addEventAngle(currentAngle, false);
-	}
-}
-
-static void addvq30tooth(TriggerWaveform* s, float angle) {
-	s->addEvent360(angle - 4, true);
-	s->addEvent360(angle, false);
+	// 36 tooth wheel, missing 2 teeth in 2 spots
+	s->addToothedWheel(36, {0, 1});
 }
 
 // yes, this is CAM shaft shape NOT crank shaft shape!
@@ -124,34 +79,18 @@ void initializeNissanVQ30cam(TriggerWaveform* s) {
 
 	s->tdcPosition = 120;
 
-	int x = 360 + 52;
-
-	addvq30tooth(s, x - (360 - 9 * 0));
-	addvq30tooth(s, x - (360 - 9 * 1));
-	addvq30tooth(s, x - (360 - 9 * 2));
-
-	addvq30tooth(s, x - (252 + 9 * 5));
-	addvq30tooth(s, x - (252 + 9 * 4));
-	addvq30tooth(s, x - (252 + 9 * 3));
-	addvq30tooth(s, x - (252 + 9 * 2));
-	addvq30tooth(s, x - (252 + 9 * 1));
-	addvq30tooth(s, x - (252 + 9 * 0));
-
-	addvq30tooth(s, x - (236));
-
-	addvq30tooth(s, x - (152 + 9 * 3));
-	addvq30tooth(s, x - (152 + 9 * 2));
-	addvq30tooth(s, x - (152 + 9 * 1));
-	addvq30tooth(s, x - (152 + 9 * 0));
-
-	addvq30tooth(s, x - (85 + 9 * 4));
-	addvq30tooth(s, x - (85 + 9 * 3));
-	addvq30tooth(s, x - (85 + 9 * 2));
-	addvq30tooth(s, x - (85 + 9 * 1));
-	addvq30tooth(s, x - (85 + 9 * 0));
-
-	addvq30tooth(s, x - (52 + 9 * 1));
-	addvq30tooth(s, x - (52 + 9 * 0));
+	// Teeth within a group are 9 degrees apart
+	constexpr int teeth[] = {
+			52,	 61,  70,				  // 3
+			115, 124, 133, 142, 151, 160, // 6
+			176,						  // 1
+			233, 242, 251, 260,			  // 4
+			291, 300, 309, 318, 327,	  // 5
+			351, 360,					  // 2
+	};
+	for (int fall : teeth) {
+		s->addTooth(fall, 4);
+	}
 
 	s->setTriggerSynchronizationGap3(
 			/*gapIndex*/ 0, 5.78 * TRIGGER_GAP_DEVIATION_LOW, 5.78 * TRIGGER_GAP_DEVIATION_HIGH);
@@ -172,24 +111,25 @@ void initializeNissanMRvvt(TriggerWaveform* s) {
 
 	// Teeth within a group are spaced 17 cam degrees apart
 	int toothSpacing = 17;
+	int toothWidth = 4;
 
 	// "1"
-	addvq30tooth(s, x + 0); // <-- sync point here
+	s->addTooth(x + 0, toothWidth); // <-- sync point here
 
 	// "3"
-	addvq30tooth(s, x + 90 + 0 * toothSpacing);
-	addvq30tooth(s, x + 90 + 1 * toothSpacing);
-	addvq30tooth(s, x + 90 + 2 * toothSpacing);
+	s->addTooth(x + 90 + 0 * toothSpacing, toothWidth);
+	s->addTooth(x + 90 + 1 * toothSpacing, toothWidth);
+	s->addTooth(x + 90 + 2 * toothSpacing, toothWidth);
 
 	// "4"
-	addvq30tooth(s, x + 180 + 0 * toothSpacing);
-	addvq30tooth(s, x + 180 + 1 * toothSpacing);
-	addvq30tooth(s, x + 180 + 2 * toothSpacing);
-	addvq30tooth(s, x + 180 + 3 * toothSpacing);
+	s->addTooth(x + 180 + 0 * toothSpacing, toothWidth);
+	s->addTooth(x + 180 + 1 * toothSpacing, toothWidth);
+	s->addTooth(x + 180 + 2 * toothSpacing, toothWidth);
+	s->addTooth(x + 180 + 3 * toothSpacing, toothWidth);
 
 	// "2"
-	addvq30tooth(s, x + 270 + 0 * toothSpacing);
-	addvq30tooth(s, x + 270 + 1 * toothSpacing);
+	s->addTooth(x + 270 + 0 * toothSpacing, toothWidth);
+	s->addTooth(x + 270 + 1 * toothSpacing, toothWidth);
 
 	// nominal gap 4.31
 	s->setTriggerSynchronizationGap2(3.8, 5);
