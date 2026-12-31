@@ -7,100 +7,11 @@
 
 #pragma once
 
-#include "state_sequence.h"
 #include "global.h"
 #include "scheduler.h"
 #include "efi_gpio.h"
 
 #define PERCENT_TO_DUTY(x) (x) * 0.01
-
-#define NAN_FREQUENCY_SLEEP_PERIOD_MS 100
-
-typedef struct {
-	/**
-	 * a copy so that all phases are executed on the same period, even if another thread
-	 * would be adjusting PWM parameters
-	 */
-	float periodNt;
-	/**
-	 * Iteration counter
-	 */
-	int iteration;
-	/**
-	 * Start time of current iteration
-	 */
-	efitick_t startNt;
-	int phaseIndex;
-} pwm_config_safe_state_s;
-
-class PwmConfig;
-
-typedef void(pwm_cycle_callback)(PwmConfig* state);
-typedef void(pwm_gen_callback)(int stateIndex, PwmConfig* pwm);
-
-typedef enum {
-	PM_ZERO,
-	PM_NORMAL,
-	PM_FULL
-} pwm_mode_e;
-
-/**
- * @brief   Multi-channel software PWM output configuration
- */
-class PwmConfig {
-public:
-	PwmConfig();
-
-	void weComplexInit(
-			MultiChannelStateSequence const* seq, pwm_cycle_callback* pwmCycleCallback, pwm_gen_callback* callback);
-
-	/**
-	 * We need to handle zero duty cycle and 100% duty cycle in a special way
-	 */
-	pwm_mode_e mode;
-	bool isStopRequested = false;
-
-	/**
-	 * @param use NAN frequency to pause PWM
-	 */
-	void setFrequency(float frequency);
-
-	void handleCycleStart();
-	const char* m_name;
-
-	// todo: 'outputPins' should be extracted away from here since technically one can want PWM scheduler without actual
-	// pin output
-	OutputPin* outputPins[PWM_PHASE_MAX_WAVE_PER_PWM];
-	MultiChannelStateSequence const* multiChannelStateSequence = nullptr;
-	efitick_t togglePwmState();
-	void stop();
-
-	int dbgNestingLevel;
-
-	scheduling_s scheduling;
-
-	pwm_config_safe_state_s safe;
-
-	/**
-	 * this callback is invoked before each wave generation cycle
-	 */
-	pwm_cycle_callback* m_pwmCycleCallback = nullptr;
-
-	/**
-	 * this main callback is invoked when it's time to switch level on any of the output channels
-	 */
-	pwm_gen_callback* m_stateChangeCallback = nullptr;
-
-private:
-	/**
-	 * float value of PWM period
-	 * PWM generation is not happening while this value is NAN
-	 */
-	float periodNt;
-
-	// Set if we are very far behind schedule and need to reset back to the beginning of a cycle to find our way
-	bool forceCycleStart = true;
-};
 
 struct hardware_pwm;
 
@@ -108,20 +19,63 @@ struct IPwm {
 	virtual void setSimplePwmDutyCycle(float dutyCycle) = 0;
 };
 
-class SimplePwm : public PwmConfig, public IPwm {
-public:
-	SimplePwm();
-	SimplePwm(const char* name);
-	void setSimplePwmDutyCycle(float dutyCycle) override;
-	MultiChannelStateSequenceWithData<2> seq;
-	hardware_pwm* hardPwm = nullptr;
-};
-
 /**
- * default implementation of pwm_gen_callback which simply toggles the pins
+ * PWM on any output pin, switched by timer interrupts. Or by a timer directly, for a pin that has one: see
+ * startSimplePwmHard.
  *
+ * Frequency and duty can be changed at any time, from any thread. Changes apply from the next cycle, except that 0% and
+ * 100% duty switch the output at once.
  */
-void applyPinState(int stateIndex, PwmConfig* state) /* pwm_gen_callback */;
+class SimplePwm : public IPwm {
+public:
+	SimplePwm() = default;
+	SimplePwm(const char* name)
+		: m_name(name) {}
+
+	// Starts with a whole new cycle, even if it was already running. Use startSimplePwm.
+	void start(const char* name, OutputPin* output, float frequency, float dutyCycle);
+
+	// Turns the output off, and ignores changes until it's started again. Does nothing to a hardware PWM.
+	void stop();
+
+	/**
+	 * @param dutyCycle value between 0 and 1. Within 1% of either end, the output is simply off or on.
+	 */
+	void setSimplePwmDutyCycle(float dutyCycle) override;
+
+	/**
+	 * @param frequency in Hz. NAN, or anything below 1 Hz, pauses with the output off, once the current cycle is over.
+	 */
+	void setFrequency(float frequency);
+
+	const char* m_name = "[noname]";
+	hardware_pwm* hardPwm = nullptr;
+
+private:
+	void beginCycle();
+	void endPulse();
+	void scheduleBeginCycle(efitick_t time);
+
+	// The part of a cycle that the output is on for
+	uint32_t getOnTimeNt() const;
+
+	// Null when stopped
+	OutputPin* m_output = nullptr;
+
+	// Exactly 0 or 1 when the output isn't switching
+	float m_duty = 0;
+
+	// 0 when paused
+	uint32_t m_periodNt = 0;
+
+	scheduling_s m_scheduling;
+
+	// Whether there's an event scheduled: always, unless stopped or paused
+	bool m_cycling = false;
+
+	// When the next cycle is due to begin. If it's running late, the event for it may be scheduled a little after this.
+	efitick_t m_nextCycle;
+};
 
 /**
  * Start a one-channel software PWM driver.
@@ -137,8 +91,6 @@ void startSimplePwmExt(
 void startSimplePwmHard(
 		SimplePwm* state, const char* msg, brain_pin_e brainPin, OutputPin* output, float frequency, float dutyCycle);
 
-void copyPwmParameters(PwmConfig* state, MultiChannelStateSequence const* seq);
-
 /**
  * A SimplePwm that a configuration step (config_steps.cpp) or an engine module starts and stops as the
  * configuration wants it. Its output pin is re-initialized by every burn on its own, so the PWM only has to
@@ -150,8 +102,8 @@ public:
 	explicit ConfiguredPwm(SimplePwm& pwm)
 		: m_pwm(pwm) {}
 
-	// For a step's stop: stop the PWM if it's running and no longer wanted, leaving its output inactive
-	// (as startup leaves a pin nothing drives). The output pin stays claimed while its pin setting does.
+	// For a step's stop: stop the PWM if it's running and no longer wanted. The output pin stays claimed while its pin
+	// setting does.
 	void stopIfUnwanted(bool wanted);
 
 	// For a step's start: start the PWM if it's wanted and not running
@@ -168,6 +120,5 @@ public:
 
 private:
 	SimplePwm& m_pwm;
-	OutputPin* m_output = nullptr;
 	bool m_running = false;
 };

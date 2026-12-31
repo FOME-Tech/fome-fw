@@ -53,7 +53,7 @@ enum class PE : uint8_t {
 	PwmGeneratorCallback,
 	TunerStudioHandleCrcCommand,
 	Unused,
-	PwmConfigStateChangeCallback,
+	Unused2,
 	Temporary1,
 	Temporary2,
 	Temporary3,

@@ -1,14 +1,22 @@
 /**
  * @file    pwm_generator_logic.cpp
  *
- * This PWM implementation keep track of when it would be the next time to toggle the signal.
- * It constantly sets timer to that next toggle time, then sets the timer again from the callback, and so on.
+ * Each edge schedules the next one: beginCycle() turns the output on and schedules endPulse(), which turns it off again
+ * and schedules the next beginCycle(). An output that isn't switching (0%, 100%) only has beginCycle().
+ *
+ * Cycles follow on from when the last one was due, not from when its interrupt ran, so that interrupts running a little
+ * late don't add up.
+ *
+ * Everything here is under lock, but writing to a pin on some output chips lets other threads run even so. After a
+ * write that isn't the last thing a function does, the PWM may have been stopped or restarted.
  *
  * @date Mar 2, 2014
  * @author Andrey Belomutskiy, (c) 2012-2020
  */
 
 #include "pch.h"
+
+#include <utility>
 
 #if EFI_PROD_CODE
 #include "mpu_util.h"
@@ -19,36 +27,62 @@
 // 99% duty cycle
 #define FULL_PWM_THRESHOLD 0.99
 
-SimplePwm::SimplePwm() {
-	seq.waveCount = 1;
-	seq.phaseCount = 2;
+static float flattenDuty(float dutyCycle) {
+	if (dutyCycle < ZERO_PWM_THRESHOLD) {
+		return 0;
+	} else if (dutyCycle > FULL_PWM_THRESHOLD) {
+		return 1;
+	} else {
+		return dutyCycle;
+	}
 }
 
-SimplePwm::SimplePwm(const char* name)
-	: SimplePwm() {
+static uint32_t getPeriodNt(float frequency) {
+	// Also false for NAN
+	if (frequency >= 1) {
+		return USF2NT(frequency2periodUs(frequency)) + 0.5f;
+	}
+
+	return 0;
+}
+
+void SimplePwm::start(const char* name, OutputPin* output, float frequency, float dutyCycle) {
+	chibios_rt::CriticalSectionLocker csl;
+
+	if (m_output != output) {
+		stop();
+	}
+
+	if (m_cycling) {
+		engine->scheduler.cancel(&m_scheduling);
+	}
+
 	m_name = name;
+	m_output = output;
+	m_duty = flattenDuty(dutyCycle);
+	m_periodNt = getPeriodNt(frequency);
+	m_nextCycle = getTimeNowNt();
+
+	beginCycle();
 }
 
-PwmConfig::PwmConfig() {
-	memset((void*)&scheduling, 0, sizeof(scheduling));
-	memset((void*)&safe, 0, sizeof(safe));
-	dbgNestingLevel = 0;
-	periodNt = NAN;
-	mode = PM_NORMAL;
-	memset(&outputPins, 0, sizeof(outputPins));
-	m_name = "[noname]";
-}
+void SimplePwm::stop() {
+	chibios_rt::CriticalSectionLocker csl;
 
-/**
- * This method allows you to change duty cycle on the fly
- * @param dutyCycle value between 0 and 1
- * See also setFrequency
- */
-void SimplePwm::setSimplePwmDutyCycle(float dutyCycle) {
-	if (isStopRequested) {
-		// we are here in order to not change pin once PWM stop was requested
+	if (!m_output) {
 		return;
 	}
+
+	if (m_cycling) {
+		engine->scheduler.cancel(&m_scheduling);
+		m_cycling = false;
+	}
+
+	// Last, when we're already stopped, so nothing can start it again in the middle of this
+	std::exchange(m_output, nullptr)->setValue(0);
+}
+
+void SimplePwm::setSimplePwmDutyCycle(float dutyCycle) {
 	if (std::isnan(dutyCycle)) {
 		warning(ObdCode::CUSTOM_DUTY_INVALID, "%s spwd:dutyCycle %.2f", m_name, dutyCycle);
 		return;
@@ -67,269 +101,112 @@ void SimplePwm::setSimplePwmDutyCycle(float dutyCycle) {
 	}
 #endif
 
-	// Handle near-zero and near-full duty cycle.  This will cause the PWM output to behave like a plain digital output.
-	if (dutyCycle < ZERO_PWM_THRESHOLD) {
-		mode = PM_ZERO;
+	dutyCycle = flattenDuty(dutyCycle);
 
-		if (m_stateChangeCallback) {
-			// Manually fire falling edge
-			m_stateChangeCallback(0, this);
-		}
-	} else if (dutyCycle > FULL_PWM_THRESHOLD) {
-		mode = PM_FULL;
+	chibios_rt::CriticalSectionLocker csl;
 
-		if (m_stateChangeCallback) {
-			// Manually fire rising edge
-			m_stateChangeCallback(1, this);
-		}
-	} else {
-		mode = PM_NORMAL;
-		seq.setSwitchTime(0, dutyCycle);
+	m_duty = dutyCycle;
+
+	// Not switching: there's nothing to wait for
+	if (m_cycling && (dutyCycle == 0 || dutyCycle == 1)) {
+		m_output->setValue(dutyCycle == 1);
 	}
 }
 
-/**
- * returns absolute timestamp of state change
- */
-static efitick_t getNextSwitchTimeNt(PwmConfig* state) {
-	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, state->safe.phaseIndex < PWM_PHASE_MAX_COUNT, "phaseIndex range", 0);
-	int iteration = state->safe.iteration;
-	// we handle PM_ZERO and PM_FULL separately
-	float switchTime =
-			state->mode == PM_NORMAL ? state->multiChannelStateSequence->getSwitchTime(state->safe.phaseIndex) : 1;
-	float periodNt = state->safe.periodNt;
-#if DEBUG_PWM
-	efiPrintf("iteration=%d switchTime=%.2f period=%.2f", iteration, switchTime, period);
-#endif /* DEBUG_PWM */
+void SimplePwm::setFrequency(float frequency) {
+	uint32_t periodNt = getPeriodNt(frequency);
 
-	/**
-	 * Once 'iteration' gets relatively high, we might lose calculation precision here.
-	 * This is addressed by iterationLimit below, using any many cycles as possible without overflowing timeToSwitchNt
-	 */
-	uint32_t timeToSwitchNt = (uint32_t)((iteration + switchTime) * periodNt);
+	chibios_rt::CriticalSectionLocker csl;
 
-#if DEBUG_PWM
-	efiPrintf("start=%d timeToSwitch=%d", state->safe.start, timeToSwitch);
-#endif /* DEBUG_PWM */
-	return state->safe.startNt + timeToSwitchNt;
-}
+	m_periodNt = periodNt;
 
-void PwmConfig::setFrequency(float frequency) {
-	if (std::isnan(frequency)) {
-		// explicit code just to be sure
-		periodNt = NAN;
-		return;
-	}
-	/**
-	 * see #handleCycleStart()
-	 * 'periodNt' is below 10 seconds here so we use 32 bit type for performance reasons
-	 */
-	periodNt = USF2NT(frequency2periodUs(frequency));
-}
-
-void PwmConfig::stop() {
-	isStopRequested = true;
-}
-
-void PwmConfig::handleCycleStart() {
-	if (safe.phaseIndex != 0) {
-		// https://github.com/rusefi/rusefi/issues/1030
-		firmwareError(ObdCode::CUSTOM_PWM_CYCLE_START, "handleCycleStart %d", safe.phaseIndex);
-		return;
-	}
-
-	if (m_pwmCycleCallback) {
-		m_pwmCycleCallback(this);
-	}
-
-	// Compute the maximum number of iterations without overflowing a uint32_t worth of timestamp
-	uint32_t iterationLimitInt32 = (0xFFFFFFFF / periodNt) - 2;
-
-	// Maximum number of iterations that don't lose precision due to 32b float (~7 decimal significant figures)
-	// We want at least 0.01% timing precision (aka 1/10000 cycle, 0.072 degree for trigger stimulator), which
-	// means we can't do any more than 2^23 / 10000 cycles = 838 iterations before a reset
-	uint32_t iterationLimitFloat = 838;
-
-	uint32_t iterationLimit = std::min(iterationLimitInt32, iterationLimitFloat);
-
-	efiAssertVoid(ObdCode::CUSTOM_ERR_6580, periodNt != 0, "period not initialized");
-	efiAssertVoid(ObdCode::CUSTOM_ERR_6580, iterationLimit > 0, "iterationLimit invalid");
-	if (forceCycleStart || safe.periodNt != periodNt || safe.iteration == iterationLimit) {
-		/**
-		 * period length has changed - we need to reset internal state
-		 */
-		safe.startNt = getTimeNowNt();
-		safe.iteration = 0;
-		safe.periodNt = periodNt;
-
-		forceCycleStart = false;
-#if DEBUG_PWM
-		efiPrintf("state reset start=%d iteration=%d", state->safe.start, state->safe.iteration);
-#endif
+	// It was paused, and now it isn't
+	if (m_output && !m_cycling && periodNt != 0) {
+		m_nextCycle = getTimeNowNt();
+		beginCycle();
 	}
 }
 
-/**
- * @return Next time for signal toggle
- */
-efitick_t PwmConfig::togglePwmState() {
-	if (isStopRequested) {
-		return 0;
-	}
-
-#if DEBUG_PWM
-	efiPrintf("togglePwmState phaseIndex=%d iteration=%d", safe.phaseIndex, safe.iteration);
-	efiPrintf("period=%.2f safe.period=%.2f", period, safe.periodNt);
-#endif
-
-	if (cisnan(periodNt)) {
-		// NaN period means PWM is paused, we also set the pin low
-		if (m_stateChangeCallback) {
-			m_stateChangeCallback(0, this);
-		}
-
-		return getTimeNowNt() + MS2NT(NAN_FREQUENCY_SLEEP_PERIOD_MS);
-	}
-	if (mode != PM_NORMAL) {
-		// in case of ZERO or FULL we are always at starting index
-		safe.phaseIndex = 0;
-	}
-
-	if (safe.phaseIndex == 0) {
-		handleCycleStart();
-	}
-
-	/**
-	 * Here is where the 'business logic' - the actual pin state change is happening
-	 */
-	int cbStateIndex;
-	if (mode == PM_NORMAL) {
-		// callback state index is offset by one. todo: why? can we simplify this?
-		cbStateIndex = safe.phaseIndex == 0 ? multiChannelStateSequence->phaseCount - 1 : safe.phaseIndex - 1;
-	} else if (mode == PM_ZERO) {
-		cbStateIndex = 0;
-	} else {
-		cbStateIndex = 1;
-	}
-
-	{
-		ScopePerf perf(PE::PwmConfigStateChangeCallback);
-		if (m_stateChangeCallback) {
-			m_stateChangeCallback(cbStateIndex, this);
-		}
-	}
-
-	efitick_t nextSwitchTimeNt = getNextSwitchTimeNt(this);
-#if DEBUG_PWM
-	efiPrintf("%s: nextSwitchTime %d", state->m_name, nextSwitchTime);
-#endif /* DEBUG_PWM */
-
-	// If we're very far behind schedule, restart the cycle fresh to avoid scheduling a huge pile of events all at once
-	// This can happen during config write or debugging where CPU is halted for multiple seconds
-	bool isVeryBehindSchedule = nextSwitchTimeNt < getTimeNowNt() - MS2NT(10);
-
-	safe.phaseIndex++;
-	if (isVeryBehindSchedule || safe.phaseIndex == multiChannelStateSequence->phaseCount || mode != PM_NORMAL) {
-		safe.phaseIndex = 0; // restart
-		safe.iteration++;
-
-		if (isVeryBehindSchedule) {
-			forceCycleStart = true;
-		}
-	}
-	return nextSwitchTimeNt;
-}
-
-/**
- * Main PWM loop: toggle pin & schedule next invocation
- *
- * First invocation happens on application thread
- */
-static void timerCallback(PwmConfig* state) {
+// Runs at m_nextCycle, or a little later
+void SimplePwm::beginCycle() {
 	ScopePerf perf(PE::PwmGeneratorCallback);
 
-	state->dbgNestingLevel++;
-	efiAssertVoid(ObdCode::CUSTOM_ERR_6581, state->dbgNestingLevel < 25, "PWM nesting issue");
-
-	efitick_t switchTimeNt = state->togglePwmState();
-	if (switchTimeNt == 0) {
-		// we are here when PWM gets stopped
-		state->dbgNestingLevel--;
+	m_cycling = m_periodNt != 0;
+	if (!m_cycling) {
+		m_output->setValue(0);
 		return;
 	}
 
-	engine->scheduler.schedule(state->m_name, &state->scheduling, switchTimeNt, {timerCallback, state});
-	state->dbgNestingLevel--;
+	m_output->setValue(m_duty != 0);
+	if (!m_cycling) {
+		// Stopped during the write
+		return;
+	}
+
+	efitick_t now = getTimeNowNt();
+	efitick_t begin = m_nextCycle;
+	if (begin + efidur_t{m_periodNt} <= now) {
+		// This whole cycle has been missed, and perhaps more, as when the CPU stops for a while to write flash. Skip
+		// them, and carry on from here.
+		begin = now;
+	}
+	m_nextCycle = begin + efidur_t{m_periodNt};
+
+	if (m_duty == 0 || m_duty == 1) {
+		scheduleBeginCycle(m_nextCycle);
+	} else {
+		efidur_t onTime{getOnTimeNt()};
+		efitick_t endOfPulse = begin + onTime;
+		if (endOfPulse <= now) {
+			// Running late, but still do the whole pulse. The next cycle isn't affected. If interrupts are always later
+			// than the pulse is long, that makes the duty higher than it should be.
+			endOfPulse = now + onTime;
+		}
+
+		engine->scheduler.schedule(m_name, &m_scheduling, endOfPulse, {+[](SimplePwm* pwm) { pwm->endPulse(); }, this});
+	}
 }
 
-/**
- * Incoming parameters are potentially just values on current stack, so we have to copy
- * into our own permanent storage, right?
- */
-void copyPwmParameters(PwmConfig* state, MultiChannelStateSequence const* seq) {
-	state->multiChannelStateSequence = seq;
-	if (state->mode == PM_NORMAL) {
-		state->multiChannelStateSequence->checkSwitchTimes(1);
+void SimplePwm::endPulse() {
+	ScopePerf perf(PE::PwmGeneratorCallback);
+
+	// Unless it was set to 100% since this cycle began
+	if (m_duty != 1) {
+		m_output->setValue(0);
+		if (!m_cycling) {
+			// Stopped during the write
+			return;
+		}
 	}
+
+	// As in beginCycle(): do the whole gap even if it's running late, and skip cycles that were missed altogether
+	efitick_t now = getTimeNowNt();
+	efitick_t endOfGap = m_nextCycle;
+	if (endOfGap <= now) {
+		endOfGap = now + efidur_t{m_periodNt - getOnTimeNt()};
+	}
+
+	scheduleBeginCycle(endOfGap);
 }
 
-/**
- * this method also starts the timer cycle
- * See also startSimplePwm
- */
-void PwmConfig::weComplexInit(
-		MultiChannelStateSequence const* seq,
-		pwm_cycle_callback* pwmCycleCallback,
-		pwm_gen_callback* stateChangeCallback) {
-	isStopRequested = false;
+void SimplePwm::scheduleBeginCycle(efitick_t time) {
+	engine->scheduler.schedule(m_name, &m_scheduling, time, {+[](SimplePwm* pwm) { pwm->beginCycle(); }, this});
+}
 
-	efiAssertVoid(ObdCode::CUSTOM_ERR_6582, periodNt != 0, "period is not initialized");
-	if (seq->phaseCount == 0) {
-		firmwareError("signal length cannot be zero");
-		return;
-	}
-	if (seq->phaseCount > PWM_PHASE_MAX_COUNT) {
-		firmwareError("too many phases in PWM");
-		return;
-	}
-	efiAssertVoid(ObdCode::CUSTOM_ERR_6583, seq->waveCount > 0, "waveCount should be positive");
-
-	m_pwmCycleCallback = pwmCycleCallback;
-	m_stateChangeCallback = stateChangeCallback;
-
-	copyPwmParameters(this, seq);
-
-	safe.phaseIndex = 0;
-	safe.periodNt = -1;
-	safe.iteration = -1;
-
-	// let's start the indefinite callback loop of PWM generation
-	timerCallback(this);
+uint32_t SimplePwm::getOnTimeNt() const {
+	return m_duty * m_periodNt;
 }
 
 void startSimplePwm(SimplePwm* state, const char* msg, OutputPin* output, float frequency, float dutyCycle) {
-	efiAssertVoid(ObdCode::CUSTOM_ERR_PWM_STATE_ASSERT, state != NULL, "state");
 	efiAssertVoid(ObdCode::CUSTOM_ERR_PWM_DUTY_ASSERT, dutyCycle >= 0 && dutyCycle <= 1, "dutyCycle");
 
-	state->m_name = msg;
-
+	// NAN is fine: it starts paused
 	if (frequency < 1) {
 		warning(ObdCode::OBD_PCM_Processor_Fault, "low frequency %.2f %s", frequency, msg);
 		return;
 	}
 
-	state->seq.setSwitchTime(0, dutyCycle);
-	state->seq.setSwitchTime(1, 1);
-	state->seq.setChannelState(0, 0, false);
-	state->seq.setChannelState(0, 1, true);
-
-	state->outputPins[0] = output;
-
-	state->setFrequency(frequency);
-	// It may have been stopped before, and a stopped PWM ignores its duty
-	state->isStopRequested = false;
-	state->setSimplePwmDutyCycle(dutyCycle);
-	state->weComplexInit(&state->seq, nullptr, applyPinState);
+	state->start(msg, output, frequency, dutyCycle);
 }
 
 void startSimplePwmExt(
@@ -359,30 +236,10 @@ void startSimplePwmHard(
 #endif
 }
 
-/**
- * This method controls the actual hardware pins
- */
-void applyPinState(int stateIndex, PwmConfig* state) /* pwm_gen_callback */ {
-	efiAssertVoid(ObdCode::CUSTOM_ERR_6663, stateIndex < PWM_PHASE_MAX_COUNT, "invalid stateIndex");
-	efiAssertVoid(
-			ObdCode::CUSTOM_ERR_6664,
-			state->multiChannelStateSequence->waveCount <= PWM_PHASE_MAX_WAVE_PER_PWM,
-			"invalid waveCount");
-	for (int channelIndex = 0; channelIndex < state->multiChannelStateSequence->waveCount; channelIndex++) {
-		OutputPin* output = state->outputPins[channelIndex];
-		bool value = state->multiChannelStateSequence->getChannelState(channelIndex, stateIndex);
-		output->setValue(value);
-	}
-}
-
 void ConfiguredPwm::stopIfUnwanted(bool wanted) {
 	if (m_running && !wanted) {
 		m_pwm.stop();
 		m_running = false;
-
-		// A stopped PWM leaves its output wherever the last edge put it, and ignores duty changes: a solenoid
-		// could stay energized. Safe from here: the PWM's timer callback writes nothing once stop is requested.
-		m_output->setValue(0);
 	}
 }
 
@@ -404,5 +261,4 @@ void ConfiguredPwm::startIfWanted(bool wanted, const char* msg, OutputPin* outpu
 
 	// startSimplePwm refuses a frequency below 1 Hz (with a warning). NAN is fine: it starts paused.
 	m_running = !(frequency < 1);
-	m_output = output;
 }

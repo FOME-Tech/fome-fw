@@ -3,9 +3,6 @@
  *
  * What a software PWM's output pin really does: these check the waveform, not how it's scheduled.
  *
- * Tests named DISABLED_ reproduce known firmware bugs. They are written to pass once the bug is fixed:
- * enable them as part of the fix. Run them today with --gtest_also_run_disabled_tests.
- *
  *  @date Dec 8, 2018
  * @author Andrey Belomutskiy, (c) 2012-2020
  */
@@ -102,7 +99,6 @@ struct Edge {
 };
 
 constexpr int64_t startTimeUs = 1'000'000;
-constexpr int64_t pausePollUs = MS2US(NAN_FREQUENCY_SLEEP_PERIOD_MS);
 
 double periodUs(double frequency) {
 	return 1e6 / frequency;
@@ -294,6 +290,31 @@ TEST_F(Pwm, LateInterruptsDoNotAccumulate) {
 	ASSERT_EQ(rises.size(), 501u);
 	EXPECT_NEAR(rises.back() - rises[1], 499'000, 10);
 	ASSERT_NO_FATAL_FAILURE(checkSteady(1000, 0.4, 20));
+}
+
+// Even when they're later than the pulse, or the gap between pulses, is long. The frequency is still right, and there
+// is still a pulse and a gap in every cycle.
+// The duty isn't, though: whichever of the two is shorter gets longer by however late the interrupts are.
+TEST_F(Pwm, InterruptsLaterThanThePulse) {
+	for (float duty : {0.02f, 0.98f}) {
+		for (int latencyUs : {4, 12, 40}) {
+			SCOPED_TRACE(testing::Message() << "duty " << duty << ", latency " << latencyUs);
+			m_edges.clear();
+			// 5 us pulse or gap
+			start(4000, duty);
+			scheduler.latencyUs = latencyUs;
+			run(US_PER_SECOND);
+
+			const auto& all = edges();
+			EXPECT_NEAR(all.size(), 8000, 2);
+			for (size_t i = 1; i < all.size(); i++) {
+				ASSERT_GT(all[i].timeUs, all[i - 1].timeUs);
+			}
+
+			scheduler.latencyUs = 0;
+			pwm.stop();
+		}
+	}
 }
 
 // Several at once share one queue without disturbing each other
@@ -548,8 +569,14 @@ TEST_F(Pwm, PauseAndResume) {
 						run(pausedUs);
 						ASSERT_EQ(edgesBetween(paused + 1, getTimeNowUs() + 1).size(), 0u) << "edges while paused";
 
+						// Straight back to a whole cycle
 						pwm.setFrequency(to);
-						run(pausePollUs + periodUs(from));
+						int64_t resumed = getTimeNowUs();
+						ASSERT_EQ(pin.getLogicValue(), duty != 0);
+						if (duty == 0.4f) {
+							run(3 * periodUs(to) + 5);
+							ASSERT_NO_FATAL_FAILURE(checkCycles(resumed, to, duty, 3));
+						}
 						ASSERT_NO_FATAL_FAILURE(checkSteady(to, duty));
 
 						pwm.stop();
@@ -569,8 +596,35 @@ TEST_F(Pwm, StartPaused) {
 	EXPECT_EQ(edges().size(), 0u);
 
 	pwm.setFrequency(100);
-	run(pausePollUs);
+	EXPECT_TRUE(pin.getLogicValue());
 	ASSERT_NO_FATAL_FAILURE(checkSteady(100, 0.5));
+}
+
+// A speedometer near walking pace can go back and forth between its lowest frequency and none. That mustn't come out as
+// anything faster.
+TEST_F(Pwm, FlickeringPauseIsNotFaster) {
+	start(1, 0.5);
+
+	for (int i = 0; i < 4000; i++) {
+		pwm.setFrequency(i % 2 ? 1 : NAN);
+		run(5000);
+	}
+
+	// 20 seconds
+	const auto& all = edges();
+	EXPECT_LE(all.size(), 41u);
+	EXPECT_GE(all.size(), 38u);
+	for (size_t i = 1; i < all.size(); i++) {
+		EXPECT_GE(all[i].timeUs - all[i - 1].timeUs, 499'000);
+	}
+}
+
+// Paused, there's nothing to interrupt for
+TEST_F(Pwm, PausedCostsNothing) {
+	start(100, 0.5);
+	pwm.setFrequency(NAN);
+	run(10'000);
+	EXPECT_EQ(scheduler.pending(), 0);
 }
 
 // A pause that's over before the end of the cycle never happened
@@ -601,13 +655,11 @@ TEST_F(Pwm, DutyChangeWhilePaused) {
 
 	pwm.setSimplePwmDutyCycle(0.2);
 	pwm.setFrequency(100);
-	run(pausePollUs);
 	ASSERT_NO_FATAL_FAILURE(checkSteady(100, 0.2));
 }
 
-// 100% turns the output on right away, paused or not. It's only turned off again by the next check for a frequency,
-// so a caller that keeps setting the duty while paused leaves it on nearly all the time.
-TEST_F(Pwm, DISABLED_FullDutyWhilePausedStaysLow) {
+// 100% normally turns the output on right away
+TEST_F(Pwm, FullDutyWhilePausedStaysLow) {
 	start(NAN, 0.5);
 	run(50'000);
 
@@ -619,9 +671,9 @@ TEST_F(Pwm, DISABLED_FullDutyWhilePausedStaysLow) {
 	EXPECT_EQ(edges().size(), 0u);
 }
 
-// Not a frequency, so there's nothing to output. No caller does this today: they all check first.
-TEST_F(Pwm, DISABLED_ImpossibleFrequencyPauses) {
-	for (float frequency : {0.0f, -10.0f, INFINITY}) {
+// Too low, or not a frequency at all, so there's nothing to output
+TEST_F(Pwm, ImpossibleFrequencyPauses) {
+	for (float frequency : {0.0f, 0.99f, -10.0f, INFINITY, -INFINITY}) {
 		SCOPED_TRACE(frequency);
 		start(100, 0.5);
 		run(12'000);
@@ -633,7 +685,6 @@ TEST_F(Pwm, DISABLED_ImpossibleFrequencyPauses) {
 		EXPECT_FALSE(pin.getLogicValue());
 
 		pwm.setFrequency(100);
-		run(pausePollUs);
 		ASSERT_NO_FATAL_FAILURE(checkSteady(100, 0.5));
 	}
 }
@@ -684,16 +735,32 @@ TEST_F(Pwm, ShortStallKeepsTheCycle) {
 	EXPECT_EQ(edgesBetween(startTimeUs + 200'000, startTimeUs + 300'000).size(), 2u);
 }
 
-// Cycles missed by less than 10 ms are played back all at once, as a burst of pulses with no width
-TEST_F(Pwm, DISABLED_StallDoesNotBurst) {
-	start(1000, 0.5);
-	run(5200);
-	stall(5000);
-	run(10'000);
+// Cycles that were missed are skipped, not played back all at once
+TEST_F(Pwm, StallDoesNotBurst) {
+	for (float duty : {0.1f, 0.5f, 0.9f}) {
+		for (int offset : {0, 50, 200, 700, 950}) {
+			for (int stallUs = 25; stallUs < 12'000; stallUs += 75) {
+				SCOPED_TRACE(testing::Message() << "duty " << duty << ", offset " << offset << ", stalled " << stallUs);
+				pin.setValue(0);
+				m_edges.clear();
+				start(1000, duty);
+				run(5000 + offset);
+				stall(stallUs);
+				run(5000);
 
-	const auto& all = edges();
-	for (size_t i = 1; i < all.size(); i++) {
-		EXPECT_GT(all[i].timeUs, all[i - 1].timeUs) << "zero width pulse at " << all[i].timeUs - startTimeUs;
+				// One late edge may leave one pulse and one gap shorter than they should be, but not missing
+				const auto& all = edges();
+				int shortened = 0;
+				for (size_t i = 1; i < all.size(); i++) {
+					float width = all[i].timeUs - all[i - 1].timeUs;
+					ASSERT_GT(width, 0) << "at " << all[i].timeUs - startTimeUs;
+					shortened += width < 1000 * (all[i - 1].state ? duty : 1 - duty) - 2;
+				}
+				ASSERT_LE(shortened, 2);
+
+				pwm.stop();
+			}
+		}
 	}
 }
 
@@ -707,6 +774,7 @@ TEST_F(Pwm, StoppedMeansStopped) {
 			run((3 + phase) * 10'000);
 
 			pwm.stop();
+			EXPECT_FALSE(pin.getLogicValue());
 			size_t count = edges().size();
 			// Nothing brings it back
 			for (float d : {1.0f, 0.5f, 0.0f, 1.0f}) {
@@ -731,7 +799,6 @@ TEST_F(Pwm, StopWhenNotOutputting) {
 	start(NAN, 0.5);
 	run(10'000);
 	pwm.stop();
-	run(pausePollUs);
 	EXPECT_EQ(scheduler.pending(), 0);
 
 	start(100, 0.5);
@@ -795,26 +862,29 @@ TEST_F(Pwm, RestartWhileEventPendingSettles) {
 	}
 }
 
-// As above, but it should be right from the first cycle. The event left over from before is still the next to run, so
-// the output is stuck on until then: up to a whole cycle of the old frequency, or 100 ms if it was paused.
-TEST_F(Pwm, DISABLED_RestartWhileEventPendingStartsCleanly) {
-	for (float from : {2.0f, 50.0f, NAN}) {
-		SCOPED_TRACE(from);
-		pin.setValue(0);
-		m_edges.clear();
-		start(from, 0.4);
-		run(10'000);
+// As above, and it's right from the first cycle, whatever was still to come from before
+TEST_F(Pwm, RestartWhileEventPendingStartsCleanly) {
+	for (bool stopFirst : {false, true}) {
+		for (float from : {2.0f, 50.0f, NAN}) {
+			for (int offset : {0, 3000, 15'000}) {
+				SCOPED_TRACE(testing::Message() << "stop first " << stopFirst << ", " << from << " Hz, at " << offset);
+				pin.setValue(0);
+				m_edges.clear();
+				start(from, 0.4);
+				run(offset);
 
-		pwm.stop();
-		pin.setValue(0);
-		run(1);
-		start(1000, 0.1);
-		int64_t begin = getTimeNowUs();
-		run(20'005);
-		EXPECT_NO_FATAL_FAILURE(checkCycles(begin, 1000, 0.1, 20));
+				if (stopFirst) {
+					pwm.stop();
+				}
+				start(1000, 0.1);
+				int64_t begin = getTimeNowUs();
+				run(20'005);
+				ASSERT_NO_FATAL_FAILURE(checkCycles(begin, 1000, 0.1, 20));
 
-		pwm.stop();
-		run(US_PER_SECOND);
+				pwm.stop();
+				ASSERT_EQ(scheduler.pending(), 0);
+			}
+		}
 	}
 }
 
@@ -849,6 +919,73 @@ TEST_F(Pwm, InterruptDuringCall) {
 			}
 		}
 	}
+}
+
+// Writing to a pin on some output chips lets other threads run, lock or no lock. So anything can happen to a PWM while
+// it's part way through anything else.
+TEST_F(Pwm, AnythingDuringAnyPinWrite) {
+	using Operation = std::function<void()>;
+	const std::pair<const char*, Operation> operations[] = {
+			{"start", [&] { start(200, 0.4); }},
+			{"start on", [&] { start(100, 1); }},
+			{"stop", [&] { pwm.stop(); }},
+			{"duty 0", [&] { pwm.setSimplePwmDutyCycle(0); }},
+			{"duty 1", [&] { pwm.setSimplePwmDutyCycle(1); }},
+			{"duty 0.7", [&] { pwm.setSimplePwmDutyCycle(0.7); }},
+			{"frequency", [&] { pwm.setFrequency(300); }},
+			{"pause", [&] { pwm.setFrequency(NAN); }},
+			{"next edge", [&] { run(5000); }},
+	};
+	const std::pair<const char*, Operation> states[] = {
+			{"running", [&] { start(100, 0.5); }},
+			{"between pulses",
+			 [&] {
+				 start(100, 0.5);
+				 run(7000);
+			 }},
+			{"paused", [&] { start(NAN, 0.5); }},
+			{"stopped", [&] { pwm.stop(); }},
+	};
+
+	for (const auto& [stateName, state] : states) {
+		for (const auto& [name, operation] : operations) {
+			for (const auto& [duringName, during] : operations) {
+				SCOPED_TRACE(testing::Message() << stateName << ": " << duringName << ", during " << name);
+				state();
+
+				m_interruptOnWrite = during;
+				operation();
+				m_interruptOnWrite = nullptr;
+
+				// Whichever of them won, there's one PWM or none
+				ASSERT_LE(scheduler.pending(), 1);
+				run(100'000);
+				ASSERT_LE(scheduler.pending(), 1);
+
+				// and it still does as it's told
+				start(100, 0.3);
+				int64_t begin = getTimeNowUs();
+				run(50'005);
+				ASSERT_NO_FATAL_FAILURE(checkCycles(begin, 100, 0.3, 5));
+				pwm.stop();
+				ASSERT_EQ(scheduler.pending(), 0);
+				ASSERT_FALSE(pin.getLogicValue());
+			}
+		}
+	}
+}
+
+// As the tachometer might, when its pin is taken away: its callback keeps setting the frequency
+TEST_F(Pwm, FrequencyDuringStopDoesNotRevive) {
+	start(100, 0.5);
+	m_interruptOnWrite = [&] { pwm.setFrequency(120); };
+	pwm.stop();
+
+	EXPECT_EQ(scheduler.pending(), 0);
+	size_t count = edges().size();
+	run(100'000);
+	EXPECT_EQ(edges().size(), count);
+	EXPECT_FALSE(pin.getLogicValue());
 }
 
 // Refused with a warning. The output isn't touched, and starting properly afterwards works.
@@ -895,6 +1032,22 @@ TEST_F(Pwm, RestartOnAnotherPin) {
 	run(10'000);
 }
 
+// Without stopping it first: the pin it leaves is turned off
+TEST_F(Pwm, MoveToAnotherPin) {
+	OutputPin other;
+	start(100, 1);
+	run(32'000);
+	startSimplePwm(&pwm, "other", &other, 100, 0.5);
+	EXPECT_FALSE(pin.getLogicValue());
+
+	size_t count = edges().size();
+	run(50'000);
+	EXPECT_EQ(edges().size(), count);
+	EXPECT_NEAR(m_edges[&other].size(), 10, 1);
+	EXPECT_EQ(scheduler.pending(), 1);
+	pwm.stop();
+}
+
 // ---- The simulator's scheduler ----
 
 TEST_F(PwmImmediate, SteadyWaveform) {
@@ -913,8 +1066,8 @@ TEST_F(PwmImmediate, RecoversFromStall) {
 	}
 }
 
-// Playing back missed edges nests one call for each, which ends in the "PWM nesting issue" critical error
-TEST_F(PwmImmediate, DISABLED_StallAtHighFrequencyIsNotFatal) {
+// Edges that are due already run nested here, so there mustn't be a long run of them
+TEST_F(PwmImmediate, StallAtHighFrequency) {
 	start(3000, 0.5);
 	run(5000);
 	stall(9000);
@@ -939,7 +1092,8 @@ TEST_F(Pwm, RandomOperationsAlwaysSettle) {
 		setTimeNowUs(startTimeUs);
 		pin.setValue(0);
 		m_edges.clear();
-		scheduler.latencyUs = pick(3) ? 0 : pick(20);
+		// Less than the shortest pulse, which is 5 us
+		scheduler.latencyUs = pick(3) ? 0 : pick(5);
 
 		bool running = false;
 		float frequency = NAN;
@@ -992,7 +1146,7 @@ TEST_F(Pwm, RandomOperationsAlwaysSettle) {
 			SCOPED_TRACE(testing::Message() << "seed " << seed << ":" << history);
 
 			// The longest anything can take to notice: a cycle at 1 Hz, and then another
-			run(2 * US_PER_SECOND + 2 * pausePollUs);
+			run(2 * US_PER_SECOND);
 			m_edges.clear();
 
 			if (!running) {
@@ -1001,7 +1155,7 @@ TEST_F(Pwm, RandomOperationsAlwaysSettle) {
 				run(US_PER_SECOND);
 				ASSERT_EQ(edges().size(), count);
 			} else if (std::isnan(frequency)) {
-				ASSERT_EQ(scheduler.pending(), 1);
+				ASSERT_EQ(scheduler.pending(), 0);
 				ASSERT_NO_FATAL_FAILURE(checkSteady(100, 0));
 			} else {
 				ASSERT_EQ(scheduler.pending(), 1);
