@@ -114,13 +114,6 @@ static void configureFordAspireTriggerWaveform(TriggerWaveform* s) {
 	ASSERT_EQ(false, s->pattern.getChannelState(1, 8)) << "@8";
 	ASSERT_FLOAT_EQ(121.90 / 720, s->pattern.getSwitchTime(1));
 	ASSERT_FLOAT_EQ(657.03 / 720, s->pattern.getSwitchTime(8));
-
-	ASSERT_EQ(0, s->pattern.findAngleMatch(53.747 / 720.0).value_or(-1)) << "expecting 0";
-	ASSERT_FALSE(s->pattern.findAngleMatch(53 / 720.0).Valid) << "expecting not found";
-	ASSERT_EQ(7, s->pattern.findAngleMatch(588.045 / 720.0).value_or(-1));
-
-	ASSERT_EQ(0, s->pattern.findInsertionAngle(23.747 / 720.0)) << "expecting 0";
-	ASSERT_EQ(1, s->pattern.findInsertionAngle(63.747 / 720.0)) << "expecting 1";
 }
 
 TEST(misc, testAngleResolver) {

@@ -151,3 +151,43 @@ TEST(trigger, toothedWheelThatRepeats) {
 	// Has to be exact, or the shape is rejected
 	EXPECT_EQ(1, shape.pattern.getSwitchTime(31));
 }
+
+// Edges that are out of order make the shape invalid, and aren't added to it
+TEST(trigger, edgesHaveToBeInOrder) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	// Before the last edge, at the same angle, and at the same angle but for a rounding error
+	for (float angle : {90.0f, 180.0f, 180.01f}) {
+		PrimaryTriggerWaveform shape;
+		shape.initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::Rise);
+		shape.addEvent720(100, true);
+		shape.addEvent720(180, false);
+		ASSERT_FALSE(shape.shapeDefinitionError);
+
+		shape.addEvent720(angle, true);
+		EXPECT_TRUE(shape.shapeDefinitionError) << angle;
+		EXPECT_EQ(2u, shape.getSize()) << angle;
+	}
+}
+
+// Each edge changes one channel, and leaves the other as it was
+TEST(trigger, edgesKeepOtherChannelLevel) {
+	PrimaryTriggerWaveform shape;
+	shape.initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::Rise);
+	// Left over from a pattern that was there before, which happens as shapes are rebuilt in place
+	shape.addEvent720(100, true, TriggerWheel::T_SECONDARY);
+	shape.initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::Rise);
+
+	shape.addEvent720(100, true, TriggerWheel::T_PRIMARY);
+	shape.addEvent720(200, true, TriggerWheel::T_SECONDARY);
+	shape.addEvent720(300, false, TriggerWheel::T_PRIMARY);
+	shape.addEvent720(720, false, TriggerWheel::T_SECONDARY);
+
+	bool primary[] = {true, true, false, false};
+	bool secondary[] = {false, true, true, false};
+	ASSERT_EQ(efi::size(primary), shape.getSize());
+	for (size_t i = 0; i < efi::size(primary); i++) {
+		EXPECT_EQ(primary[i], shape.pattern.getChannelState(0, i)) << i;
+		EXPECT_EQ(secondary[i], shape.pattern.getChannelState(1, i)) << i;
+	}
+}

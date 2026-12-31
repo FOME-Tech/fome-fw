@@ -8,6 +8,16 @@
 #include "pch.h"
 #include "trigger_pattern.h"
 
+void TriggerPattern::addEdge(int channelIndex, float switchTime, bool state) {
+	// Every channel is low before the first edge
+	uint8_t levels = edgeCount == 0 ? 0 : m_channelStates[edgeCount - 1];
+	uint8_t mask = 1 << channelIndex;
+
+	m_switchTimes[edgeCount] = switchTime;
+	m_channelStates[edgeCount] = state ? (levels | mask) : (levels & ~mask);
+	edgeCount++;
+}
+
 int TriggerPattern::getPreviousIndex(int edgeIndex) const {
 	return (edgeIndex + edgeCount - 1) % edgeCount;
 }
@@ -44,22 +54,4 @@ void TriggerPattern::checkSwitchTimes(const float scale) const {
 					getSwitchTime(i + 1));
 		}
 	}
-}
-
-int TriggerPattern::findInsertionAngle(const float angle) const {
-	for (int i = edgeCount - 1; i >= 0; i--) {
-		if (angle > getSwitchTime(i)) {
-			return i + 1;
-		}
-	}
-	return 0;
-}
-
-expected<int> TriggerPattern::findAngleMatch(const float angle) const {
-	for (int i = 0; i < edgeCount; i++) {
-		if (isSameF(getSwitchTime(i), angle)) {
-			return i;
-		}
-	}
-	return unexpected;
 }

@@ -70,7 +70,6 @@ void TriggerWaveform::initialize(operation_mode_e operationMode, SyncEdge syncEd
 	setArrayValues(expectedEventCount, 0);
 	primaryTeethPerCycle = 0;
 	pattern.edgeCount = 0;
-	previousAngle = 0;
 	memset(isRiseEvent, 0, m_capacity * sizeof(*isRiseEvent));
 #if EFI_UNIT_TEST
 	memset(triggerSignalIndeces, 0, sizeof(triggerSignalIndeces));
@@ -305,7 +304,8 @@ void TriggerWaveform::addEvent(angle_t angle, bool state, TriggerWheel const cha
 		expectedEventCount[(int)channelIndex]++;
 	}
 
-	if (angle <= 0 || angle > 1) {
+	// Written this way round so that NaN is rejected too
+	if (!(angle > 0 && angle <= 1)) {
 		firmwareError(
 				ObdCode::CUSTOM_ERR_6599,
 				"angle should be positive not above 1: index=%d angle %f",
@@ -313,8 +313,13 @@ void TriggerWaveform::addEvent(angle_t angle, bool state, TriggerWheel const cha
 				angle);
 		return;
 	}
+
 	if (pattern.edgeCount > 0) {
-		if (angle <= previousAngle) {
+		float previousAngle = pattern.getSwitchTime(pattern.edgeCount - 1);
+
+		// Edges have to be in order. Two that are this close were meant to be at the same angle, and only differ by a
+		// rounding error.
+		if (angle < previousAngle + 0.0001f) {
 			warning(ObdCode::CUSTOM_ERR_TRG_ANGLE_ORDER,
 					"invalid angle order: new=%.2f/%f and prev=%.2f/%f, size=%d",
 					angle,
@@ -326,41 +331,9 @@ void TriggerWaveform::addEvent(angle_t angle, bool state, TriggerWheel const cha
 			return;
 		}
 	}
-	previousAngle = angle;
-	if (pattern.edgeCount == 0) {
-		pattern.edgeCount = 1;
-		for (int i = 0; i < TRIGGER_INPUT_PIN_COUNT; i++) {
-			pattern.setChannelState(i, /* edgeIndex */ 0, /* value */ false);
-		}
 
-		isRiseEvent[0] = state;
-		pattern.setSwitchTime(0, angle);
-		pattern.setChannelState((int)channelIndex, /* edgeIndex */ 0, /* value */ state);
-		return;
-	}
-
-	if (pattern.findAngleMatch(angle)) {
-		warning(ObdCode::CUSTOM_ERR_SAME_ANGLE, "same angle: not supported");
-		setShapeDefinitionError(true);
-		return;
-	}
-
-	int index = pattern.findInsertionAngle(angle);
-
-	isRiseEvent[index] = state;
-
-	if ((unsigned)index != pattern.edgeCount) {
-		firmwareError("are we ever here?");
-	}
-
-	pattern.edgeCount++;
-
-	for (int i = 0; i < TRIGGER_INPUT_PIN_COUNT; i++) {
-		bool value = pattern.getChannelState(/* channelIndex */ i, index - 1);
-		pattern.setChannelState(i, index, value);
-	}
-	pattern.setSwitchTime(index, angle);
-	pattern.setChannelState((int)channelIndex, index, state);
+	isRiseEvent[pattern.edgeCount] = state;
+	pattern.addEdge((int)channelIndex, angle, state);
 }
 
 angle_t TriggerWaveform::getSwitchAngle(int index) const {

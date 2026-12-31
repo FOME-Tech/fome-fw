@@ -316,11 +316,6 @@ private:
 	angle_t getWheelDuration() const;
 
 	/**
-	 * This variable is used to confirm that events are added in the right order.
-	 * todo: this variable is probably not needed, could be reimplemented by accessing by index
-	 */
-	angle_t previousAngle;
-	/**
 	 * this is part of performance optimization
 	 */
 	operation_mode_e m_operationMode;
