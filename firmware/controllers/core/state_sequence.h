@@ -51,7 +51,6 @@ public:
 	int findInsertionAngle(float angle) const;
 
 	uint16_t phaseCount = 0; // Number of timestamps
-	uint16_t waveCount = 0;	 // Number of waveforms
 };
 
 /**
@@ -70,10 +69,6 @@ public:
 
 	bool getChannelState(int channelIndex, int phaseIndex) const override {
 		return (m_waveForm[phaseIndex] >> channelIndex) & 1;
-	}
-
-	void reset() {
-		waveCount = 0;
 	}
 
 	void setSwitchTime(const int phaseIndex, const float value) {

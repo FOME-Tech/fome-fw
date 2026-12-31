@@ -69,8 +69,6 @@ void TriggerWaveform::initialize(operation_mode_e operationMode, SyncEdge syncEd
 	triggerShapeSynchPointIndex = unexpected;
 	setArrayValues(expectedEventCount, 0);
 	primaryTeethPerCycle = 0;
-	wave.reset();
-	wave.waveCount = TRIGGER_INPUT_PIN_COUNT;
 	wave.phaseCount = 0;
 	previousAngle = 0;
 	memset(isRiseEvent, 0, m_capacity * sizeof(*isRiseEvent));

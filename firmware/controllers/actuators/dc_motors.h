@@ -55,11 +55,6 @@ public:
 
 	TwoPinDcMotor dcMotor;
 
-	void setFrequency(int frequency) {
-		m_pwm1.setFrequency(frequency);
-		m_pwm2.setFrequency(frequency);
-	}
-
 	const char* msg() {
 		return dcMotor.msg();
 	}
