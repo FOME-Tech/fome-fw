@@ -74,7 +74,7 @@ typedef struct {
 	 * values are used to detect trigger signal errors.
 	 * see TriggerWaveform
 	 */
-	size_t eventCount[PWM_PHASE_MAX_WAVE_PER_PWM];
+	size_t eventCount[TRIGGER_INPUT_PIN_COUNT];
 
 } current_cycle_state_s;
 
@@ -98,7 +98,7 @@ public:
 	/**
 	 * used for trigger export only
 	 */
-	float gapRatio[PWM_PHASE_MAX_COUNT * 6];
+	float gapRatio[PRIMARY_TRIGGER_MAX_EVENTS * 6];
 #endif // EFI_UNIT_TEST
 
 	int64_t getTotalEventCounter() const;

@@ -96,31 +96,31 @@ static void configureFordAspireTriggerWaveform(TriggerWaveform* s) {
 	s->addEvent720(657.03, false, TriggerWheel::T_SECONDARY);
 	s->addEvent720(720, false, TriggerWheel::T_PRIMARY);
 
-	ASSERT_FLOAT_EQ(53.747 / 720, s->wave.getSwitchTime(0));
-	ASSERT_EQ(true, s->wave.getChannelState(1, 0)) << "@0";
-	ASSERT_EQ(true, s->wave.getChannelState(1, 0)) << "@0";
+	ASSERT_FLOAT_EQ(53.747 / 720, s->pattern.getSwitchTime(0));
+	ASSERT_EQ(true, s->pattern.getChannelState(1, 0)) << "@0";
+	ASSERT_EQ(true, s->pattern.getChannelState(1, 0)) << "@0";
 
-	ASSERT_EQ(false, s->wave.getChannelState(0, 1)) << "@1";
-	ASSERT_EQ(false, s->wave.getChannelState(1, 1)) << "@1";
+	ASSERT_EQ(false, s->pattern.getChannelState(0, 1)) << "@1";
+	ASSERT_EQ(false, s->pattern.getChannelState(1, 1)) << "@1";
 
-	ASSERT_EQ(false, s->wave.getChannelState(0, 2)) << "@2";
-	ASSERT_EQ(true, s->wave.getChannelState(1, 2)) << "@2";
+	ASSERT_EQ(false, s->pattern.getChannelState(0, 2)) << "@2";
+	ASSERT_EQ(true, s->pattern.getChannelState(1, 2)) << "@2";
 
-	ASSERT_EQ(false, s->wave.getChannelState(0, 3)) << "@3";
-	ASSERT_EQ(false, s->wave.getChannelState(1, 3)) << "@3";
+	ASSERT_EQ(false, s->pattern.getChannelState(0, 3)) << "@3";
+	ASSERT_EQ(false, s->pattern.getChannelState(1, 3)) << "@3";
 
-	ASSERT_EQ(true, s->wave.getChannelState(0, 4)) << "@4";
-	ASSERT_EQ(true, s->wave.getChannelState(1, 5)) << "@5";
-	ASSERT_EQ(false, s->wave.getChannelState(1, 8)) << "@8";
-	ASSERT_FLOAT_EQ(121.90 / 720, s->wave.getSwitchTime(1));
-	ASSERT_FLOAT_EQ(657.03 / 720, s->wave.getSwitchTime(8));
+	ASSERT_EQ(true, s->pattern.getChannelState(0, 4)) << "@4";
+	ASSERT_EQ(true, s->pattern.getChannelState(1, 5)) << "@5";
+	ASSERT_EQ(false, s->pattern.getChannelState(1, 8)) << "@8";
+	ASSERT_FLOAT_EQ(121.90 / 720, s->pattern.getSwitchTime(1));
+	ASSERT_FLOAT_EQ(657.03 / 720, s->pattern.getSwitchTime(8));
 
-	ASSERT_EQ(0, s->wave.findAngleMatch(53.747 / 720.0).value_or(-1)) << "expecting 0";
-	ASSERT_FALSE(s->wave.findAngleMatch(53 / 720.0).Valid) << "expecting not found";
-	ASSERT_EQ(7, s->wave.findAngleMatch(588.045 / 720.0).value_or(-1));
+	ASSERT_EQ(0, s->pattern.findAngleMatch(53.747 / 720.0).value_or(-1)) << "expecting 0";
+	ASSERT_FALSE(s->pattern.findAngleMatch(53 / 720.0).Valid) << "expecting not found";
+	ASSERT_EQ(7, s->pattern.findAngleMatch(588.045 / 720.0).value_or(-1));
 
-	ASSERT_EQ(0, s->wave.findInsertionAngle(23.747 / 720.0)) << "expecting 0";
-	ASSERT_EQ(1, s->wave.findInsertionAngle(63.747 / 720.0)) << "expecting 1";
+	ASSERT_EQ(0, s->pattern.findInsertionAngle(23.747 / 720.0)) << "expecting 0";
+	ASSERT_EQ(1, s->pattern.findInsertionAngle(63.747 / 720.0)) << "expecting 1";
 }
 
 TEST(misc, testAngleResolver) {
@@ -135,9 +135,9 @@ TEST(misc, testAngleResolver) {
 	engine->updateTriggerWaveform();
 
 	EXPECT_NEAR_M4(52.76, triggerFormDetails->eventAngles[3]) << "index 2"; // this angle is relation to synch point
-	EXPECT_NEAR_M4(0.3233, ts->wave.getSwitchTime(2)) << "time 2";
+	EXPECT_NEAR_M4(0.3233, ts->pattern.getSwitchTime(2)) << "time 2";
 	EXPECT_NEAR_M4(412.76, triggerFormDetails->eventAngles[6]) << "index 5";
-	EXPECT_NEAR_M4(0.5733, ts->wave.getSwitchTime(5)) << "time 5";
+	EXPECT_NEAR_M4(0.5733, ts->pattern.getSwitchTime(5)) << "time 5";
 
 	ASSERT_EQ(4, ts->getTriggerWaveformSynchPointIndex());
 

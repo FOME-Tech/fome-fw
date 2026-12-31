@@ -92,10 +92,10 @@ TEST(trigger, skippedToothWheelShape) {
 	// Two evenly spaced teeth: four edges, a quarter of the cycle apart
 	initializeSkippedToothTrigger(s, 2, 0, FOUR_STROKE_CAM_SENSOR, SyncEdge::Rise);
 	EXPECT_EQ(s->getSize(), 4);
-	ASSERT_EQ(s->wave.getSwitchTime(0), 0.25);
-	ASSERT_EQ(s->wave.getSwitchTime(1), 0.5);
-	ASSERT_EQ(s->wave.getSwitchTime(2), 0.75);
-	ASSERT_EQ(s->wave.getSwitchTime(3), 1);
+	ASSERT_EQ(s->pattern.getSwitchTime(0), 0.25);
+	ASSERT_EQ(s->pattern.getSwitchTime(1), 0.5);
+	ASSERT_EQ(s->pattern.getSwitchTime(2), 0.75);
+	ASSERT_EQ(s->pattern.getSwitchTime(3), 1);
 }
 
 TEST(trigger, syncPointsOfEngineTypes) {

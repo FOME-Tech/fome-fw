@@ -315,13 +315,13 @@ void VvtTriggerDecoder::onTooManyTeeth(int actual, int expected) {
 bool TriggerDecoderBase::validateEventCounters(const TriggerWaveform& triggerShape) const {
 	// We can check if things are fine by comparing the number of events in a cycle with the expected number of event.
 	bool isDecodingError = false;
-	for (int i = 0; i < PWM_PHASE_MAX_WAVE_PER_PWM; i++) {
+	for (int i = 0; i < TRIGGER_INPUT_PIN_COUNT; i++) {
 		isDecodingError |= (currentCycle.eventCount[i] != triggerShape.getExpectedEventCount((TriggerWheel)i));
 	}
 
 #if EFI_UNIT_TEST
 	if (isDecodingError) {
-		for (int i = 0; i < PWM_PHASE_MAX_WAVE_PER_PWM; i++) {
+		for (int i = 0; i < TRIGGER_INPUT_PIN_COUNT; i++) {
 			printf("count: cur=%d exp=%d\n",
 				   currentCycle.eventCount[i],
 				   triggerShape.getExpectedEventCount((TriggerWheel)i));

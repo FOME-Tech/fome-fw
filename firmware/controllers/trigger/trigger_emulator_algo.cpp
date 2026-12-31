@@ -13,18 +13,6 @@
 
 #include "pch.h"
 
-int getPreviousIndex(const int currentIndex, const int size) {
-	return (currentIndex + size - 1) % size;
-}
-
-bool needEvent(const int currentIndex, const MultiChannelStateSequence& mcss, int channelIndex) {
-	int prevIndex = getPreviousIndex(currentIndex, mcss.phaseCount);
-	bool previousValue = mcss.getChannelState(channelIndex, /*phaseIndex*/ prevIndex);
-	bool currentValue = mcss.getChannelState(channelIndex, /*phaseIndex*/ currentIndex);
-
-	return previousValue != currentValue;
-}
-
 #if EFI_EMULATE_POSITION_SENSORS
 
 #include "trigger_emulator_algo.h"
@@ -33,15 +21,14 @@ bool needEvent(const int currentIndex, const MultiChannelStateSequence& mcss, in
 
 TriggerEmulatorHelper::TriggerEmulatorHelper() {}
 
-static OutputPin emulatorOutputs[PWM_PHASE_MAX_WAVE_PER_PWM];
+static OutputPin emulatorOutputs[TRIGGER_SIMULATOR_PIN_COUNT];
 
-void TriggerEmulatorHelper::handleEmulatorCallback(
-		const MultiChannelStateSequence& multiChannelStateSequence, int stateIndex, efitick_t timestamp) {
+void TriggerEmulatorHelper::handleEmulatorCallback(const TriggerPattern& pattern, int edgeIndex, efitick_t timestamp) {
 	// todo: code duplication with TriggerStimulatorHelper::feedSimulatedEvent?
 #if EFI_SHAFT_POSITION_INPUT
-	for (size_t i = 0; i < PWM_PHASE_MAX_WAVE_PER_PWM; i++) {
-		if (needEvent(stateIndex, multiChannelStateSequence, i)) {
-			bool isRise = multiChannelStateSequence.getChannelState(/*phaseIndex*/ i, stateIndex);
+	for (size_t i = 0; i < TRIGGER_INPUT_PIN_COUNT; i++) {
+		if (pattern.doesChannelChange(i, edgeIndex)) {
+			bool isRise = pattern.getChannelState(i, edgeIndex);
 
 			isRise ^= (i == 0 && engineConfiguration->invertPrimaryTriggerSignal);
 			isRise ^= (i == 1 && engineConfiguration->invertSecondaryTriggerSignal);
@@ -144,11 +131,11 @@ private:
 	void scheduleNextEdge() {
 		efitick_t next;
 
-		if (shape().wave.phaseCount == 0) {
+		if (shape().pattern.edgeCount == 0) {
 			// Nothing to play. Look again later, in case there is by then.
 			next = getTimeNowNt() + MS2NT(100);
 		} else {
-			m_edge = shape().wave.getSwitchTime(m_index);
+			m_edge = shape().pattern.getSwitchTime(m_index);
 			next = timeInCycle(m_edge);
 		}
 
@@ -156,23 +143,23 @@ private:
 	}
 
 	void playEdge() {
-		const auto& wave = shape().wave;
+		const auto& pattern = shape().pattern;
 
 		if (engine->triggerCentral.directSelfStimulation) {
 			// Straight in to the decoder, with the time this edge was due instead of the time now. Interrupts that run
 			// late would otherwise look like uneven teeth.
-			helper.handleEmulatorCallback(wave, m_index, timeInCycle(m_edge));
+			helper.handleEmulatorCallback(pattern, m_index, timeInCycle(m_edge));
 		} else if (hasStimPins) {
 			for (size_t i = 0; i < efi::size(emulatorOutputs); i++) {
-				emulatorOutputs[i].setValue(wave.getChannelState(i, m_index));
+				emulatorOutputs[i].setValue(pattern.getChannelState(i, m_index));
 			}
 		}
 	}
 
 	static void onEdge(TriggerPlayer* player) {
-		const auto& wave = shape().wave;
+		const auto& pattern = shape().pattern;
 
-		if (player->m_index >= wave.phaseCount || wave.getSwitchTime(player->m_index) != player->m_edge) {
+		if (player->m_index >= pattern.edgeCount || pattern.getSwitchTime(player->m_index) != player->m_edge) {
 			// The edge we're here to play is gone, so this is a different pattern: start it from the beginning. A burn
 			// can also rebuild the shape with the same pattern, and that carries on where it was.
 			player->beginCycle(getTimeNowNt());
@@ -188,7 +175,7 @@ private:
 			player->playEdge();
 			player->m_index++;
 
-			if (player->m_index >= wave.phaseCount) {
+			if (player->m_index >= pattern.edgeCount) {
 				player->beginCycle(player->timeInCycle(1));
 			}
 		}

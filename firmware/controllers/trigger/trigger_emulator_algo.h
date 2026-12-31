@@ -7,7 +7,7 @@
 
 #pragma once
 
-class MultiChannelStateSequence;
+class TriggerPattern;
 
 void initTriggerEmulator();
 
@@ -29,8 +29,5 @@ class TriggerEmulatorHelper {
 public:
 	TriggerEmulatorHelper();
 	// timestamp is when the edge was due, which may be a little before now
-	void handleEmulatorCallback(const MultiChannelStateSequence& mcss, int stateIndex, efitick_t timestamp);
+	void handleEmulatorCallback(const TriggerPattern& pattern, int edgeIndex, efitick_t timestamp);
 };
-
-int getPreviousIndex(const int currentIndex, const int size);
-bool needEvent(const int currentIndex, const MultiChannelStateSequence& mcss, int channelIndex);

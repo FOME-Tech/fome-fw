@@ -10,13 +10,17 @@
 
 #pragma once
 
-#include "state_sequence.h"
+#include "trigger_pattern.h"
 #include "engine_configuration_generated_structures.h"
 #include "engine_state.h"
 
+// Maximum events in one revolution of the primary trigger wheel. The largest built-in pattern is 60-2 at 116
+// events, and a custom toothed wheel tops out at 60 teeth (120 events).
+#define PRIMARY_TRIGGER_MAX_EVENTS 128
+
 // Maximum events in one engine cycle, which may be several revolutions of the wheel (see getLength()).
 // The largest built-in pattern is Renix 66-2-2-2 at 252, and a 60 tooth custom wheel on the crank is 240.
-#define TRIGGER_CYCLE_MAX_EVENTS (2 * PWM_PHASE_MAX_COUNT)
+#define TRIGGER_CYCLE_MAX_EVENTS (2 * PRIMARY_TRIGGER_MAX_EVENTS)
 
 #define FOUR_STROKE_ENGINE_CYCLE 720
 
@@ -61,11 +65,18 @@ class TriggerConfiguration;
 
 #include "sync_edge.h"
 
-// see also PWM_PHASE_MAX_WAVE_PER_PWM
+// see also TRIGGER_INPUT_PIN_COUNT
 // todo: better names?
 enum class TriggerWheel : uint8_t {
 	T_PRIMARY = 0,
 	T_SECONDARY = 1,
+};
+
+enum class TriggerEvent {
+	PrimaryFalling = 0,
+	PrimaryRising = 1,
+	SecondaryFalling = 2,
+	SecondaryRising = 3,
 };
 
 /**
@@ -77,7 +88,8 @@ enum class TriggerWheel : uint8_t {
  */
 class TriggerWaveform {
 protected:
-	TriggerWaveform(float* switchTimesStorage, uint8_t* waveFormStorage, bool* isRiseEventStorage, size_t capacity);
+	TriggerWaveform(
+			float* switchTimesStorage, uint8_t* channelStatesStorage, bool* isRiseEventStorage, size_t capacity);
 
 public:
 	// The arrays live in the derived object, so a copy would point at someone else's
@@ -171,7 +183,7 @@ public:
 	/**
 	 * This is used for signal validation
 	 */
-	size_t expectedEventCount[PWM_PHASE_MAX_WAVE_PER_PWM];
+	size_t expectedEventCount[TRIGGER_INPUT_PIN_COUNT];
 
 	/**
 	 * How many teeth the primary wheel has per engine cycle, ie the angular resolution of this trigger.
@@ -183,20 +195,20 @@ public:
 	/**
 	 * These signals are used for trigger export only
 	 */
-	TriggerWheel triggerSignalIndeces[PWM_PHASE_MAX_COUNT];
-	bool triggerSignalStates[PWM_PHASE_MAX_COUNT];
+	TriggerWheel triggerSignalIndeces[PRIMARY_TRIGGER_MAX_EVENTS];
+	bool triggerSignalStates[PRIMARY_TRIGGER_MAX_EVENTS];
 	// see also 'doesTriggerImplyOperationMode'
 	bool knownOperationMode = true;
 #endif
 
 	/**
-	 * wave.phaseCount is total count of shaft events per CAM or CRANK shaft revolution.
+	 * pattern.edgeCount is total count of shaft events per CAM or CRANK shaft revolution.
 	 * TODO this should be migrated to CRANKshaft revolution, this would go together
 	 * this variable is public for performance reasons (I want to avoid costs of method if it's not inlined)
 	 * but name is supposed to hint at the fact that decoders should not be assigning to it
 	 * Please use "getSize()" function to read this value
 	 */
-	ExternalMultiChannelStateSequence wave;
+	TriggerPattern pattern;
 
 	bool* const isRiseEvent;
 
@@ -253,7 +265,7 @@ public:
 	 * This private method should only be used to prepare the array of pre-calculated values
 	 * See eventAngles array
 	 */
-	angle_t getAngle(int phaseIndex) const;
+	angle_t getAngle(int edgeIndex) const;
 
 	angle_t getCycleDuration() const;
 
@@ -293,7 +305,7 @@ private:
 template <size_t TCapacity>
 struct TriggerWaveformStorage {
 	float m_switchTimes[TCapacity];
-	uint8_t m_waveForm[TCapacity];
+	uint8_t m_channelStates[TCapacity];
 	bool m_isRiseEvent[TCapacity];
 };
 
@@ -301,11 +313,11 @@ template <size_t TCapacity>
 class TriggerWaveformWithCapacity : private TriggerWaveformStorage<TCapacity>, public TriggerWaveform {
 public:
 	TriggerWaveformWithCapacity()
-		: TriggerWaveform(this->m_switchTimes, this->m_waveForm, this->m_isRiseEvent, TCapacity) {}
+		: TriggerWaveform(this->m_switchTimes, this->m_channelStates, this->m_isRiseEvent, TCapacity) {}
 };
 
 // The primary (crank or cam) trigger, which can be any pattern including a custom toothed wheel
-using PrimaryTriggerWaveform = TriggerWaveformWithCapacity<PWM_PHASE_MAX_COUNT>;
+using PrimaryTriggerWaveform = TriggerWaveformWithCapacity<PRIMARY_TRIGGER_MAX_EVENTS>;
 
 // Maximum events in a VVT cam shape. These are only ever the built-in cam patterns (see
 // getVvtTriggerType()), the largest of which is the Nissan MR18 cam.

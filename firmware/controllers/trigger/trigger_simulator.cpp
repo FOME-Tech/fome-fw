@@ -32,10 +32,10 @@ extern bool printTriggerDebug;
 #endif /* ! EFI_UNIT_TEST */
 
 int getSimulatedEventTime(const TriggerWaveform& shape, int i) {
-	int stateIndex = i % shape.getSize();
+	int edgeIndex = i % shape.getSize();
 	int loopIndex = i / shape.getSize();
 
-	return (int)(SIMULATION_CYCLE_PERIOD * (loopIndex + shape.wave.getSwitchTime(stateIndex)));
+	return (int)(SIMULATION_CYCLE_PERIOD * (loopIndex + shape.pattern.getSwitchTime(edgeIndex)));
 }
 
 void TriggerStimulatorHelper::feedSimulatedEvent(
@@ -44,25 +44,25 @@ void TriggerStimulatorHelper::feedSimulatedEvent(
 		const TriggerWaveform& shape,
 		int i) {
 	efiAssertVoid(ObdCode::CUSTOM_ERR_6593, shape.getSize() > 0, "size not zero");
-	int stateIndex = i % shape.getSize();
+	int edgeIndex = i % shape.getSize();
 
 	int time = getSimulatedEventTime(shape, i);
 
-	const auto& multiChannelStateSequence = shape.wave;
+	const auto& pattern = shape.pattern;
 
 #if EFI_UNIT_TEST
-	int prevIndex = getPreviousIndex(stateIndex, shape.getSize());
+	int prevIndex = pattern.getPreviousIndex(edgeIndex);
 
-	bool primaryWheelState = multiChannelStateSequence.getChannelState(0, prevIndex);
-	bool newPrimaryWheelState = multiChannelStateSequence.getChannelState(0, stateIndex);
+	bool primaryWheelState = pattern.getChannelState(0, prevIndex);
+	bool newPrimaryWheelState = pattern.getChannelState(0, edgeIndex);
 
-	bool secondaryWheelState = multiChannelStateSequence.getChannelState(1, prevIndex);
-	bool newSecondaryWheelState = multiChannelStateSequence.getChannelState(1, stateIndex);
+	bool secondaryWheelState = pattern.getChannelState(1, prevIndex);
+	bool newSecondaryWheelState = pattern.getChannelState(1, edgeIndex);
 
 	if (printTriggerDebug) {
 		printf("TriggerStimulator: simulatedEvent: %d>%d primary %d>%d secondary %d>%d\r\n",
 			   prevIndex,
-			   stateIndex,
+			   edgeIndex,
 			   primaryWheelState,
 			   newPrimaryWheelState,
 			   secondaryWheelState,
@@ -75,9 +75,9 @@ void TriggerStimulatorHelper::feedSimulatedEvent(
 	constexpr TriggerEvent riseEvents[] = {TriggerEvent::PrimaryRising, TriggerEvent::SecondaryRising};
 	constexpr TriggerEvent fallEvents[] = {TriggerEvent::PrimaryFalling, TriggerEvent::SecondaryFalling};
 
-	for (size_t j = 0; j < PWM_PHASE_MAX_WAVE_PER_PWM; j++) {
-		if (needEvent(stateIndex, multiChannelStateSequence, j)) {
-			bool currentValue = multiChannelStateSequence.getChannelState(/*phaseIndex*/ j, stateIndex);
+	for (size_t j = 0; j < TRIGGER_INPUT_PIN_COUNT; j++) {
+		if (pattern.doesChannelChange(j, edgeIndex)) {
+			bool currentValue = pattern.getChannelState(j, edgeIndex);
 			TriggerEvent event = (currentValue ? riseEvents : fallEvents)[j];
 			if (isUsefulSignal(event, shape)) {
 				state.decodeTriggerEvent(
@@ -132,7 +132,7 @@ void TriggerStimulatorHelper::assertSyncPosition(
  */
 expected<uint32_t> TriggerStimulatorHelper::findTriggerSyncPoint(
 		TriggerWaveform& shape, const TriggerConfiguration& triggerConfiguration, TriggerDecoderBase& state) {
-	for (int i = 0; i < 4 * PWM_PHASE_MAX_COUNT; i++) {
+	for (int i = 0; i < 4 * PRIMARY_TRIGGER_MAX_EVENTS; i++) {
 		feedSimulatedEvent(triggerConfiguration, state, shape, i);
 
 		if (state.getShaftSynchronized()) {

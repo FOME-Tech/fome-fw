@@ -74,8 +74,8 @@ EngineSim::EngineSim(EngineTestHelper& eth, OutputRecorder* recorder, double sta
 		int prev = (i + size - 1) % size;
 
 		for (uint8_t channel = 0; channel < 2; channel++) {
-			bool before = shape.wave.getChannelState(channel, prev);
-			bool after = shape.wave.getChannelState(channel, i);
+			bool before = shape.pattern.getChannelState(channel, prev);
+			bool after = shape.pattern.getChannelState(channel, i);
 
 			if (before != after) {
 				crank.edges.push_back({shape.getAngle(i), channel, after});
@@ -301,8 +301,8 @@ size_t EngineSim::addCamFromShape(int camInputIndex) {
 
 	for (int i = 0; i < size; i++) {
 		int prev = (i + size - 1) % size;
-		bool before = shape.wave.getChannelState(0, prev);
-		bool after = shape.wave.getChannelState(0, i);
+		bool before = shape.pattern.getChannelState(0, prev);
+		bool after = shape.pattern.getChannelState(0, i);
 
 		if (before != after) {
 			cam.edges.push_back({shape.getAngle(i), 0, after});

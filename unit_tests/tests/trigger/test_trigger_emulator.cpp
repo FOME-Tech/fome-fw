@@ -527,10 +527,10 @@ TEST_F(TriggerEmulator, WheelWithFixedLocation) {
 			engineConfiguration->skippedWheelOnCam = onCam;
 			eth.setTriggerType(type);
 
-			const auto& wave = engine->triggerCentral.triggerShape.wave;
+			const auto& pattern = engine->triggerCentral.triggerShape.pattern;
 			int teeth = 0;
-			for (int i = 0; i < wave.phaseCount; i++) {
-				teeth += needEvent(i, wave, 0) && wave.getChannelState(0, i);
+			for (int i = 0; i < pattern.edgeCount; i++) {
+				teeth += pattern.doesChannelChange(0, i) && pattern.getChannelState(0, i);
 			}
 
 			int rises = 0;
@@ -595,7 +595,7 @@ TEST_F(TriggerEmulator, RpmFollowsBurn) {
 
 // With no pattern there's nothing to play, until there is one
 TEST_F(TriggerEmulator, EmptyPattern) {
-	engine->triggerCentral.triggerShape.wave.phaseCount = 0;
+	engine->triggerCentral.triggerShape.pattern.edgeCount = 0;
 	start(1000);
 	EnableToothLogger();
 	run(1000);
@@ -606,7 +606,7 @@ TEST_F(TriggerEmulator, EmptyPattern) {
 	EXPECT_NEAR(rpm(), 1000, 10);
 
 	// And if it goes away while playing
-	engine->triggerCentral.triggerShape.wave.phaseCount = 0;
+	engine->triggerCentral.triggerShape.pattern.edgeCount = 0;
 	EnableToothLogger();
 	run(1000);
 	EXPECT_EQ(getCompositeEvents().size(), 0u);
@@ -629,7 +629,7 @@ TEST_F(TriggerEmulator, ExternalStimulationSecondChannel) {
 	engineConfiguration->triggerSimulatorPins[0] = Gpio::G2;
 	engineConfiguration->triggerSimulatorPins[1] = Gpio::G3;
 	eth.setTriggerType(trigger_type_e::TT_MAZDA_MIATA_NA);
-	const auto& wave = engine->triggerCentral.triggerShape.wave;
+	const auto& pattern = engine->triggerCentral.triggerShape.pattern;
 
 	int edges[2] = {};
 	unitTestOutputPinObserver = [&](OutputPin& pin, bool state) {
@@ -651,8 +651,8 @@ TEST_F(TriggerEmulator, ExternalStimulationSecondChannel) {
 
 	for (int channel = 0; channel < 2; channel++) {
 		int expected = 0;
-		for (int i = 0; i < wave.phaseCount; i++) {
-			expected += needEvent(i, wave, channel);
+		for (int i = 0; i < pattern.edgeCount; i++) {
+			expected += pattern.doesChannelChange(channel, i);
 		}
 		ASSERT_GT(expected, 0);
 		EXPECT_NEAR(edges[channel], 10 * expected, 2);

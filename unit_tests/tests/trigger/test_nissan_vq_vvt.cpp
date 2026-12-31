@@ -22,7 +22,7 @@ public:
 static void func(TriggerCallback* callback) {
 	int formIndex = callback->toothIndex % callback->form->getSize();
 
-	bool value = callback->form->wave.getChannelState(0, formIndex);
+	bool value = callback->form->pattern.getChannelState(0, formIndex);
 
 	efitick_t nowNt = getTimeNowNt();
 	if (callback->isVvt) {

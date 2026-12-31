@@ -37,8 +37,8 @@
 #include "trigger_mercedes.h"
 
 TriggerWaveform::TriggerWaveform(
-		float* switchTimesStorage, uint8_t* waveFormStorage, bool* isRiseEventStorage, size_t capacity)
-	: wave(switchTimesStorage, waveFormStorage)
+		float* switchTimesStorage, uint8_t* channelStatesStorage, bool* isRiseEventStorage, size_t capacity)
+	: pattern(switchTimesStorage, channelStatesStorage)
 	, isRiseEvent(isRiseEventStorage)
 	, m_capacity(capacity) {
 	initialize(OM_NONE, SyncEdge::Rise);
@@ -69,7 +69,7 @@ void TriggerWaveform::initialize(operation_mode_e operationMode, SyncEdge syncEd
 	triggerShapeSynchPointIndex = unexpected;
 	setArrayValues(expectedEventCount, 0);
 	primaryTeethPerCycle = 0;
-	wave.phaseCount = 0;
+	pattern.edgeCount = 0;
 	previousAngle = 0;
 	memset(isRiseEvent, 0, m_capacity * sizeof(*isRiseEvent));
 #if EFI_UNIT_TEST
@@ -80,7 +80,7 @@ void TriggerWaveform::initialize(operation_mode_e operationMode, SyncEdge syncEd
 }
 
 size_t TriggerWaveform::getSize() const {
-	return wave.phaseCount;
+	return pattern.edgeCount;
 }
 
 int TriggerWaveform::getTriggerWaveformSynchPointIndex() const {
@@ -153,9 +153,9 @@ angle_t TriggerWaveform::getAngle(int index) const {
 	 * See also trigger_central.cpp
 	 * See also getEngineCycleEventCount()
 	 */
-	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, wave.phaseCount != 0, "shapeSize=0", NAN);
-	int crankCycle = index / wave.phaseCount;
-	int remainder = index % wave.phaseCount;
+	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, pattern.edgeCount != 0, "shapeSize=0", NAN);
+	int crankCycle = index / pattern.edgeCount;
+	int remainder = index % pattern.edgeCount;
 
 	auto cycleStartAngle = getCycleDuration() * crankCycle;
 	auto positionWithinCycle = getSwitchAngle(remainder);
@@ -251,7 +251,7 @@ void TriggerWaveform::addEventAngle(angle_t angle, bool state, TriggerWheel cons
 void TriggerWaveform::addEvent(angle_t angle, bool state, TriggerWheel const channelIndex) {
 	efiAssertVoid(ObdCode::CUSTOM_OMODE_UNDEF, m_operationMode != OM_NONE, "operationMode not set");
 
-	if (wave.phaseCount >= m_capacity) {
+	if (pattern.edgeCount >= m_capacity) {
 		firmwareError(
 				ObdCode::CUSTOM_ERR_TRIGGER_WAVEFORM_TOO_LONG,
 				"Trigger shape has more than %d events",
@@ -271,9 +271,9 @@ void TriggerWaveform::addEvent(angle_t angle, bool state, TriggerWheel const cha
 #endif
 
 #if EFI_UNIT_TEST
-	assertIsInBounds(wave.phaseCount, triggerSignalIndeces, "trigger shape overflow");
-	triggerSignalIndeces[wave.phaseCount] = channelIndex;
-	triggerSignalStates[wave.phaseCount] = state;
+	assertIsInBounds(pattern.edgeCount, triggerSignalIndeces, "trigger shape overflow");
+	triggerSignalIndeces[pattern.edgeCount] = channelIndex;
+	triggerSignalStates[pattern.edgeCount] = state;
 #endif // EFI_UNIT_TEST
 
 	// todo: the whole 'useOnlyRisingEdgeForTrigger' parameter and logic should not be here
@@ -291,7 +291,7 @@ void TriggerWaveform::addEvent(angle_t angle, bool state, TriggerWheel const cha
 				angle);
 		return;
 	}
-	if (wave.phaseCount > 0) {
+	if (pattern.edgeCount > 0) {
 		if (angle <= previousAngle) {
 			warning(ObdCode::CUSTOM_ERR_TRG_ANGLE_ORDER,
 					"invalid angle order: new=%.2f/%f and prev=%.2f/%f, size=%d",
@@ -299,31 +299,31 @@ void TriggerWaveform::addEvent(angle_t angle, bool state, TriggerWheel const cha
 					angle * getCycleDuration(),
 					previousAngle,
 					previousAngle * getCycleDuration(),
-					wave.phaseCount);
+					pattern.edgeCount);
 			setShapeDefinitionError(true);
 			return;
 		}
 	}
 	previousAngle = angle;
-	if (wave.phaseCount == 0) {
-		wave.phaseCount = 1;
-		for (int i = 0; i < PWM_PHASE_MAX_WAVE_PER_PWM; i++) {
-			wave.setChannelState(i, /* switchIndex */ 0, /* value */ false);
+	if (pattern.edgeCount == 0) {
+		pattern.edgeCount = 1;
+		for (int i = 0; i < TRIGGER_INPUT_PIN_COUNT; i++) {
+			pattern.setChannelState(i, /* edgeIndex */ 0, /* value */ false);
 		}
 
 		isRiseEvent[0] = state;
-		wave.setSwitchTime(0, angle);
-		wave.setChannelState((int)channelIndex, /* channelIndex */ 0, /* value */ state);
+		pattern.setSwitchTime(0, angle);
+		pattern.setChannelState((int)channelIndex, /* edgeIndex */ 0, /* value */ state);
 		return;
 	}
 
-	if (wave.findAngleMatch(angle)) {
+	if (pattern.findAngleMatch(angle)) {
 		warning(ObdCode::CUSTOM_ERR_SAME_ANGLE, "same angle: not supported");
 		setShapeDefinitionError(true);
 		return;
 	}
 
-	int index = wave.findInsertionAngle(angle);
+	int index = pattern.findInsertionAngle(angle);
 
 	/**
 	 * todo: it would be nice to be able to provide trigger angles without sorting them externally
@@ -332,30 +332,30 @@ void TriggerWaveform::addEvent(angle_t angle, bool state, TriggerWheel const cha
 	// todo: does this logic actually work? I think it does not! due to broken state handling
 	/*
 		for (int i = size - 1; i >= index; i--) {
-			for (int j = 0; j < PWM_PHASE_MAX_WAVE_PER_PWM; j++) {
-				wave.waves[j].pinStates[i + 1] = wave.getChannelState(j, index);
+			for (int j = 0; j < TRIGGER_INPUT_PIN_COUNT; j++) {
+				pattern.waves[j].pinStates[i + 1] = pattern.getChannelState(j, index);
 			}
-			wave.setSwitchTime(i + 1, wave.getSwitchTime(i));
+			pattern.setSwitchTime(i + 1, pattern.getSwitchTime(i));
 		}
 	*/
 	isRiseEvent[index] = state;
 
-	if ((unsigned)index != wave.phaseCount) {
+	if ((unsigned)index != pattern.edgeCount) {
 		firmwareError("are we ever here?");
 	}
 
-	wave.phaseCount++;
+	pattern.edgeCount++;
 
-	for (int i = 0; i < PWM_PHASE_MAX_WAVE_PER_PWM; i++) {
-		bool value = wave.getChannelState(/* channelIndex */ i, index - 1);
-		wave.setChannelState(i, index, value);
+	for (int i = 0; i < TRIGGER_INPUT_PIN_COUNT; i++) {
+		bool value = pattern.getChannelState(/* channelIndex */ i, index - 1);
+		pattern.setChannelState(i, index, value);
 	}
-	wave.setSwitchTime(index, angle);
-	wave.setChannelState((int)channelIndex, index, state);
+	pattern.setSwitchTime(index, angle);
+	pattern.setChannelState((int)channelIndex, index, state);
 }
 
 angle_t TriggerWaveform::getSwitchAngle(int index) const {
-	return getCycleDuration() * wave.getSwitchTime(index);
+	return getCycleDuration() * pattern.getSwitchTime(index);
 }
 
 void TriggerWaveform::setTriggerSynchronizationGap2(float syncRatioFrom, float syncRatioTo) {
@@ -785,6 +785,6 @@ void TriggerWaveform::initializeTriggerWaveform(
 	version++;
 
 	if (!shapeDefinitionError) {
-		wave.checkSwitchTimes(getCycleDuration());
+		pattern.checkSwitchTimes(getCycleDuration());
 	}
 }
