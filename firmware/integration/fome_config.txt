@@ -1109,7 +1109,7 @@ int16_t tps2Max;Second throttle body, primary sensor reading with the throttle w
 	int8_t[CAMS_PER_BANK iterate] vvtOutputMax;Highest duty sent to the solenoid while VVT control is active. Applied last, after the hold duty curve and battery voltage compensation.;"%", 1, 0, 0, 100, 0
 	int8_t minimumIgnitionTiming;Least advance any main spark can have. For example, -10 means no main spark fires later than 10 degrees ATDC. Trailing sparks and multispark can fire later.;"deg BTDC", 1, 0, -90, 90, 0
 	int8_t maximumIgnitionTiming;Most advance any main spark can have. For example, 45 means no spark fires earlier than 45 degrees BTDC.;"deg BTDC", 1, 0, -90, 90, 0
-	uint16_t alternatorPwmFrequency;;"Hz", 1, 0, 0, 3000, 0
+	uint16_t alternatorPwmFrequency;Switching frequency of the alternator control output. Use the figure for your alternator. At 0 the output does not run.;"Hz", 1, 0, 0, 3000, 0
 
 
 	vvt_mode_e[CAMS_PER_BANK iterate] vvtMode;Pattern of the cam sensor wheel, shared by both banks. 'Inactive' if there is no cam sensor on this cam.
