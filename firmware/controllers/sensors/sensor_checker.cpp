@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "malfunction_central.h"
+#include "trigger_scope.h"
 
 // Decode what OBD code we should use for a particular [sensor, code] problem
 static ObdCode getCode(SensorType type, UnexpectedCode code) {
@@ -697,9 +698,9 @@ void SensorChecker::onSlowCallback() {
 
 #if EFI_SOFTWARE_KNOCK
 	// Check for missing knock sensor (signal too low for too long)
-	// Only check if knock sensing is enabled and engine is running
+	// Only check if knock sensing is enabled (and not suspended by the trigger scope) and engine is running
 	auto knockNoiseTimeout = engineConfiguration->knockNoiseTimeout;
-	if (engineConfiguration->enableSoftwareKnock && knockNoiseTimeout > 0 && isRunning) {
+	if (engineConfiguration->enableSoftwareKnock && !isTriggerScopeActive() && knockNoiseTimeout > 0 && isRunning) {
 		for (size_t i = 0; i < efi::size(m_lastGoodKnockSampleTimer); i++) {
 			if (m_hasSeenKnockSensor[i] && m_lastGoodKnockSampleTimer[i].hasElapsedSec(knockNoiseTimeout)) {
 				auto code = i == 0 ? ObdCode::OBD_Knock_Sensor_1_Low : ObdCode::OBD_Knock_Sensor_2_Low;
@@ -708,7 +709,7 @@ void SensorChecker::onSlowCallback() {
 			}
 		}
 	} else {
-		// Not running or knock disabled - reset state
+		// Not running or knock disabled/suspended - reset state
 		for (size_t i = 0; i < efi::size(m_lastGoodKnockSampleTimer); i++) {
 			m_lastGoodKnockSampleTimer[i].reset();
 			m_hasSeenKnockSensor[i] = false;

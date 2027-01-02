@@ -573,8 +573,11 @@ int TunerStudio::handleCrcCommand(TsChannelBase* tsChannel, uint8_t* data, int i
 
 					if (buffer) {
 						tsChannel->writeCrcPacketLocked(buffer.get<uint8_t>(), buffer.size());
+
+						// Only capture more once this is sent, as it goes in the same buffer
+						triggerScopeBufferDone();
 					} else {
-						// TS asked for a tooth logger buffer, but we don't have one to give it.
+						// TS asked for a trigger scope buffer, but we don't have one to give it.
 						sendErrorCode(tsChannel, TS_RESPONSE_OUT_OF_RANGE);
 					}
 				} break;

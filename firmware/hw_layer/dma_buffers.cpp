@@ -33,8 +33,15 @@ static constexpr uint32_t computeLog2(size_t v) {
 	return r;
 }
 
+#ifdef STM32H7XX
+// The trigger scope's ADC can only write to SRAM4, which stm32_adc_v4.cpp makes non-cacheable
+static __attribute__((section(".ram4"))) __attribute__((aligned(8))) uint8_t sram4BigBuffer[BIG_BUFFER_SIZE];
+#endif
+
 struct DmaBufferContents {
+#ifndef STM32H7XX
 	uint8_t bigBuffer[BIG_BUFFER_SIZE];
+#endif
 
 #if EFI_FILE_LOGGING
 	FATFS fs;
@@ -88,7 +95,11 @@ void initMpu() {
 }
 
 uint8_t* bigBuffer() {
+#ifdef STM32H7XX
+	return sram4BigBuffer;
+#else
 	return dmaBufferRegion.contents.bigBuffer;
+#endif
 }
 
 uint8_t* sdCardBlockBuffer() {

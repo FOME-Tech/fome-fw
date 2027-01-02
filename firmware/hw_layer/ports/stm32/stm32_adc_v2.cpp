@@ -61,9 +61,10 @@ void portInitAdc() {
 	}
 #endif
 
-#ifdef EFI_SOFTWARE_KNOCK
+#if defined(EFI_SOFTWARE_KNOCK) || TRIGGER_SCOPE
+	// Knock/trigger scope ADC
 	adcStart(&ADCD3, nullptr);
-#endif // EFI_SOFTWARE_KNOCK
+#endif // EFI_SOFTWARE_KNOCK || TRIGGER_SCOPE
 }
 
 /*
@@ -426,5 +427,58 @@ const ADCConversionGroup* getKnockConversionGroup(uint8_t channelIdx) {
 }
 
 #endif // EFI_SOFTWARE_KNOCK
+
+#if TRIGGER_SCOPE
+#include "trigger_scope_config.h"
+
+static void triggerScopeCompletionCallback(ADCDriver* adcp) {
+	if (adcp->state == ADC_COMPLETE) {
+		onTriggerScopeSamplingComplete();
+	}
+}
+
+static void triggerScopeErrorCallback(ADCDriver*, adcerror_t) {
+	onTriggerScopeSamplingError();
+}
+
+static const ADCConversionGroup triggerScopeConvGroup = {
+		.circular = FALSE,
+		.num_channels = 2,
+		.end_cb = &triggerScopeCompletionCallback,
+		.error_cb = &triggerScopeErrorCallback,
+		.cr1 = ADC_CR1_RES_1, // Sample in 8-bit mode
+		.cr2 = ADC_CR2_SWSTART,
+		// sample times for channels 10...18
+		.smpr1 = ADC_SMPR1_SMP_AN10(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR1_SMP_AN11(TRIGGER_SCOPE_SAMPLE_TIME) |
+				 ADC_SMPR1_SMP_AN12(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR1_SMP_AN13(TRIGGER_SCOPE_SAMPLE_TIME) |
+				 ADC_SMPR1_SMP_AN14(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR1_SMP_AN15(TRIGGER_SCOPE_SAMPLE_TIME),
+		// sample times for channels 0...9
+		.smpr2 = ADC_SMPR2_SMP_AN0(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR2_SMP_AN1(TRIGGER_SCOPE_SAMPLE_TIME) |
+				 ADC_SMPR2_SMP_AN2(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR2_SMP_AN3(TRIGGER_SCOPE_SAMPLE_TIME) |
+				 ADC_SMPR2_SMP_AN4(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR2_SMP_AN5(TRIGGER_SCOPE_SAMPLE_TIME) |
+				 ADC_SMPR2_SMP_AN6(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR2_SMP_AN7(TRIGGER_SCOPE_SAMPLE_TIME) |
+				 ADC_SMPR2_SMP_AN8(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR2_SMP_AN9(TRIGGER_SCOPE_SAMPLE_TIME),
+
+		.htr = 0,
+		.ltr = 0,
+
+		.sqr1 = 0,
+		.sqr2 = 0,
+		.sqr3 = ADC_SQR3_SQ1_N(TRIGGER_SCOPE_ADC_CH1) | ADC_SQR3_SQ2_N(TRIGGER_SCOPE_ADC_CH2)};
+
+void startTriggerScopeSampling(uint8_t* buffer, size_t sampleCount) {
+	// The driver sets up its DMA for the size of knock samples. It only looks at this as the conversion starts, so
+	// switch to 8 bits just for that, and leave it as it was for knock.
+	auto dmaMode = TRIGGER_SCOPE_ADC.dmamode;
+	TRIGGER_SCOPE_ADC.dmamode = (dmaMode & ~(STM32_DMA_CR_PSIZE_MASK | STM32_DMA_CR_MSIZE_MASK)) |
+								STM32_DMA_CR_PSIZE_BYTE | STM32_DMA_CR_MSIZE_BYTE;
+
+	adcStartConversionI(
+			&TRIGGER_SCOPE_ADC, &triggerScopeConvGroup, reinterpret_cast<adcsample_t*>(buffer), sampleCount);
+
+	TRIGGER_SCOPE_ADC.dmamode = dmaMode;
+}
+
+#endif // TRIGGER_SCOPE
 
 #endif // HAL_USE_ADC

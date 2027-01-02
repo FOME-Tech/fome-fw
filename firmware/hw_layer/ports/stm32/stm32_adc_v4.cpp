@@ -48,22 +48,21 @@ static_assert(log2_int(16) == 4);
 static constexpr int H7_ADC_SHIFT_BITS = log2_int(H7_ADC_OVERSAMPLE);
 
 // ADC3 is in the AHB4 domain, which is only accessible by the BDMA controller
-// BDMA can only access AHB4, which means we have to put the buffers in SRAM4
+// BDMA can only access AHB4, which means we have to put the buffers in SRAM4. That's this one, and the big buffer for
+// the trigger scope (see dma_buffers.cpp).
 // knocksample_t is 16-bit on H7, see software_knock.h for why. That only holds while dual mode is on.
 static_assert(STM32_ADC_DUAL_MODE && STM32_ADC_SAMPLES_SIZE == 32, "knocksample_t must match ADC3 BDMA width");
 static_assert(STM32_ADC_ADC3_USE_BDMA, "ADC3 must use BDMA");
-__attribute__((section(".ram4"))) __attribute__((aligned(4096))) knocksample_t knockSampleBuffer[2048];
+__attribute__((section(".ram4"))) __attribute__((aligned(4))) knocksample_t knockSampleBuffer[2048];
 
 void portInitAdc() {
 	{
-		void* base = &knockSampleBuffer;
-		static_assert(sizeof(knockSampleBuffer) == 4096);
-		uint32_t size = MPU_RASR_SIZE_4K;
-
+		// All of SRAM4
 		mpuConfigureRegion(
-				MPU_REGION_FAST_ADC,
-				base,
-				MPU_RASR_ATTR_AP_RW_RW | MPU_RASR_ATTR_NON_CACHEABLE | MPU_RASR_ATTR_S | size | MPU_RASR_ENABLE);
+				MPU_REGION_SRAM4,
+				D3_SRAM_BASE,
+				MPU_RASR_ATTR_AP_RW_RW | MPU_RASR_ATTR_NON_CACHEABLE | MPU_RASR_ATTR_S | MPU_RASR_SIZE_64K |
+						MPU_RASR_ENABLE);
 		mpuEnable(MPU_CTRL_PRIVDEFENA);
 
 		/* Invalidating data cache to make sure that the MPU settings are taken
@@ -415,5 +414,77 @@ const ADCConversionGroup* getKnockConversionGroup(uint8_t channelIdx) {
 }
 
 #endif // EFI_SOFTWARE_KNOCK
+
+#if TRIGGER_SCOPE
+#include "trigger_scope_config.h"
+
+static void triggerScopeCompletionCallback(ADCDriver* adcp) {
+	if (adcp->state == ADC_COMPLETE) {
+		onTriggerScopeSamplingComplete();
+	}
+}
+
+static void triggerScopeErrorCallback(ADCDriver*, adcerror_t) {
+	onTriggerScopeSamplingError();
+}
+
+static const ADCConversionGroup triggerScopeConvGroup = {
+		.circular = false,
+		.num_channels = 2,
+		.end_cb = &triggerScopeCompletionCallback,
+		.error_cb = &triggerScopeErrorCallback,
+		.cfgr = ADC_CFGR_CONT | ADC_CFGR_RES_8BITS,
+		.cfgr2 = 0, // No oversampling
+		.ccr = 0,
+		.pcsel = (1 << TRIGGER_SCOPE_ADC_CH1) | (1 << TRIGGER_SCOPE_ADC_CH2),
+		// Thresholds aren't used
+		.ltr1 = 0,
+		.htr1 = 0,
+		.ltr2 = 0,
+		.htr2 = 0,
+		.ltr3 = 0,
+		.htr3 = 0,
+		.awd2cr = 0,
+		.awd3cr = 0,
+		.smpr =
+				{ADC_SMPR1_SMP_AN0(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR1_SMP_AN1(TRIGGER_SCOPE_SAMPLE_TIME) |
+						 ADC_SMPR1_SMP_AN2(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR1_SMP_AN3(TRIGGER_SCOPE_SAMPLE_TIME) |
+						 ADC_SMPR1_SMP_AN4(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR1_SMP_AN5(TRIGGER_SCOPE_SAMPLE_TIME) |
+						 ADC_SMPR1_SMP_AN6(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR1_SMP_AN7(TRIGGER_SCOPE_SAMPLE_TIME) |
+						 ADC_SMPR1_SMP_AN8(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR1_SMP_AN9(TRIGGER_SCOPE_SAMPLE_TIME),
+				 ADC_SMPR2_SMP_AN10(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR2_SMP_AN11(TRIGGER_SCOPE_SAMPLE_TIME) |
+						 ADC_SMPR2_SMP_AN12(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR2_SMP_AN13(TRIGGER_SCOPE_SAMPLE_TIME) |
+						 ADC_SMPR2_SMP_AN14(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR2_SMP_AN15(TRIGGER_SCOPE_SAMPLE_TIME) |
+						 ADC_SMPR2_SMP_AN16(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR2_SMP_AN17(TRIGGER_SCOPE_SAMPLE_TIME) |
+						 ADC_SMPR2_SMP_AN18(TRIGGER_SCOPE_SAMPLE_TIME) | ADC_SMPR2_SMP_AN19(TRIGGER_SCOPE_SAMPLE_TIME)},
+		.sqr = {ADC_SQR1_SQ1_N(TRIGGER_SCOPE_ADC_CH1) | ADC_SQR1_SQ2_N(TRIGGER_SCOPE_ADC_CH2), 0, 0},
+
+		// Dual mode isn't used on the trigger scope ADC, so all zeroes
+		.sltr1 = 0,
+		.shtr1 = 0,
+		.sltr2 = 0,
+		.shtr2 = 0,
+		.sltr3 = 0,
+		.shtr3 = 0,
+		.sawd2cr = 0,
+		.sawd3cr = 0,
+		.ssmpr = {0, 0},
+		.ssqr = {0, 0, 0, 0},
+};
+
+void startTriggerScopeSampling(uint8_t* buffer, size_t sampleCount) {
+	// The driver sets up its DMA for the size of knock samples. It only looks at this as the conversion starts, so
+	// switch to 8 bits just for that, and leave it as it was for knock.
+	auto dmaMode = TRIGGER_SCOPE_ADC.dmamode;
+	TRIGGER_SCOPE_ADC.dmamode =
+			(dmaMode & ~STM32_BDMA_CR_SIZE_MASK) | STM32_BDMA_CR_PSIZE_BYTE | STM32_BDMA_CR_MSIZE_BYTE;
+
+	adcStartConversionI(
+			&TRIGGER_SCOPE_ADC, &triggerScopeConvGroup, reinterpret_cast<adcsample_t*>(buffer), sampleCount);
+
+	TRIGGER_SCOPE_ADC.dmamode = dmaMode;
+}
+
+#endif // TRIGGER_SCOPE
 
 #endif // HAL_USE_ADC

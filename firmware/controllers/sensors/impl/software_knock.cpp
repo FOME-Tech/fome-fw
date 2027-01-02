@@ -5,6 +5,7 @@
 #include "knock_logic.h"
 #include "software_knock.h"
 #include "knock_spectrum.h"
+#include "trigger_scope.h"
 
 #if EFI_SOFTWARE_KNOCK
 
@@ -38,6 +39,11 @@ void onKnockSamplingComplete() {
 
 void onStartKnockSampling(uint8_t cylinderNumber, float samplingSeconds, uint8_t channelIdx) {
 	if (!engineConfiguration->enableSoftwareKnock) {
+		return;
+	}
+
+	// The trigger scope uses the same ADC, and has priority
+	if (isTriggerScopeActive()) {
 		return;
 	}
 
